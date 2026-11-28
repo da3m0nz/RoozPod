@@ -39,6 +39,7 @@ typedef struct {
  int count,page,day,cal,repeat,note_page,appearance,login,alert,source,height;
  int mouse_x,mouse_y;     /* pointer in logical points, -1 when outside */
  bool fields_dirty;       /* an action rewrote a field buffer; backends refresh their controls */
+ bool paint_placeholders; /* the backend's text fields show the board behind them (Windows) */
  char feedback[256],query[256],date_input[64],result[RP_TEXT],details[RP_TEXT];
 } Planner;
 static Planner planner;
@@ -501,7 +502,14 @@ static void paint_part(Canvas *c,Palette p,const Part *a,int hover){
 }
 static void planner_paint(Canvas *c,Palette p,int hover){
  backdrop(c,box(0,0,WIDTH,planner.height),p);
- for(int i=0;i<planner.count;i++){const Part *a=&planner.parts[i];if(a->kind!=EDIT)paint_part(c,p,a,i==hover);}
+ for(int i=0;i<planner.count;i++){
+  const Part *a=&planner.parts[i];
+  if(a->kind!=EDIT){paint_part(c,p,a,i==hover);continue;}
+  /* Placeholder of an empty field, seen through the transparent field. */
+  const char *value=field_buffer(a->id,NULL);
+  if(planner.paint_placeholders&&value&&!value[0]&&a->text[0])
+   type(c,box(a->bounds.x+3,a->bounds.y,a->bounds.w-6,a->bounds.h),a->text,a->size,REGULAR,p.muted,a->align==CENTER?CENTER:LEADING,false);
+ }
 }
 static int planner_hit(int x,int y){
  for(int i=planner.count-1;i>=0;i--){const Part *a=&planner.parts[i];Box b=a->bounds;

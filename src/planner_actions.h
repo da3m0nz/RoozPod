@@ -3,7 +3,7 @@ typedef struct {
  int (*save)(void);                 /* persist appearance, alert and reminders */
  int (*startup)(int enable);        /* launch at login */
  int (*copy)(const char *utf8);     /* clipboard */
- void (*notify)(const char *utf8);  /* user notification */
+ void (*notify)(const char *kind,const char *title,const char *detail); /* user notification */
  void (*set_mask)(unsigned mask);   /* persist display options and refresh */
  int (*save_feeds)(const char *utf8);
  void (*open_url)(const char *url);
@@ -87,10 +87,16 @@ static void planner_tick(Platform p,unsigned mask,time_t now){
  static time_t notified;
  int j=today();prepare_agenda(j,now);
  if(planner.alert&&(mask&264)==264&&next_start>now&&next_start-now<=600&&notified!=next_start){
-  char text[1800];next_caption(mask,now,text,sizeof(text));p.notify(text);notified=next_start;}
+  struct tm t=*localtime(&next_start);char raw[64],detail[96];
+  snprintf(raw,sizeof(raw),"ساعت %02d:%02d",t.tm_hour,t.tm_min);persian_text(raw,detail,sizeof(detail));
+  p.notify("۱۰ دقیقه تا قرار بعدی",next_title,detail);notified=next_start;}
  struct tm t=*localtime(&now);int minute=t.tm_hour*60+t.tm_min;
  for(int i=0;i<MAX_REMINDERS;i++){Reminder *r=&reminders[i];
-  if(reminder_matches(r,j)&&r->last!=j&&minute>=r->minute){r->last=j;p.save();p.notify(r->title);}}
+  if(reminder_matches(r,j)&&r->last!=j&&minute>=r->minute){
+   r->last=j;p.save();
+   char date[128],raw[200],detail[300];date_label(PERSIAN,j,0,date,sizeof(date));
+   snprintf(raw,sizeof(raw),"%s · ساعت %02d:%02d · %s",date,r->minute/60,r->minute%60,repeats[r->repeat]);persian_text(raw,detail,sizeof(detail));
+   p.notify("یادآور",r->title,detail);}}
 }
 static void day_snapshot(unsigned mask,char out[RP_TEXT]){
  summary(today(),mask,out);char next[1800];next_caption(mask,time(NULL),next,sizeof(next));

@@ -12,7 +12,7 @@
 #define TRAY (WM_APP+1)
 
 struct Canvas {HDC dc;Raster r;};
-static HWND owner,pop,board,fields[8];
+static HWND owner,pop,board,notice,fields[8];
 static HINSTANCE instance;
 static NOTIFYICONDATAW tray;
 static UINT recreated;
@@ -113,9 +113,13 @@ static int clipboard_text(const char *s){
  int ok=0;if(OpenClipboard(owner)){if(EmptyClipboard())ok=SetClipboardData(CF_UNICODETEXT,mem)!=NULL;CloseClipboard();}
  if(!ok)GlobalFree(mem);return ok;
 }
-static void notify_user(const char *s){
- NOTIFYICONDATAW n=tray;n.uFlags=NIF_INFO;n.dwInfoFlags=NIIF_INFO;StringCchCopyW(n.szInfoTitle,64,L"روزپاد");
- wchar_t msg[1800];wide(s,msg,1800);StringCchCopyNW(n.szInfo,256,msg,255);Shell_NotifyIconW(NIM_MODIFY,&n);
+/* Notifications are RoozPod cards above the taskbar (see show_notice). */
+static char notice_kind[128],notice_title[512],notice_detail[512];
+static void show_notice(void);
+static void notify_user(const char *kind,const char *title,const char *detail){
+ snprintf(notice_kind,sizeof(notice_kind),"%s",kind);snprintf(notice_title,sizeof(notice_title),"%s",title);
+ snprintf(notice_detail,sizeof(notice_detail),"%s",detail?detail:"");
+ show_notice();
 }
 static void set_mask(unsigned value){
  mask=value&PREF_MASK;DWORD v=mask;RegSetKeyValueW(HKEY_CURRENT_USER,feed_key,L"Display4",REG_DWORD,&v,sizeof(v));
@@ -161,7 +165,9 @@ static void paint_window(HWND w,HDC target){
  if(!bmp){DeleteDC(dc);return;}
  HGDIOBJ old=SelectObject(dc,bmp);
  Canvas c={dc,{bits,rc.right,rc.bottom}};Palette p=theme();
- if(w==pop)hover_page(&c,snapshot,p,true);else planner_paint(&c,p,hover_part);
+ if(w==pop)hover_page(&c,snapshot,p,true);
+ else if(w==notice)notice_page(&c,notice_kind,notice_title,notice_detail,p,true);
+ else planner_paint(&c,p,hover_part);
  GdiFlush();BitBlt(target,0,0,rc.right,rc.bottom,dc,0,0,SRCCOPY);SelectObject(dc,old);DeleteObject(bmp);DeleteDC(dc);
 }
 static void round_corners(HWND w,int width,int height){
@@ -219,11 +225,18 @@ static void sync_fields(void){
    edit_proc=(WNDPROC)SetWindowLongPtrW(fields[i],GWLP_WNDPROC,(LONG_PTR)field_proc);
    SendMessageW(fields[i],WM_SETFONT,(WPARAM)face(a->size,a->bold),TRUE);
    SendMessageW(fields[i],EM_SETLIMITTEXT,a->id==FEEDS_FIELD?MAX_FEEDS*URL_BYTES:200,0);
-   wchar_t cue[256];wide(a->text,cue,256);SendMessageW(fields[i],0x1501/*EM_SETCUEBANNER*/,TRUE,(LPARAM)cue);
    size_t cap;const char *value=field_buffer(a->id,&cap);put_text(fields[i],value?value:"");
   }
   else if(planner.fields_dirty){size_t cap;const char *value=field_buffer(a->id,&cap);put_text(fields[i],value?value:"");}
-  SetWindowPos(fields[i],NULL,scale(b.x),scale(b.y),scale(b.w),scale(b.h),SWP_NOZORDER|SWP_NOACTIVATE);
+  /* A single-line edit draws its text at the top, so size it to one line and
+     centre it in its box, where the board draws the placeholder. */
+  int x=scale(b.x),y=scale(b.y),w=scale(b.w),h=scale(b.h);
+  if(!(a->flags&1)){
+   HDC dc=GetDC(fields[i]);HGDIOBJ old=SelectObject(dc,face(a->size,a->bold));TEXTMETRICW tm;
+   if(GetTextMetricsW(dc,&tm)&&tm.tmHeight+2<h){y+=(h-tm.tmHeight-2)/2;h=tm.tmHeight+2;}
+   SelectObject(dc,old);ReleaseDC(fields[i],dc);
+  }
+  SetWindowPos(fields[i],NULL,x,y,w,h,SWP_NOZORDER|SWP_NOACTIVATE);
  }
  planner.fields_dirty=false;
  syncing=false;
@@ -353,7 +366,12 @@ static LRESULT CALLBACK board_proc(HWND w,UINT msg,WPARAM wp,LPARAM lp){
   }break;
  case WM_COMMAND:
   if(HIWORD(wp)==EN_CHANGE&&!syncing){int slot=LOWORD(wp)-300;
-   if(slot>=0&&slot<5){read_field(slot);InvalidateRect((HWND)lp,NULL,TRUE);
+   if(slot>=0&&slot<5){
+    size_t cap;const char *before=field_buffer(field_ids[slot],&cap);bool was_empty=!before||!before[0];
+    read_field(slot);InvalidateRect((HWND)lp,NULL,TRUE);
+    const char *after=field_buffer(field_ids[slot],&cap);
+    /* The placeholder lives in the board image the field shows through. */
+    if(was_empty!=(!after||!after[0])){field_brush_stale=true;InvalidateRect(w,NULL,FALSE);}
     if(planner_field_changed(field_ids[slot])){planner_layout(mask);field_brush_stale=true;sync_fields();place_board();InvalidateRect(w,NULL,FALSE);}}}
   return 0;
  case WM_CTLCOLOREDIT:{Palette p=theme();HDC dc=(HDC)wp;HWND field=(HWND)lp;
@@ -364,6 +382,37 @@ static LRESULT CALLBACK board_proc(HWND w,UINT msg,WPARAM wp,LPARAM lp){
   }
   int bg=field_background(field);SetBkColor(dc,rgb(bg));SetDCBrushColor(dc,rgb(bg));return (LRESULT)GetStockObject(DC_BRUSH);}
  case WM_CLOSE:hide_board();return 0;
+ }
+ return DefWindowProcW(w,msg,wp,lp);
+}
+
+/* ---------- notifications ---------- */
+enum { NOTICE_IN_MS=180, NOTICE_STAY_MS=8000, NOTICE_OUT_MS=400 };
+static DWORD notice_start;
+static void show_notice(void){
+ update_anchor();
+ int width=scale(NOTICE_WIDTH),h=scale(notice_page(&measure_canvas,notice_kind,notice_title,notice_detail,theme(),false)),x,y,dx,dy;
+ anchored(width,h,&x,&y,&dx,&dy);
+ if(IsWindowVisible(pop))hidepop();
+ SetLayeredWindowAttributes(notice,0,0,LWA_ALPHA);
+ SetWindowPos(notice,HWND_TOPMOST,x,y,width,h,SWP_NOACTIVATE|SWP_SHOWWINDOW);round_corners(notice,width,h);
+ InvalidateRect(notice,NULL,FALSE);notice_start=GetTickCount();SetTimer(notice,1,10,NULL);
+ MessageBeep(MB_ICONASTERISK);
+}
+static LRESULT CALLBACK notice_proc(HWND w,UINT msg,WPARAM wp,LPARAM lp){
+ switch(msg){
+ case WM_ERASEBKGND:return 1;
+ case WM_PAINT:{PAINTSTRUCT ps;HDC dc=BeginPaint(w,&ps);paint_window(w,dc);EndPaint(w,&ps);return 0;}
+ case WM_MOUSEACTIVATE:return MA_NOACTIVATE;
+ case WM_LBUTTONUP:KillTimer(w,1);ShowWindow(w,SW_HIDE);open_board(MONTH);return 0;
+ case WM_SETCURSOR:SetCursor(LoadCursor(NULL,IDC_HAND));return TRUE;
+ case WM_TIMER:{
+  DWORD t=GetTickCount()-notice_start;float a=1;
+  if(t<NOTICE_IN_MS){float k=t/(float)NOTICE_IN_MS;a=1-(1-k)*(1-k);}
+  else if(t>NOTICE_IN_MS+NOTICE_STAY_MS){float k=(t-NOTICE_IN_MS-NOTICE_STAY_MS)/(float)NOTICE_OUT_MS;if(k>=1){KillTimer(w,1);ShowWindow(w,SW_HIDE);return 0;}a=1-k*k;}
+  /* Stay while the pointer rests on the card. */
+  POINT p;RECT r;GetCursorPos(&p);GetWindowRect(w,&r);if(PtInRect(&r,p)&&t>NOTICE_IN_MS){notice_start=GetTickCount()-NOTICE_IN_MS;a=1;}
+  SetLayeredWindowAttributes(w,0,(BYTE)(255*a),LWA_ALPHA);return 0;}
  }
  return DefWindowProcW(w,msg,wp,lp);
 }
@@ -462,14 +511,16 @@ int WINAPI wWinMain(HINSTANCE h,HINSTANCE prev,LPWSTR cmd,int show){
  }
  wchar_t atlaspath[MAX_PATH];GetModuleFileNameW(NULL,atlaspath,MAX_PATH);wchar_t *end=wcsrchr(atlaspath,L'\\');
  if(end&&SUCCEEDED(StringCchCopyW(end+1,MAX_PATH-(end+1-atlaspath),L"type.bin")))load_atlas(_wfopen(atlaspath,L"rb"));
- measure_canvas.dc=CreateCompatibleDC(NULL);measure=&measure_canvas;planner.mouse_x=planner.mouse_y=-1;
+ measure_canvas.dc=CreateCompatibleDC(NULL);measure=&measure_canvas;planner.paint_placeholders=true;planner.mouse_x=planner.mouse_y=-1;
  mask=setting(feed_key,L"Display4",(setting(feed_key,L"Display",255)&255)|1792)&PREF_MASK;
  restore_plan();display_preferences(mask);restore_links();
  WNDCLASSW cls={.lpfnWndProc=proc,.hInstance=h,.hCursor=LoadCursor(NULL,IDC_ARROW),.lpszClassName=L"RoozPodWindow",.style=CS_DROPSHADOW};
  RegisterClassW(&cls);cls.lpszClassName=L"RoozPodHover";RegisterClassW(&cls);
  cls.lpfnWndProc=board_proc;cls.lpszClassName=L"RoozPodBoard";RegisterClassW(&cls);
+ cls.lpfnWndProc=notice_proc;cls.lpszClassName=L"RoozPodNotice";RegisterClassW(&cls);
  owner=CreateWindowW(L"RoozPodWindow",L"روزپاد",WS_OVERLAPPED,0,0,0,0,NULL,NULL,h,NULL);
  pop=CreateWindowExW(WS_EX_NOACTIVATE|WS_EX_TOOLWINDOW|WS_EX_TRANSPARENT|WS_EX_LAYERED,L"RoozPodHover",L"",WS_POPUP,0,0,0,0,NULL,NULL,h,NULL);
+ notice=CreateWindowExW(WS_EX_NOACTIVATE|WS_EX_TOOLWINDOW|WS_EX_TOPMOST|WS_EX_LAYERED,L"RoozPodNotice",L"",WS_POPUP,0,0,0,0,NULL,NULL,h,NULL);
  board=CreateWindowExW(WS_EX_TOOLWINDOW|WS_EX_TOPMOST|WS_EX_LAYERED,L"RoozPodBoard",L"روزپاد",WS_POPUP|WS_CLIPCHILDREN,0,0,0,0,owner,NULL,h,NULL);
  tray.cbSize=sizeof(tray);tray.hWnd=owner;tray.uID=1;tray.uFlags=NIF_MESSAGE|NIF_ICON|NIF_TIP;tray.uCallbackMessage=TRAY;
  StringCchCopyW(tray.szTip,128,L"روزپاد");tray.hIcon=LoadIconW(h,MAKEINTRESOURCEW(101));

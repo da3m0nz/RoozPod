@@ -95,7 +95,7 @@ static void restore_plan(void){
  NSData *data=[d dataForKey:@"localReminders"];if(data.length==sizeof(reminders))memcpy(reminders,data.bytes,sizeof(reminders));
 }
 static int clipboard_text(const char *s){NSPasteboard *pb=NSPasteboard.generalPasteboard;[pb clearContents];return [pb setString:string(s) forType:NSPasteboardTypeString];}
-static void notify_user(const char *s);
+static void notify_user(const char *kind,const char *title,const char *detail);
 static void set_mask(unsigned value);
 static int save_feeds(const char *urls){
  FeedList list;NSString *links=string(urls);
@@ -184,16 +184,38 @@ static const int field_ids[]={QUERY_FIELD,TITLE_FIELD,CLOCK_FIELD,DATE_FIELD,FEE
 -(void)fieldReturn:(id)sender{int id=planner_default_action();if(id)[self.controller perform:id];}
 @end
 
-static void notify_user(const char *s){
- NSPanel *banner=[[NSPanel alloc] initWithContentRect:NSMakeRect(0,0,340,72) styleMask:NSWindowStyleMaskBorderless|NSWindowStyleMaskNonactivatingPanel backing:NSBackingStoreBuffered defer:NO];
- banner.level=NSFloatingWindowLevel;banner.hasShadow=YES;banner.releasedWhenClosed=NO;banner.opaque=NO;banner.backgroundColor=NSColor.clearColor;
- NSVisualEffectView *glass=[[NSVisualEffectView alloc] initWithFrame:NSMakeRect(0,0,340,72)];glass.material=NSVisualEffectMaterialPopover;
- glass.state=NSVisualEffectStateActive;glass.wantsLayer=YES;glass.layer.cornerRadius=14;glass.layer.masksToBounds=YES;banner.contentView=glass;
- NSTextField *title=[NSTextField labelWithString:@"روزپاد"];title.font=face(12,YES);title.textColor=NSColor.secondaryLabelColor;title.alignment=NSTextAlignmentRight;title.frame=NSMakeRect(16,44,308,18);
- NSTextField *line=[NSTextField wrappingLabelWithString:string(s)];line.font=face(14,NO);line.alignment=NSTextAlignmentRight;line.frame=NSMakeRect(16,8,308,36);
- [glass addSubview:title];[glass addSubview:line];
- NSRect screen=NSScreen.mainScreen.visibleFrame;[banner setFrameTopLeftPoint:NSMakePoint(NSMaxX(screen)-352,NSMaxY(screen)-12)];[banner orderFrontRegardless];
- dispatch_after(dispatch_time(DISPATCH_TIME_NOW,8*NSEC_PER_SEC),dispatch_get_main_queue(),^{[banner close];});
+@interface NoticeCard : NSView
+@property(nonatomic,copy) NSString *kind,*title,*detail;
+@end
+@implementation NoticeCard
+-(BOOL)isFlipped{return YES;}
+-(void)drawRect:(NSRect)r{Canvas c={0};notice_page(&c,self.kind.UTF8String,self.title.UTF8String,self.detail.UTF8String,palette(is_dark(self.effectiveAppearance)),true);}
+-(void)mouseUp:(NSEvent*)e{[self.window orderOut:nil];[(id)NSApp.delegate performSelector:NSSelectorFromString(@"menuCalendar:") withObject:nil];}
+@end
+/* Notifications are RoozPod cards below the menu bar: fade in, stay eight
+   seconds, fade out. Clicking one opens the calendar. */
+static void notify_user(const char *kind,const char *title,const char *detail){
+ static NSPanel *banner;static NoticeCard *card;static int generation;
+ Canvas c={0};int h=notice_page(&c,kind,title,detail,palette(NO),false);
+ if(!banner){
+  banner=[[NSPanel alloc] initWithContentRect:NSMakeRect(0,0,NOTICE_WIDTH,h) styleMask:NSWindowStyleMaskBorderless|NSWindowStyleMaskNonactivatingPanel backing:NSBackingStoreBuffered defer:NO];
+  banner.level=NSFloatingWindowLevel;banner.hasShadow=YES;banner.releasedWhenClosed=NO;banner.opaque=NO;banner.backgroundColor=NSColor.clearColor;
+  banner.collectionBehavior=NSWindowCollectionBehaviorCanJoinAllSpaces|NSWindowCollectionBehaviorFullScreenAuxiliary;
+  card=[[NoticeCard alloc] initWithFrame:NSMakeRect(0,0,NOTICE_WIDTH,h)];card.wantsLayer=YES;card.layer.cornerRadius=16;card.layer.masksToBounds=YES;
+  banner.contentView=card;
+ }
+ card.kind=string(kind);card.title=string(title);card.detail=string(detail?detail:"");
+ NSRect screen=NSScreen.mainScreen.visibleFrame;
+ [banner setFrame:NSMakeRect(NSMaxX(screen)-NOTICE_WIDTH-12,NSMaxY(screen)-h-10,NOTICE_WIDTH,h) display:YES];
+ card.frame=NSMakeRect(0,0,NOTICE_WIDTH,h);card.needsDisplay=YES;
+ banner.alphaValue=0;[banner orderFrontRegardless];
+ [NSAnimationContext runAnimationGroup:^(NSAnimationContext *ctx){ctx.duration=.18;banner.animator.alphaValue=1;} completionHandler:nil];
+ [[NSSound soundNamed:@"Glass"] play];
+ int mine=++generation;
+ dispatch_after(dispatch_time(DISPATCH_TIME_NOW,8*NSEC_PER_SEC),dispatch_get_main_queue(),^{
+  if(mine!=generation)return;
+  [NSAnimationContext runAnimationGroup:^(NSAnimationContext *ctx){ctx.duration=.4;banner.animator.alphaValue=0;} completionHandler:^{if(mine==generation)[banner orderOut:nil];}];
+ });
 }
 static void set_mask(unsigned value){
  RoozPod *d=app_delegate();d->mask=value&PREF_MASK;

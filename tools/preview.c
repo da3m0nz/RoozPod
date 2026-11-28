@@ -45,6 +45,7 @@ static int ok(void){return 1;}
 static int ok1(int v){(void)v;return 1;}
 static int ok_s(const char *s){(void)s;return 1;}
 static void none_s(const char *s){(void)s;}
+static void none_n(const char *a,const char *b,const char *c){(void)a;(void)b;(void)c;}
 static void none_m(unsigned m){(void)m;}
 static void none(void){}
 int main(int argc,char **argv){
@@ -60,7 +61,12 @@ int main(int argc,char **argv){
  Canvas c={0};c.scale=2;current=&c;measure=&c;
  char path[512];snprintf(path,sizeof(path),"%s.txt",argv[2]);c.log=fopen(path,"w");
  const char *page=argv[3];int h;
- if(!strcmp(page,"hover")){
+ if(!strcmp(page,"notice")||!strcmp(page,"notice2")){
+  const char *kind=page[6]?"۱۰ دقیقه تا قرار بعدی":"یادآور",*title=page[6]?"جلسهٔ هفتگی تیم طراحی":"تمدید بیمهٔ خودرو";
+  const char *detail=page[6]?"ساعت ۱۴:۳۰":"۷ آذر ۱۴۰۵ · ساعت ۰۹:۰۰ · هر سال";
+  FILE *log=c.log;c.log=NULL;h=notice_page(&c,kind,title,detail,p,false);c.log=log;
+  c.r.w=NOTICE_WIDTH*2;c.r.h=h*2;c.r.px=calloc((size_t)c.r.w*c.r.h,4);notice_page(&c,kind,title,detail,p,true);
+ }else if(!strcmp(page,"hover")){
   char snap[RP_TEXT];summary(start,mask,snap);
   FILE *log=c.log;c.log=NULL;h=hover_page(&c,snap,p,false);c.log=log;
   c.r.w=WIDTH*2;c.r.h=h*2;c.r.px=calloc((size_t)c.r.w*c.r.h,4);hover_page(&c,snap,p,true);
@@ -79,7 +85,7 @@ int main(int argc,char **argv){
   for(int i=0;i<planner.count;i++){Part *a=&planner.parts[i];if(a->kind!=EDIT)continue;
    size_t cap;char *val=field_buffer(a->id,&cap);bool empty=!val||!*val;
    Box b=a->bounds;
-   fprintf(c.log,"%d\t%d\t%d\t%d\t%d\t%d\t%08x\t%d\t%d\t%s\n",b.x+6,b.y,b.w-12,b.h,a->size==TITLE?TITLE:BODY,a->bold,empty?p.faint:p.ink,a->align==CENTER?CENTER:LEADING,0,empty?a->text:val);
+   fprintf(c.log,"%d\t%d\t%d\t%d\t%d\t%d\t%08x\t%d\t%d\t%s\n",b.x+6,b.y,b.w-12,b.h,a->size==TITLE?TITLE:BODY,a->bold,empty?p.muted:p.ink,a->align==CENTER?CENTER:LEADING,0,empty?a->text:val);
   }
  }
  fclose(c.log);
@@ -88,6 +94,6 @@ int main(int argc,char **argv){
  for(int i=0;i<c.r.w*c.r.h;i++){uint32_t v=c.r.px[i];fputc((v>>16)&255,f);fputc((v>>8)&255,f);fputc(v&255,f);}
  fclose(f);
  /* (void) silence unused callbacks in this harness */
- Platform unused={ok,ok1,ok_s,none_s,none_m,ok_s,none_s,none};(void)unused;
+ Platform unused={ok,ok1,ok_s,none_n,none_m,ok_s,none_s,none};(void)unused;
  return 0;
 }
