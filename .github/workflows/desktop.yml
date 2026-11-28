@@ -1,0 +1,35 @@
+name: Desktop package checks
+on: [push, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Launch packaged tray app
+        shell: pwsh
+        run: |
+          Expand-Archive downloads/RoozPod-Windows-x64.zip -DestinationPath smoke
+          $process = Start-Process smoke/Windows/RoozPod.exe -PassThru
+          Start-Sleep 4
+          if ($process.HasExited) { throw "RoozPod exited before its message loop" }
+          Stop-Process -Id $process.Id
+  mac:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check conversion and calendar data
+        run: |
+          cc -O2 src/core.c tests/core.c -o "$RUNNER_TEMP/check"
+          "$RUNNER_TEMP/check"
+      - name: Verify and launch packaged menu bar app
+        run: |
+          unzip -q downloads/RoozPod-macOS-Universal.zip
+          codesign --verify --deep --strict --verbose=2 RoozPod.app
+          lipo -verify_arch arm64 x86_64 RoozPod.app/Contents/MacOS/RoozPod
+          RoozPod.app/Contents/MacOS/RoozPod &
+          app_pid=$!
+          sleep 4
+          kill -0 "$app_pid"
+          kill "$app_pid"

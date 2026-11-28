@@ -1,0 +1,133 @@
+#include "core.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+typedef struct {int cal,group,rule,y,m,d,nth,weekday,offset,holiday; const char *title;} Event;
+#include "tables.h"
+#define COUNT(a) ((int)(sizeof(a)/sizeof(*a)))
+const char *options[]={"شمسی","میلادی","قمری","نمایش مناسبت‌ها","ایرانی","ایران باستان","جهانی","اعلام تعطیلی رسمی"};
+const char *calnames[]={"شمسی","میلادی","قمری"};
+static const char *months[][12]={
+ {"فروردین","اردیبهشت","خرداد","تیر","مرداد","شهریور","مهر","آبان","آذر","دی","بهمن","اسفند"},
+ {"ژانویه","فوریه","مارس","آوریل","مه","ژوئن","ژوئیه","اوت","سپتامبر","اکتبر","نوامبر","دسامبر"},
+ {"محرم","صفر","ربیع‌الاول","ربیع‌الثانی","جمادی‌الاول","جمادی‌الثانی","رجب","شعبان","رمضان","شوال","ذی‌القعده","ذی‌الحجه"}};
+static const char *week[]={"شنبه","یکشنبه","دوشنبه","سه‌شنبه","چهارشنبه","پنجشنبه","جمعه"};
+static int greg(Date t){
+ int a=(14-t.m)/12,y=t.y+4800-a,m=t.m+12*a-3;
+ return t.d+(153*m+2)/5+365*y+y/4-y/100+y/400-32045;
+}
+static int boundary(int cal,int y,int m){
+ int index=(y-(cal==PERSIAN?1304:1264))*12+m-1;
+ const int *table=cal==PERSIAN?solar:lunar;
+ int n=cal==PERSIAN?COUNT(solar):COUNT(lunar);
+ if(index>=0 && index<n)return table[index];
+ if(cal!=HIJRI || index<0)return 0;
+ /* Continue from the last Iranian month boundary with tabular month lengths. */
+ int result=table[n-1];
+ for(int i=n-1;i<index;i++){
+  int year=1264+i/12,month=i%12+1;
+  result+=29+(month%2 || (month==12 && (11*year+14)%30<11));
+ }
+ return result;
+}
+Date from_day(int cal,int j){
+ if(cal==GREGORIAN){
+  int a=j+32044,b=(4*a+3)/146097,c=a-(146097*b)/4,d=(4*c+3)/1461,e=c-(1461*d)/4,m=(5*e+2)/153;
+  return (Date){100*b+d-4800+m/10,m+3-12*(m/10),e-(153*m+2)/5+1};
+ }
+ if(j<solar[0] || j>=solar[COUNT(solar)-1])return (Date){0};
+ int low=0,high=cal==PERSIAN?COUNT(solar)-1:12*(1600-1264);
+ int origin=cal==PERSIAN?1304:1264;
+ while(high-low>1){
+  int mid=(low+high)/2;
+  if(boundary(cal,origin+mid/12,mid%12+1)<=j)low=mid;else high=mid;
+ }
+ int y=origin+low/12,m=low%12+1;
+ return (Date){y,m,j-boundary(cal,y,m)+1};
+}
+int to_day(int cal,Date t){
+ if(cal<0 || cal>2 || t.y<1 || t.y>2200 || t.m<1 || t.m>12 || t.d<1 || t.d>31)return 0;
+ int j=cal==GREGORIAN?greg(t):boundary(cal,t.y,t.m)+t.d-1;
+ if(j<solar[0] || j>=solar[COUNT(solar)-1])return 0;
+ Date r=from_day(cal,j);
+ return r.y==t.y && r.m==t.m && r.d==t.d?j:0;
+}
+int today(void){
+ time_t now=time(NULL);struct tm *t=localtime(&now);
+ return greg((Date){t->tm_year+1900,t->tm_mon+1,t->tm_mday});
+}
+static void append(char *out,const char *s){
+ size_t n=strlen(out);
+ snprintf(out+n,RP_TEXT-n,"%s",s);
+}
+static void localize(const char *s,char *out,size_t size){
+ size_t n=0;
+ for(;*s && n+2<size;s++){
+  if(*s>='0' && *s<='9'){out[n++]=(char)0xdb;out[n++]=(char)(0xb0+*s-'0');}
+  else out[n++]=*s;
+ }
+ out[n]=0;
+}
+void day_number(int j,char out[32]){
+ char buf[16];snprintf(buf,sizeof(buf),"%d",from_day(PERSIAN,j).d);localize(buf,out,32);
+}
+static void date_line(int cal,int j,char *out){
+ Date d=from_day(cal,j);
+ char buf[512],fa[1024];
+ snprintf(buf,sizeof(buf),"%s   %d %s %d%s\n",calnames[cal],d.d,months[cal][d.m-1],d.y,
+  cal==HIJRI && j>=boundary(PERSIAN,1406,1)?" (محاسباتی)":"");
+ localize(buf,fa,sizeof(fa));append(out,fa);
+}
+static int matches(const Event *e,int j){
+ int base=j-e->offset;
+ Date d=from_day(e->cal,base);
+ if(!d.y)return 0;
+ if(e->rule==5)return base==greg((Date){d.y,e->m,e->d})+e->nth-1;
+ if(d.m!=e->m)return 0;
+ int wd=(base+2)%7;
+ switch(e->rule){
+ case 0:return d.d==e->d;
+ case 1:return d.y==e->y && d.d==e->d;
+ case 2:return from_day(e->cal,base+1).m!=d.m;
+ case 3:return wd==e->weekday && (d.d-1)/7+1==e->nth;
+ default:return wd==e->weekday && from_day(e->cal,base+7).m!=d.m;
+ }
+}
+void summary(int j,unsigned mask,char out[RP_TEXT]){
+ out[0]=0;
+ if(!from_day(PERSIAN,j).y){append(out,"تاریخ خارج از بازهٔ پشتیبانی است");return;}
+ int wd=(j+2)%7;
+ append(out,week[wd]);append(out,"\n");
+ for(int c=0;c<3;c++)if(mask&(1u<<c))date_line(c,j,out);
+ int holiday=wd==6;
+ char occasions[RP_TEXT]="";
+ for(int i=0;i<COUNT(events);i++){
+  const Event *e=&events[i];
+  if(!matches(e,j))continue;
+  if(e->group==0 && e->holiday)holiday=(e->cal==HIJRI && j>=boundary(PERSIAN,1406,1) && !holiday)?2:1;
+  if((mask&8) && (mask&(16u<<e->group))){
+   append(occasions,"• ");append(occasions,e->title);append(occasions,"\n");
+  }
+ }
+ if(holiday && (mask&128))append(out,holiday==2?"● تعطیلی قمری پیش‌بینی‌شده\n":"● تعطیل رسمی\n");
+ if(occasions[0]){append(out,"\n");append(out,occasions);}
+ size_t n=strlen(out);if(n && out[n-1]=='\n')out[n-1]=0;
+}
+void convert(int cal,const char *input,char out[RP_TEXT]){
+ char ascii[64];size_t n=0;
+ for(const unsigned char *p=(const unsigned char*)input;*p;p++){
+  if(n+1>=sizeof(ascii))goto invalid;
+  if((*p==0xdb && p[1]>=0xb0 && p[1]<=0xb9) || (*p==0xd9 && p[1]>=0xa0 && p[1]<=0xa9)){
+   ascii[n++]='0'+(p[1]&15);p++;
+  }else if(*p=='-' || *p=='/')ascii[n++]='/';
+  else if(*p>='0' && *p<='9')ascii[n++]=*p;
+  else goto invalid;
+ }
+ ascii[n]=0;Date d;char extra;
+ if(sscanf(ascii,"%4d/%2d/%2d%c",&d.y,&d.m,&d.d,&extra)==3){
+  int j=to_day(cal,d);
+  if(j){out[0]=0;for(int c=0;c<3;c++)if(c!=cal)date_line(c,j,out);return;}
+ }
+ invalid:snprintf(out,RP_TEXT,"تاریخ معتبر وارد کنید، مانند ۱۴۰۵/۰۹/۰۷\nبازهٔ تبدیل از ۱۳۰۴ تا ۱۴۹۸ شمسی است.");
+}
