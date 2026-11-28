@@ -12,5 +12,14 @@ int main(void){
  convert(0,"۱۴۰۵/۰۹/۰۷",text);assert(strstr(text,"۲۸ نوامبر ۲۰۲۶"));
  convert(0,"۱۴۰۵/۱۲/۳۰",text);assert(strstr(text,"معتبر"));
  assert(!to_day(1,(Date){2025,2,29}));
+ const int examples[][2]={{1,1},{2,14},{10,31},{12,25}};
+ const char *names[]={"سال نوی میلادی","ولنتاین","هالووین","کریسمس"};
+ for(int i=0;i<4;i++){int date=to_day(GREGORIAN,(Date){2026,examples[i][0],examples[i][1]});summary(date,8|64,text);assert(strstr(text,names[i])&&strstr(text,"بین‌المللی"));summary(date,8|16,text);assert(!strstr(text,names[i]));}
+ summary(to_day(PERSIAN,(Date){1405,6,1}),8|1024,text);assert(strstr(text,"روز پزشک")&&strstr(text,"اصناف و مشاغل"));
+ summary(to_day(HIJRI,(Date){1448,1,10}),8|512,text);assert(strstr(text,"عاشورای حسینی"));
+ personal_events(j,"جلسه خصوصی");summary(j,8|256,text);assert(strstr(text,"جلسه خصوصی"));summary(j,8|64,text);assert(!strstr(text,"جلسه خصوصی"));
+ display_preferences(DARI);summary(j,7,text);assert(strstr(text,"قوس")&&strstr(text,"نوامبر"));
+ display_preferences(ENGLISH_MONTH);summary(j,7,text);assert(strstr(text,"آذر")&&strstr(text,"November"));
+ display_preferences(DARI|ENGLISH_MONTH);convert(HIJRI,"۱۴۴۸/۰۶/۱۸",text);assert(strstr(text,"قوس")&&strstr(text,"November"));
  return 0;
 }

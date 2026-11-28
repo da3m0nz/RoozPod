@@ -7,7 +7,15 @@ typedef struct {int cal,group,rule,y,m,d,nth,weekday,offset,holiday; const char 
 #include "tables.h"
 template<class T, size_t N>
 constexpr int count_of(const T (&)[N]) noexcept { return static_cast<int>(N); }
-const char *options[]={"شمسی","میلادی","قمری","نمایش مناسبت‌ها","ایرانی","ایران باستان","جهانی","اعلام تعطیلی رسمی"};
+const char *group_names[]={"رویدادهای شخصی","رویدادهای تقویم رسمی ایران","رویدادهای ایران باستان","رویدادهای بین‌المللی","رویدادهای شیعی","اصناف و مشاغل"};
+static const int group_bits[]={8,4,5,6,9,10};
+static unsigned display_mask=ALL_OPTIONS;
+static int personal_day;
+static char private_titles[RP_TEXT];
+void display_preferences(unsigned mask){display_mask=mask;}
+void personal_events(int j,const char *titles){personal_day=j;snprintf(private_titles,sizeof(private_titles),"%s",titles?titles:"");}
+static const char *dari[]={"حمل","ثور","جوزا","سرطان","اسد","سنبله","میزان","عقرب","قوس","جدی","دلو","حوت"};
+static const char *english[]={"January","February","March","April","May","June","July","August","September","October","November","December"};
 const char *calnames[]={"شمسی","میلادی","قمری"};
 static const char *months[][12]={
  {"فروردین","اردیبهشت","خرداد","تیر","مرداد","شهریور","مهر","آبان","آذر","دی","بهمن","اسفند"},
@@ -60,7 +68,9 @@ int today(void){
 }
 static void append(char *out,const char *s){
  size_t n=strlen(out);
- snprintf(out+n,RP_TEXT-n,"%s",s);
+ size_t take=strlen(s),room=RP_TEXT-1-n;
+ if(take>room){take=room;while(take && ((unsigned char)s[take]&0xc0)==0x80)take--;}
+ memcpy(out+n,s,take);out[n+take]=0;
 }
 static void localize(const char *s,char *out,size_t size){
  size_t n=0;
@@ -76,7 +86,7 @@ void day_number(int j,char out[32]){
 static void date_line(int cal,int j,char *out){
  Date d=from_day(cal,j);
  char buf[512],fa[1024];
- snprintf(buf,sizeof(buf),"%s   %d %s %d%s\n",calnames[cal],d.d,months[cal][d.m-1],d.y,
+ snprintf(buf,sizeof(buf),"%s   %d %s %d%s\n",calnames[cal],d.d,(cal==PERSIAN && (display_mask&DARI)?dari:cal==GREGORIAN && (display_mask&ENGLISH_MONTH)?english:months[cal])[d.m-1],d.y,
   cal==HIJRI && j>=boundary(PERSIAN,1406,1)?" (محاسباتی)":"");
  localize(buf,fa,sizeof(fa));append(out,fa);
 }
@@ -102,17 +112,23 @@ void summary(int j,unsigned mask,char out[RP_TEXT]){
  append(out,week[wd]);append(out,"\n");
  for(int c=0;c<3;c++)if(mask&(1u<<c))date_line(c,j,out);
  int holiday=wd==6;
- char occasions[RP_TEXT]="";
- for(const Event& event : events){
-  const Event *e=&event;
-  if(!matches(e,j))continue;
-  if(e->group==0 && e->holiday)holiday=(e->cal==HIJRI && j>=boundary(PERSIAN,1406,1) && !holiday)?2:1;
-  if((mask&8) && (mask&(16u<<e->group))){
-   append(occasions,"• ");append(occasions,e->title);append(occasions,"\n");
-  }
+ for(const Event& e:events)if(e.holiday && matches(&e,j)){
+  if(e.cal==HIJRI && j>=boundary(PERSIAN,1406,1)){if(!holiday)holiday=2;}else holiday=1;
  }
  if(holiday && (mask&128))append(out,holiday==2?"● تعطیلی قمری پیش‌بینی‌شده\n":"● تعطیل رسمی\n");
- if(occasions[0]){append(out,"\n");append(out,occasions);}
+ if(mask&8)for(int g=0;g<6;g++){
+  if(!(mask&(1u<<group_bits[g])))continue;
+  bool heading=false;
+  auto event_line=[&](const char *title){
+   if(!heading){append(out,"# ");append(out,group_names[g]);append(out,"\n");heading=true;}
+   append(out,"• ");append(out,title);append(out,"\n");
+  };
+  if(g==0 && j==personal_day){
+   char copy[RP_TEXT];snprintf(copy,sizeof(copy),"%s",private_titles);
+   for(char *p=copy;*p;){char *next=strchr(p,'\n');if(next)*next=0;if(*p)event_line(p);if(!next)break;p=next+1;}
+  }
+  for(const Event& e:events)if(e.group==g && matches(&e,j))event_line(e.title);
+ }
  size_t n=strlen(out);if(n && out[n-1]=='\n')out[n-1]=0;
 }
 int parse_date(int cal,const char *input){

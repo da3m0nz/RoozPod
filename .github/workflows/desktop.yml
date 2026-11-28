@@ -7,6 +7,15 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Read an HTTPS calendar with the native subscription client
+        shell: bash
+        run: |
+          python tools/feed_build.py
+          gcc -O1 -c build/ical/duktape.c -o duk.o
+          gcc -O1 -c src/feed.c -o feed.o
+          g++ -O1 -c src/core.cpp -o core.o
+          gcc tests/subscription_transport.c core.o feed.o duk.o -lwinhttp -lcrypt32 -ladvapi32 -luser32 -o feedcheck.exe
+          ./feedcheck.exe "https://raw.githubusercontent.com/${{ github.repository }}/${{ github.sha }}/tests/example.ics"
       - name: Launch packaged tray app
         shell: pwsh
         run: |
@@ -23,6 +32,16 @@ jobs:
         run: |
           cc -O2 src/core.cpp tests/core.c -o "$RUNNER_TEMP/check"
           "$RUNNER_TEMP/check"
+      - name: Read an HTTPS calendar with the native subscription client
+        shell: bash
+        run: |
+          python tools/feed_build.py
+          gcc -O1 -c build/ical/duktape.c -o duk.o
+          gcc -O1 -c src/feed.c -o feed.o
+          g++ -O1 -c src/core.cpp -o core.o
+          clang -fobjc-arc -x objective-c -c tests/subscription_transport.c -o transport.o
+          clang transport.o core.o feed.o duk.o -framework Cocoa -framework Security -o feedcheck
+          ./feedcheck "https://raw.githubusercontent.com/${{ github.repository }}/${{ github.sha }}/tests/example.ics"
       - name: Verify and launch packaged menu bar app
         run: |
           unzip -q downloads/RoozPod-macOS-Universal.zip

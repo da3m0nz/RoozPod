@@ -5,10 +5,10 @@
 #include <string.h>
 #include <stdio.h>
 #include <stdbool.h>
-enum { WIDTH=380, SETTINGS_H=568, CONVERTER_H=372 };
-enum { HOVER, SETTINGS, CONVERTER };
+enum { WIDTH=380, SETTINGS_H=590, CONVERTER_H=372 };
+enum { HOVER, SETTINGS, CONVERTER, FEEDS, EVENT_LIST };
 enum { LEADING, CENTER, TRAILING };
-enum { CLOSE=20, SOURCE=10 };
+enum { SOURCE=32,CLOSE=36,TAB_CAL=37,TAB_EVENTS=38,CONNECT=39,SAVE_FEEDS=40,SOURCES=41 };
 typedef struct {int x,y,w,h;} Box;
 typedef struct Canvas Canvas;
 static void fill(Canvas*,Box,int radius,int rgb);
@@ -32,29 +32,46 @@ static void header(Canvas *c,const char *title,Palette p){
  fill(c,box(20,26,32,32),16,mix_color(p.start,p.card,.50f));
  stroke(c,31,37,41,47,p.ink,2);stroke(c,41,37,31,47,p.ink,2);
 }
-static const int option_y[]={127,169,211,304,346,388,430,504};
-static const char *setting_names[]={"شمسی","میلادی","قمری","نمایش مناسبت‌ها","ایرانی","ایران باستان","جهانی","اعلام تعطیلی رسمی"};
+static int settings_tab;
+static const char *setting_names[]={"شمسی","میلادی","قمری","نمایش رویدادها","رویدادهای تقویم رسمی ایران","رویدادهای ایران باستان","رویدادهای بین‌المللی","اعلام تعطیلی رسمی","رویدادهای شخصی","رویدادهای شیعی","اصناف و مشاغل","نام دری ماه‌های شمسی","نام انگلیسی ماه‌های میلادی"};
+static const int calendar_options[]={0,1,2,11,12,7},event_options[]={3,8,4,5,6,9,10};
+static int option_count(void){return settings_tab?7:6;}
+static int option_at(int i){return settings_tab?event_options[i]:calendar_options[i];}
+static int is_category(int i){return i==4||i==5||i==6||i==8||i==9||i==10;}
 static Box action_box(int page,int action){
  if(action==CLOSE)return box(17,23,38,38);
- if(page==SETTINGS && action>=0 && action<8)return box(21,option_y[action],338,41);
+ if(page==SETTINGS){
+  if(action==TAB_CAL || action==TAB_EVENTS)return box(action==TAB_CAL?190:23,106,167,35);
+  if(action==SOURCES)return box(21,559,338,27);
+  if(action==CONNECT)return box(21,488,338,44);
+  for(int i=0;i<option_count();i++)if(option_at(i)==action)return box(21,161+45*i,338,44);
+ }
+ if(page==FEEDS && action==SAVE_FEEDS)return box(22,310,336,43);
  if(page==CONVERTER && action>=SOURCE && action<SOURCE+3)return box(24+(2-(action-SOURCE))*111,129,110,34);
  return box(0,0,0,0);
 }
 static void settings_page(Canvas*c,unsigned mask,Palette p){
  fill(c,box(0,0,WIDTH,SETTINGS_H),0,p.paper);header(c,"تنظیمات",p);
- type(c,box(23,94,334,28),"تقویم‌های نمایشی",14,true,p.muted,LEADING,false);
- type(c,box(23,270,334,28),"مناسبت‌ها",14,true,p.muted,LEADING,false);
- fill(c,box(20,125,340,130),12,p.card);fill(c,box(20,302,340,172),12,p.card);
- fill(c,box(20,501,340,49),12,p.card);
- for(int i=0;i<8;i++){
-  int y=option_y[i];bool on=mask&(1u<<i),enabled=i<4||i>6||(mask&8);
-  int indent=i>=4&&i<=6?13:0;
-  type(c,box(92,y,247-indent,41),setting_names[i],16,i==3,enabled?p.ink:p.disabled,LEADING,false);
-  if(indent)fill(c,box(335,y+18,5,5),2,p.accent);
-  fill(c,box(37,y+10,39,22),11,enabled&&on?p.accent:p.off);
-  fill(c,box((on?56:40),y+13,16,16),8,0xffffff);
-  if(i!=2&&i!=6&&i!=7)divider(c,37,y+41,305,p.edge);
+ fill(c,box(20,102,340,43),11,p.edge);
+ for(int i=0;i<2;i++){Box b=action_box(SETTINGS,TAB_CAL+i);if(i==settings_tab)fill(c,b,8,p.accent);
+ type(c,b,i?"رویدادها":"تقویم‌ها",15,i==settings_tab,i==settings_tab?p.onAccent:p.ink,CENTER,false);}
+ fill(c,box(20,158,340,option_count()*45+5),12,p.card);
+ for(int k=0;k<option_count();k++){
+  int i=option_at(k),y=161+45*k;bool on=mask&(1u<<i),enabled=!is_category(i)||(mask&8);
+  type(c,box(82,y,258,44),setting_names[i],16,i==3,enabled?p.ink:p.disabled,LEADING,false);
+  fill(c,box(37,y+11,39,22),11,enabled&&on?p.accent:p.off);fill(c,box(on?56:40,y+14,16,16),8,0xffffff);
+  if(k+1<option_count())divider(c,37,y+44,305,p.edge);
  }
+ if(settings_tab){Box b=action_box(SETTINGS,CONNECT);fill(c,b,10,p.tint);type(c,b,"اتصال تقویم شخصی",16,true,p.ink,CENTER,false);
+  type(c,box(22,540,336,33),feed_status(),14,false,p.muted,CENTER,false);
+  type(c,action_box(SETTINGS,SOURCES),"منابع رویدادها",13,false,p.accent,CENTER,false);}
+}
+static void feed_page(Canvas*c,Palette p){
+ fill(c,box(0,0,WIDTH,375),0,p.paper);header(c,"تقویم‌های شخصی",p);
+ type(c,box(22,102,336,54),"نشانی خصوصی iCal را از تنظیمات تقویم کپی کنید. هر نشانی HTTPS را در یک سطر قرار دهید.",15,false,p.ink,LEADING,true);
+ fill(c,box(20,162,340,112),10,p.card);
+ type(c,box(24,277,330,26),"برای قطع اتصال، نشانی آن تقویم را حذف کنید.",13,false,p.muted,LEADING,false);
+ Box b=action_box(FEEDS,SAVE_FEEDS);fill(c,b,10,p.accent);type(c,b,"ذخیره و همگام‌سازی",16,true,p.onAccent,CENTER,false);
 }
 static void numeric_date(int cal,int j,char out[32]){
  Date d=from_day(cal,j);char buf[24];snprintf(buf,sizeof(buf),"%04d/%02d/%02d",d.y,d.m,d.d);size_t n=0;
@@ -84,9 +101,10 @@ static int hover_page(Canvas*c,const char *data,Palette p,bool draw){
  char *line=strtok(buf,"\n");if(!line)return 55;
  char *weekday=line,*primary=NULL,*dates[2]={0},*events[128],*holiday=NULL;int nd=0,ne=0;
  while((line=strtok(NULL,"\n"))){
-  if(strstr(line,"   ")){if(!primary)primary=line;else if(nd<2)dates[nd++]=line;}
-  else if(!strncmp(line,"● ",4))holiday=line+4;
+  if(!strncmp(line,"# ",2)&&ne<128)events[ne++]=line;
   else if(!strncmp(line,"• ",4)&&ne<128)events[ne++]=line+4;
+  else if(strstr(line,"   ")){if(!primary)primary=line;else if(nd<2)dates[nd++]=line;}
+  else if(!strncmp(line,"● ",4))holiday=line+4;
  }
  char *rows[3];int nr=0;
  if(primary)rows[nr++]=primary;
@@ -111,8 +129,10 @@ static int hover_page(Canvas*c,const char *data,Palette p,bool draw){
   divider(c,22,y-1,336,p.edge);
  }
  if(holiday){if(draw){fill(c,box(0,y,WIDTH,40),0,0xfbe9e1);type(c,box(22,y,335,40),holiday,15,true,0x8a392d,LEADING,false);}y+=40;}
- if(ne){if(draw){fill(c,box(0,y,WIDTH,42),0,p.paper);type(c,box(22,y+6,335,32),"مناسبت‌های امروز",14,true,p.muted,LEADING,false);}y+=42;
+ if(ne){if(draw){fill(c,box(0,y,WIDTH,42),0,p.paper);type(c,box(22,y+6,335,32),"رویدادهای امروز",14,true,p.muted,LEADING,false);}y+=42;
   for(int i=0;i<ne;i++){
+   if(y>520){if(draw){fill(c,box(0,y,WIDTH,38),0,p.paper);type(c,box(20,y,338,38),"ادامه در منوی رویدادهای امروز",14,false,p.muted,LEADING,false);}y+=38;break;}
+   if(!strncmp(events[i],"# ",2)){if(draw){fill(c,box(0,y,WIDTH,32),0,p.paper);type(c,box(20,y,336,32),events[i]+2,14,true,p.accent,LEADING,false);}y+=32;continue;}
    Box b=box(23,y,312,0);
    int h=type(c,b,events[i],16,false,p.ink,LEADING,true)+12;
    if(draw){fill(c,box(0,y,WIDTH,h),0,p.paper);fill(c,box(346,y+12,6,6),3,p.accent);

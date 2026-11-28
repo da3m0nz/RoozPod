@@ -4,10 +4,11 @@
 #include <windowsx.h>
 #include <shellapi.h>
 #include <strsafe.h>
+#include "feed_state.h"
 #include "design.h"
 #define TRAY (WM_APP+1)
 struct Canvas {HDC dc;};
-static HWND owner,panel,pop,field,hit[24];
+static HWND owner,panel,pop,field,hit[64];
 static HINSTANCE instance;
 static NOTIFYICONDATAW tray;
 static UINT recreated;
@@ -56,13 +57,16 @@ static int type(Canvas*c,Box b,const char *s,int size,bool bold,int color,int al
   DrawTextW(dc,text,-1,&r,flags|(wrap?0:DT_VCENTER|DT_END_ELLIPSIS));}
  SelectObject(dc,old);return MulDiv(m.bottom-m.top,96,dpi);
 }
+#include "win_feeds.h"
 static DWORD setting(const wchar_t *path,const wchar_t *key,DWORD fallback){
  DWORD v,size=sizeof(v);
  return RegGetValueW(HKEY_CURRENT_USER,path,key,RRF_RT_REG_DWORD,NULL,&v,&size)==ERROR_SUCCESS?v:fallback;
 }
 static Palette theme(void){return palette(!setting(L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",L"AppsUseLightTheme",1));}
 static void paint_page(Canvas*c,HWND w){
- if(w==pop)hover_page(c,snapshot,theme(),true);
+ if(mode==FEEDS&&w==panel)feed_page(c,theme());
+ else if(mode==EVENT_LIST&&w==panel){fill(c,box(0,0,WIDTH,445),0,theme().paper);header(c,"رویدادهای امروز",theme());}
+ else if(w==pop)hover_page(c,snapshot,theme(),true);
  else if(mode==SETTINGS)settings_page(c,mask,theme());
  else converter_page(c,source,input,theme());
 }
@@ -70,10 +74,15 @@ static void redraw(void){
  if(panel)RedrawWindow(panel,NULL,NULL,RDW_INVALIDATE|RDW_ALLCHILDREN);
  InvalidateRect(pop,NULL,FALSE);
 }
+static void put_lines(HWND w,const char *utf8){
+ wchar_t value[RP_TEXT],lines[RP_TEXT*2];wide(utf8,value,RP_TEXT);int k=0;
+ for(int i=0;value[i];i++){if(value[i]==L'\n')lines[k++]=L'\r';lines[k++]=value[i];}lines[k]=0;SetWindowTextW(w,lines);
+}
 static void refresh(int force){
  int j=today(),dark=!setting(L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",L"SystemUsesLightTheme",1);
+ FeedJob *job=begin_feed(mask,j);if(job){HANDLE worker=CreateThread(NULL,0,fetch_job,job,0,NULL);if(worker)CloseHandle(worker);else finish_feed(job);redraw();}
  if(!force && j==lastday && lastdark==dark)return;lastday=j;lastdark=dark;
- summary(j,mask,snapshot);int day=from_day(PERSIAN,j).d;
+ display_preferences(mask);summary(j,mask,snapshot);if(panel&&mode==EVENT_LIST&&field)put_lines(field,snapshot);int day=from_day(PERSIAN,j).d;
  tray.hIcon=LoadIconW(instance,MAKEINTRESOURCEW(100+31*dark+(day?day:1)));
  Shell_NotifyIconW(NIM_MODIFY,&tray);redraw();
 }
@@ -97,7 +106,7 @@ static void addbutton(int action,const char *name){
  Box b=action_box(mode,action);wchar_t label[128];wide(name,label,128);
  hit[action]=CreateWindowExW(0,L"BUTTON",label,WS_CHILD|WS_VISIBLE|WS_TABSTOP|BS_OWNERDRAW,scale(b.x),scale(b.y),scale(b.w),scale(b.h),panel,(HMENU)(INT_PTR)(100+action),instance,NULL);
 }
-static void syncbuttons(void){for(int i=4;i<7;i++)EnableWindow(hit[i],(mask&8)!=0);}
+static void syncbuttons(void){for(int i=0;i<13;i++)if(hit[i]&&is_category(i))EnableWindow(hit[i],(mask&8)!=0);}
 static WNDPROC edit_proc;
 static LRESULT CALLBACK date_edit(HWND w,UINT msg,WPARAM wp,LPARAM lp){
  if((msg==WM_PAINT||msg==WM_PRINTCLIENT)&&GetFocus()!=w){
@@ -111,11 +120,18 @@ static LRESULT CALLBACK date_edit(HWND w,UINT msg,WPARAM wp,LPARAM lp){
 static void showpanel(int kind){
  hidepop();if(panel && mode==kind){SetForegroundWindow(panel);return;}
  if(panel)DestroyWindow(panel);mode=kind;memset(hit,0,sizeof(hit));
- int height=scale(kind==SETTINGS?SETTINGS_H:CONVERTER_H),width=scale(WIDTH);
+ int height=scale(kind==FEEDS?375:kind==EVENT_LIST?445:kind==SETTINGS?SETTINGS_H:CONVERTER_H),width=scale(WIDTH);
  POINT p;GetCursorPos(&p);MONITORINFO mi={.cbSize=sizeof(mi)};GetMonitorInfoW(MonitorFromPoint(p,MONITOR_DEFAULTTONEAREST),&mi);
- RECT r=mi.rcWork;panel=CreateWindowExW(WS_EX_APPWINDOW,L"RoozPodWindow",kind==SETTINGS?L"تنظیمات روزپاد":L"تبدیل تاریخ",WS_POPUP|WS_CLIPCHILDREN|WS_SYSMENU,r.left+(r.right-r.left-width)/2,r.top+(r.bottom-r.top-height)/2,width,height,NULL,NULL,instance,NULL);
+ RECT r=mi.rcWork;panel=CreateWindowExW(WS_EX_APPWINDOW,L"RoozPodWindow",kind==FEEDS?L"تقویم‌های شخصی":kind==EVENT_LIST?L"رویدادهای امروز":kind==SETTINGS?L"تنظیمات روزپاد":L"تبدیل تاریخ",WS_POPUP|WS_CLIPCHILDREN|WS_SYSMENU,r.left+(r.right-r.left-width)/2,r.top+(r.bottom-r.top-height)/2,width,height,NULL,NULL,instance,NULL);
  rounded(panel,width,height);addbutton(CLOSE,"بستن");
- if(kind==SETTINGS){for(int i=0;i<8;i++)addbutton(i,setting_names[i]);syncbuttons();}
+ if(kind==SETTINGS){addbutton(TAB_CAL,"تقویم‌ها");addbutton(TAB_EVENTS,"رویدادها");for(int k=0;k<option_count();k++){int i=option_at(k);addbutton(i,setting_names[i]);}if(settings_tab){addbutton(CONNECT,"اتصال تقویم شخصی");addbutton(SOURCES,"منابع رویدادها");}syncbuttons();}
+ else if(kind==FEEDS||kind==EVENT_LIST){
+  int manager=kind==FEEDS;
+  field=CreateWindowExW(manager?0:WS_EX_RTLREADING,L"EDIT",L"",WS_CHILD|WS_VISIBLE|WS_TABSTOP|WS_VSCROLL|ES_MULTILINE|ES_AUTOVSCROLL|ES_WANTRETURN|(manager?0:ES_READONLY|ES_RIGHT),scale(manager?27:18),scale(manager?169:100),scale(manager?326:344),scale(manager?99:326),panel,(HMENU)301,instance,NULL);
+  SendMessageW(field,WM_SETFONT,(WPARAM)face(manager?14:16,false),TRUE);
+  if(manager){char urls[MAX_FEEDS*(URL_BYTES+2)]="";for(int i=0;i<saved_feeds.n;i++){size_t n=strlen(urls);snprintf(urls+n,sizeof(urls)-n,"%s%s",i?"\n":"",saved_feeds.url[i]);}
+   put_lines(field,urls);SendMessageW(field,EM_SETLIMITTEXT,MAX_FEEDS*URL_BYTES,0);addbutton(SAVE_FEEDS,"ذخیره و همگام‌سازی");}else put_lines(field,snapshot);
+ }
  else{
   for(int i=0;i<3;i++)addbutton(SOURCE+i,calnames[i]);input[0]=0;
   field=CreateWindowExW(0,L"EDIT",L"",WS_CHILD|WS_VISIBLE|WS_TABSTOP|ES_CENTER|ES_AUTOHSCROLL,scale(37),scale(217),scale(306),scale(32),panel,(HMENU)300,instance,NULL);
@@ -135,6 +151,7 @@ static void buffer(HWND w,HDC target){
 static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM wp,LPARAM lp){
  if(recreated && m==recreated && w==owner){trayadd();return 0;}
  switch(m){
+ case WM_APP+2:finish_feed((FeedJob*)lp);refresh(1);return 0;
  case WM_ERASEBKGND:return 1;
  case WM_PRINTCLIENT:if(w==panel||w==pop){buffer(w,(HDC)wp);return 0;}break;
  case WM_PAINT:if(w==panel||w==pop){PAINTSTRUCT ps;HDC dc=BeginPaint(w,&ps);buffer(w,dc);EndPaint(w,&ps);return 0;}break;
@@ -149,7 +166,7 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM wp,LPARAM lp){
    Palette p=theme();RECT r=s->rcItem;int save=SaveDC(c.dc);SetViewportOrgEx(c.dc,r.left,r.top,NULL);
    Box b=box(0,0,MulDiv(r.right-r.left,96,dpi),MulDiv(r.bottom-r.top,96,dpi));
    fill(&c,b,0,(s->itemState&ODS_SELECTED)?p.tint:p.card);b.w-=14;
-   type(&c,b,s->itemID==1?"تنظیمات":s->itemID==2?"تبدیل تاریخ":"خروج از روزپاد",15,false,p.ink,LEADING,false);
+   type(&c,b,s->itemID==1?"تنظیمات":s->itemID==2?"تبدیل تاریخ":s->itemID==4?"رویدادهای امروز":"خروج از روزپاد",15,false,p.ink,LEADING,false);
    RestoreDC(c.dc,save);return TRUE;
   }
   if(w==panel&&s->CtlType==ODT_BUTTON){
@@ -169,14 +186,23 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM wp,LPARAM lp){
   if(e==NIN_SELECT||e==NIN_KEYSELECT||e==WM_CONTEXTMENU){
    hidepop();POINT p;GetCursorPos(&p);SetForegroundWindow(owner);
    int cmd=TrackPopupMenu(menu,TPM_RETURNCMD|TPM_RIGHTALIGN|TPM_RIGHTBUTTON,p.x,p.y,0,owner,NULL);PostMessageW(owner,WM_NULL,0,0);
-   if(cmd==3)DestroyWindow(owner);else if(cmd)showpanel(cmd);
+   if(cmd==3)DestroyWindow(owner);else if(cmd)showpanel(cmd==4?EVENT_LIST:cmd);
   }return 0;}
  case WM_COMMAND:if(w==panel){
   int id=LOWORD(wp)-100;
   if(LOWORD(wp)==300&&HIWORD(wp)==EN_CHANGE){wchar_t val[128];GetWindowTextW(field,val,128);WideCharToMultiByte(CP_UTF8,0,val,-1,input,sizeof(input),NULL,NULL);InvalidateRect(panel,NULL,FALSE);}
   else if(id==CLOSE||LOWORD(wp)==IDCANCEL)DestroyWindow(panel);
-  else if(HIWORD(wp)==BN_CLICKED && mode==SETTINGS && id>=0 && id<8){
-   mask^=1u<<id;DWORD v=mask;RegSetKeyValueW(HKEY_CURRENT_USER,L"Software\\RoozPod",L"Display",REG_DWORD,&v,sizeof(v));syncbuttons();refresh(1);
+  else if(id==TAB_CAL||id==TAB_EVENTS){settings_tab=id==TAB_EVENTS;DestroyWindow(panel);showpanel(SETTINGS);}
+  else if(id==CONNECT)showpanel(FEEDS);
+  else if(id==SOURCES)ShellExecuteW(NULL,L"open",L"https://github.com/da3m0nz/RoozPod/blob/main/SOURCES.md",NULL,NULL,SW_SHOWNORMAL);
+  else if(id==SAVE_FEEDS && mode==FEEDS){
+   wchar_t value[MAX_FEEDS*URL_BYTES+1];char urls[MAX_FEEDS*(URL_BYTES+2)+1];FeedList list;
+   GetWindowTextW(field,value,MAX_FEEDS*URL_BYTES+1);
+   if(!WideCharToMultiByte(CP_UTF8,0,value,-1,urls,sizeof(urls),NULL,NULL)||!parse_feeds(urls,&list)||!store_links(urls))MessageBoxW(panel,L"تا پنج نشانی HTTPS معتبر، هر کدام در یک سطر وارد کنید.",L"ذخیره انجام نشد",MB_OK|MB_ICONINFORMATION);
+   else{use_feeds(&list);settings_tab=1;showpanel(SETTINGS);refresh(1);}
+  }
+  else if(HIWORD(wp)==BN_CLICKED && mode==SETTINGS && id>=0 && id<13){
+   mask^=1u<<id;DWORD v=mask;RegSetKeyValueW(HKEY_CURRENT_USER,L"Software\\RoozPod",L"Display4",REG_DWORD,&v,sizeof(v));syncbuttons();refresh(1);
   }else if(HIWORD(wp)==BN_CLICKED && mode==CONVERTER&&id>=SOURCE&&id<SOURCE+3)set_source(id-SOURCE);
   return 0;}break;
  case WM_DESTROY:if(w==panel){panel=NULL;field=NULL;}if(w==owner){Shell_NotifyIconW(NIM_DELETE,&tray);PostQuitMessage(0);}return 0;
@@ -192,12 +218,12 @@ int WINAPI wWinMain(HINSTANCE h,HINSTANCE prev,LPWSTR cmd,int show){
  }
  wchar_t atlaspath[MAX_PATH];GetModuleFileNameW(NULL,atlaspath,MAX_PATH);wchar_t *end=wcsrchr(atlaspath,L'\\');
  if(end&&SUCCEEDED(StringCchCopyW(end+1,MAX_PATH-(end+1-atlaspath),L"type.bin")))load_atlas(_wfopen(atlaspath,L"rb"));
- mask=setting(L"Software\\RoozPod",L"Display",255)&255;
+ mask=setting(L"Software\\RoozPod",L"Display4",(setting(L"Software\\RoozPod",L"Display",255)&255)|1792)&PREF_MASK;display_preferences(mask);restore_links();
  WNDCLASSW cls={.lpfnWndProc=proc,.hInstance=h,.hCursor=LoadCursor(NULL,IDC_ARROW),.lpszClassName=L"RoozPodWindow",.style=CS_DROPSHADOW};RegisterClassW(&cls);
  cls.lpszClassName=L"RoozPodHover";RegisterClassW(&cls);
  owner=CreateWindowW(L"RoozPodWindow",L"روزپاد",WS_OVERLAPPED,0,0,0,0,NULL,NULL,h,NULL);
  pop=CreateWindowExW(WS_EX_NOACTIVATE|WS_EX_TOOLWINDOW|WS_EX_TRANSPARENT,L"RoozPodHover",L"",WS_POPUP,0,0,0,0,NULL,NULL,h,NULL);
- menu=CreatePopupMenu();AppendMenuW(menu,MF_OWNERDRAW,2,NULL);AppendMenuW(menu,MF_OWNERDRAW,1,NULL);AppendMenuW(menu,MF_OWNERDRAW,3,NULL);
+ menu=CreatePopupMenu();AppendMenuW(menu,MF_OWNERDRAW,2,NULL);AppendMenuW(menu,MF_OWNERDRAW,1,NULL);AppendMenuW(menu,MF_OWNERDRAW,4,NULL);AppendMenuW(menu,MF_OWNERDRAW,3,NULL);
  tray.cbSize=sizeof(tray);tray.hWnd=owner;tray.uID=1;tray.uFlags=NIF_MESSAGE|NIF_ICON|NIF_TIP;tray.uCallbackMessage=TRAY;
  StringCchCopyW(tray.szTip,128,L"روزپاد");tray.hIcon=LoadIconW(h,MAKEINTRESOURCEW(101));
  recreated=RegisterWindowMessageW(L"TaskbarCreated");trayadd();SetTimer(owner,1,10000,NULL);

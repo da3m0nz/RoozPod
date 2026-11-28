@@ -1,5 +1,6 @@
 #import <Cocoa/Cocoa.h>
 #import <CoreText/CoreText.h>
+#include "feed_state.h"
 #include "design.h"
 struct Canvas {int unused;};
 static NSString *string(const char *s){return [NSString stringWithUTF8String:s];}
@@ -50,6 +51,7 @@ static int type(Canvas*c,Box b,const char *s,int size,bool bold,int rgb,int alig
  Canvas canvas={0};type(&canvas,box(0,0,306,32),self.stringValue.UTF8String,21,true,palette(dark).ink,CENTER,false);
 }
 @end
+#include "mac_feeds.h"
 @class RoozPod;
 @interface Sheet : NSView
 @property(nonatomic,weak) RoozPod *controller;
@@ -72,7 +74,7 @@ static int type(Canvas*c,Box b,const char *s,int size,bool bold,int rgb,int alig
 @end
 @interface RoozPod : NSObject <NSApplicationDelegate,NSTextFieldDelegate,NSMenuDelegate>{
  NSStatusItem *item; NSPanel *hover; NSTextField *input;
- NSWindow *settings,*converter; NSMenu *menu;NSMutableArray<Hit *> *switches;
+ NSWindow *settings,*converter,*feeds,*eventList; NSTextView *feedInput,*eventText; NSMenu *menu;NSMutableArray<Hit *> *switches;
  unsigned mask;int lastDay,source;BOOL lastDark,menuOpen;char snapshot[RP_TEXT];
 }
 -(void)paint:(Sheet *)view;
@@ -92,6 +94,7 @@ static int type(Canvas*c,Box b,const char *s,int size,bool bold,int rgb,int alig
 }
 -(void)paint:(Sheet*)s{
  Canvas canvas={0};Palette p=palette([[s.effectiveAppearance bestMatchFromAppearancesWithNames:@[NSAppearanceNameAqua,NSAppearanceNameDarkAqua]] isEqual:NSAppearanceNameDarkAqua]);
+ if(s.page==FEEDS)feed_page(&canvas,p);
  if(s.page==HOVER)hover_page(&canvas,snapshot,p,true);
  if(s.page==SETTINGS)settings_page(&canvas,mask,p);
  if(s.page==CONVERTER){input.textColor=color(p.ink);converter_page(&canvas,source,input.stringValue.UTF8String,p);}
@@ -103,13 +106,14 @@ static int type(Canvas*c,Box b,const char *s,int size,bool bold,int rgb,int alig
  }
  NSURL *atlasURL=[NSBundle.mainBundle URLForResource:@"type" withExtension:@"bin"];if(atlasURL)load_atlas(fopen(atlasURL.fileSystemRepresentation,"rb"));
  NSUserDefaults *prefs=NSUserDefaults.standardUserDefaults;
- [prefs registerDefaults:@{@"display":@255}];mask=(unsigned)[prefs integerForKey:@"display"]&255;
+ mask=[prefs objectForKey:@"display4"]?((unsigned)[prefs integerForKey:@"display4"]&PREF_MASK):([prefs objectForKey:@"display"]?((unsigned)[prefs integerForKey:@"display"]&255)|1792:ALL_OPTIONS);
+ display_preferences(mask);restore_links();
  item=[NSStatusBar.systemStatusBar statusItemWithLength:27];
  NSStatusBarButton *button=item.button;
  [button setAccessibilityLabel:@"روزپاد"];
  [button addTrackingArea:[[NSTrackingArea alloc] initWithRect:NSZeroRect options:NSTrackingInVisibleRect|NSTrackingActiveAlways|NSTrackingMouseEnteredAndExited owner:self userInfo:nil]];
  menu=[[NSMenu alloc] initWithTitle:@"روزپاد"];menu.delegate=self;
- for(NSArray *pair in @[@[@"تبدیل تاریخ",@"openConverter:"],@[@"تنظیمات",@"openSettings:"],@[@"خروج از روزپاد",@"quit:"]]){
+ for(NSArray *pair in @[@[@"تبدیل تاریخ",@"openConverter:"],@[@"تنظیمات",@"openSettings:"],@[@"رویدادهای امروز",@"openEvents:"],@[@"خروج از روزپاد",@"quit:"]]){
   NSMenuItem *entry=[menu addItemWithTitle:pair[0] action:NSSelectorFromString(pair[1]) keyEquivalent:@""];entry.target=self;entry.attributedTitle=[[NSAttributedString alloc] initWithString:pair[0] attributes:@{NSFontAttributeName:face(15,NO)}];
  }
  item.menu=menu;
@@ -121,11 +125,13 @@ static int type(Canvas*c,Box b,const char *s,int size,bool bold,int rgb,int alig
 }
 -(void)refresh:(BOOL)force{
  BOOL dark=[[item.button.effectiveAppearance bestMatchFromAppearancesWithNames:@[NSAppearanceNameAqua,NSAppearanceNameDarkAqua]] isEqual:NSAppearanceNameDarkAqua];
- int j=today();if(!force && lastDay==j && dark==lastDark)return;lastDay=j;lastDark=dark;
+ int j=today();FeedJob *job=begin_feed(mask,j);if(job){
+  [settings.contentView setNeedsDisplay:YES];dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY,0),^{fetch_job(job);dispatch_async(dispatch_get_main_queue(),^{finish_feed(job);[self refresh:YES];});});}
+ if(!force && lastDay==j && dark==lastDark)return;lastDay=j;lastDark=dark;
  int day=from_day(PERSIAN,j).d ?: 1;
  NSString *file=[NSString stringWithFormat:@"%d-%d",dark,day];NSURL *url=[[NSBundle mainBundle] URLForResource:file withExtension:@"png" subdirectory:@"icons"];
  NSImage *img=[[NSImage alloc] initWithContentsOfURL:url];img.size=NSMakeSize(18,18);item.button.image=img;
- summary(j,mask,snapshot);
+ display_preferences(mask);summary(j,mask,snapshot);if(eventText)eventText.string=string(snapshot);
  for(NSWindow *w in @[hover,settings?:hover,converter?:hover])[w.contentView setNeedsDisplay:YES];
  if(hover.visible)[self showHover];
 }
@@ -141,9 +147,9 @@ static int type(Canvas*c,Box b,const char *s,int size,bool bold,int rgb,int alig
 -(void)menuWillOpen:(NSMenu *)m{menuOpen=YES;[self hideHover];}
 -(void)menuDidClose:(NSMenu *)m{menuOpen=NO;}
 -(NSWindow *)window:(int)page{
- int height=page==SETTINGS?SETTINGS_H:CONVERTER_H;
+ int height=page==FEEDS?375:page==SETTINGS?SETTINGS_H:CONVERTER_H;
  Window *w=[[Window alloc] initWithContentRect:NSMakeRect(0,0,WIDTH,height) styleMask:NSWindowStyleMaskBorderless backing:NSBackingStoreBuffered defer:NO];
- w.title=page==SETTINGS?@"تنظیمات روزپاد":@"تبدیل تاریخ";w.releasedWhenClosed=NO;
+ w.title=page==FEEDS?@"تقویم‌های شخصی":page==SETTINGS?@"تنظیمات روزپاد":@"تبدیل تاریخ";w.releasedWhenClosed=NO;
  w.backgroundColor=NSColor.clearColor;w.opaque=NO;w.hasShadow=YES;w.contentView=[self sheet:page height:height];
  [self add:CLOSE to:w page:page title:@"بستن"];[w center];return w;
 }
@@ -153,18 +159,38 @@ static int type(Canvas*c,Box b,const char *s,int size,bool bold,int rgb,int alig
 }
 -(void)pressed:(Hit *)b{
  if(b.tag==CLOSE){[b.window close];return;}
+ if(b.tag==TAB_CAL||b.tag==TAB_EVENTS){settings_tab=(b.tag==TAB_EVENTS);[settings close];settings=nil;[self openSettings:nil];return;}
+ if(b.tag==SOURCES){[NSWorkspace.sharedWorkspace openURL:[NSURL URLWithString:@"https://github.com/da3m0nz/RoozPod/blob/main/SOURCES.md"]];return;}
+ if(b.tag==CONNECT){[self openFeeds];return;}
+ if(b.tag==SAVE_FEEDS){FeedList list;NSString *links=feedInput.string;
+  if(!parse_feeds(links.UTF8String,&list)||!store_links(links)){NSAlert *a=[NSAlert new];a.messageText=@"ذخیره انجام نشد";a.informativeText=@"تا پنج نشانی HTTPS معتبر، هر کدام در یک سطر وارد کنید و دسترسی به دسته‌کلید مک را بررسی کنید.";[a runModal];return;}
+  use_feeds(&list);[feeds close];[self refresh:YES];return;}
  if(b.tag>=SOURCE){[self setSource:(int)b.tag-SOURCE];return;}
- mask^=1u<<b.tag;[NSUserDefaults.standardUserDefaults setInteger:mask forKey:@"display"];[self sync];[self refresh:YES];
+ mask^=1u<<b.tag;[NSUserDefaults.standardUserDefaults setInteger:mask forKey:@"display4"];[self sync];[self refresh:YES];
 }
 -(void)sync{
- for(Hit *b in switches){b.enabled=b.tag<4||b.tag>6||(mask&8);[b setAccessibilityValue:@((mask>>b.tag)&1)];}
+ for(Hit *b in switches){b.enabled=!is_category((int)b.tag)||(mask&8);[b setAccessibilityValue:@((mask>>b.tag)&1)];}
 }
 -(void)openSettings:(id)sender{
  if(!settings){settings=[self window:SETTINGS];switches=[NSMutableArray new];
-  for(int i=0;i<8;i++){
+  [self add:TAB_CAL to:settings page:SETTINGS title:@"تقویم‌ها"];[self add:TAB_EVENTS to:settings page:SETTINGS title:@"رویدادها"];
+  if(settings_tab){[self add:CONNECT to:settings page:SETTINGS title:@"اتصال تقویم شخصی"];[self add:SOURCES to:settings page:SETTINGS title:@"منابع رویدادها"];}
+  for(int k=0;k<option_count();k++){int i=option_at(k);
    Hit *b=[self add:i to:settings page:SETTINGS title:string(setting_names[i])];[b setAccessibilityRole:NSAccessibilityCheckBoxRole];[switches addObject:b];
   }}
  [self sync];[NSApp activateIgnoringOtherApps:YES];[settings makeKeyAndOrderFront:nil];
+}
+-(void)openFeeds{
+ if(!feeds){feeds=[self window:FEEDS];NSScrollView *scroll=[[NSScrollView alloc] initWithFrame:NSMakeRect(28,168,324,99)];scroll.hasVerticalScroller=YES;
+  feedInput=[[NSTextView alloc] initWithFrame:scroll.bounds];feedInput.richText=NO;feedInput.automaticQuoteSubstitutionEnabled=NO;feedInput.font=face(14,NO);[feedInput setAccessibilityLabel:@"نشانی تقویم‌ها"];scroll.documentView=feedInput;[feeds.contentView addSubview:scroll];[self add:SAVE_FEEDS to:feeds page:FEEDS title:@"ذخیره و همگام‌سازی"];}
+ NSMutableArray *urls=[NSMutableArray new];for(int i=0;i<saved_feeds.n;i++)[urls addObject:string(saved_feeds.url[i])];feedInput.string=[urls componentsJoinedByString:@"\n"];
+ [NSApp activateIgnoringOtherApps:YES];[feeds makeKeyAndOrderFront:nil];
+}
+-(void)openEvents:(id)sender{
+ if(!eventList){eventList=[[NSWindow alloc] initWithContentRect:NSMakeRect(0,0,400,450) styleMask:NSWindowStyleMaskTitled|NSWindowStyleMaskClosable|NSWindowStyleMaskResizable backing:NSBackingStoreBuffered defer:NO];eventList.releasedWhenClosed=NO;eventList.title=@"رویدادهای امروز";
+  NSScrollView *scroll=[[NSScrollView alloc] initWithFrame:eventList.contentView.bounds];scroll.autoresizingMask=NSViewWidthSizable|NSViewHeightSizable;scroll.hasVerticalScroller=YES;
+  eventText=[[NSTextView alloc] initWithFrame:scroll.bounds];eventText.editable=NO;eventText.font=face(16,NO);eventText.alignment=NSTextAlignmentRight;eventText.baseWritingDirection=NSWritingDirectionRightToLeft;eventText.textContainerInset=NSMakeSize(16,16);scroll.documentView=eventText;[eventList.contentView addSubview:scroll];[eventList center];}
+ eventText.string=string(snapshot);[NSApp activateIgnoringOtherApps:YES];[eventList makeKeyAndOrderFront:nil];
 }
 -(void)setSource:(int)cal{
  int j=parse_date(source,input.stringValue.UTF8String);source=cal;char number[32];numeric_date(cal,j?j:today(),number);

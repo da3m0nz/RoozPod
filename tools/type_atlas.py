@@ -8,12 +8,13 @@ import uharfbuzz as hb
 
 ROOT = Path(__file__).resolve().parents[1]
 SIZES = [(13,0),(14,0),(14,1),(15,0),(15,1),(16,0),(16,1),(17,0),(17,1),(20,1),(21,1),(25,1),(53,0)]
-src = (ROOT/'src/design.h').read_text()+(ROOT/'src/core.cpp').read_text()
+src = (ROOT/'src/design.h').read_text(encoding='utf-8')+(ROOT/'src/core.cpp').read_text(encoding='utf-8')
 labels = set(re.findall(r'"([^"\n]*[\u0600-\u06ff][^"\n]*)"',src))
+labels |= set('January February March April May June July August September October November December'.split())
 labels |= {'تبدیل تاریخ','تنظیمات','خروج از روزپاد','بهار','تابستان','پاییز','زمستان','● تعطیل رسمی','تعطیل رسمی','تعطیلی قمری پیش‌بینی‌شده','(محاسباتی)','تاریخ معتبر وارد کنید، مانند ۱۴۰۵/۰۹/۰۷','بازهٔ تبدیل از ۱۳۰۴ تا ۱۴۹۸ شمسی است.'}
 # Atomic words preserve contextual joins. Date numbers are composed left-to-right.
 words = {w for s in labels for w in s.split()} | set('۰۱۲۳۴۵۶۷۸۹/()-') | {' '}
-events = json.loads((ROOT/'assets/events.json').read_text())['data']
+events = json.loads((ROOT/'assets/events.json').read_text(encoding='utf-8'))['data']
 titles = [e['title'] for e in events if e['type'] in ('Iran','AncientIran','International')]
 # Mixed-direction event lines are rasterized with RAQM by Pillow as a fallback below.
 entries=[]; glyphs=[]; glyphdata=bytearray(); positions=[]
