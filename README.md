@@ -11,7 +11,7 @@
 
 نسخهٔ ۰٫۵٫۰. بستهٔ مک امضای محلی دارد. تأییدیهٔ Apple و امضای ناشر ویندوز برای این نسخه صادر نشده است.
 
-تصاویر محیط نسخهٔ ۰٫۴٫۰ در [ویندوز](docs/RoozPod-0.4-Windows.png) و [مک](docs/RoozPod-0.4-macOS.png)
+نمای ماه و چرخ‌دندهٔ تنظیمات نسخهٔ ۰٫۵٫۰ در [ویندوز](docs/RoozPod-0.5-Windows.png) و [مک](docs/RoozPod-0.5-macOS.png)
 
 ![چهار تم فصلی روزپاد](docs/RoozPod-seasons.png)
 
