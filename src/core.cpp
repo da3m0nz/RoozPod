@@ -5,7 +5,8 @@
 #include <time.h>
 typedef struct {int cal,group,rule,y,m,d,nth,weekday,offset,holiday; const char *title;} Event;
 #include "tables.h"
-#define COUNT(a) ((int)(sizeof(a)/sizeof(*a)))
+template<class T, size_t N>
+constexpr int count_of(const T (&)[N]) noexcept { return static_cast<int>(N); }
 const char *options[]={"شمسی","میلادی","قمری","نمایش مناسبت‌ها","ایرانی","ایران باستان","جهانی","اعلام تعطیلی رسمی"};
 const char *calnames[]={"شمسی","میلادی","قمری"};
 static const char *months[][12]={
@@ -20,7 +21,7 @@ static int greg(Date t){
 static int boundary(int cal,int y,int m){
  int index=(y-(cal==PERSIAN?1304:1264))*12+m-1;
  const int *table=cal==PERSIAN?solar:lunar;
- int n=cal==PERSIAN?COUNT(solar):COUNT(lunar);
+ int n=cal==PERSIAN?count_of(solar):count_of(lunar);
  if(index>=0 && index<n)return table[index];
  if(cal!=HIJRI || index<0)return 0;
  /* Continue from the last Iranian month boundary with tabular month lengths. */
@@ -34,28 +35,28 @@ static int boundary(int cal,int y,int m){
 Date from_day(int cal,int j){
  if(cal==GREGORIAN){
   int a=j+32044,b=(4*a+3)/146097,c=a-(146097*b)/4,d=(4*c+3)/1461,e=c-(1461*d)/4,m=(5*e+2)/153;
-  return (Date){100*b+d-4800+m/10,m+3-12*(m/10),e-(153*m+2)/5+1};
+  return Date{100*b+d-4800+m/10,m+3-12*(m/10),e-(153*m+2)/5+1};
  }
- if(j<solar[0] || j>=solar[COUNT(solar)-1])return (Date){0};
- int low=0,high=cal==PERSIAN?COUNT(solar)-1:12*(1600-1264);
+ if(j<solar[0] || j>=solar[count_of(solar)-1])return Date{};
+ int low=0,high=cal==PERSIAN?count_of(solar)-1:12*(1600-1264);
  int origin=cal==PERSIAN?1304:1264;
  while(high-low>1){
   int mid=(low+high)/2;
   if(boundary(cal,origin+mid/12,mid%12+1)<=j)low=mid;else high=mid;
  }
  int y=origin+low/12,m=low%12+1;
- return (Date){y,m,j-boundary(cal,y,m)+1};
+ return Date{y,m,j-boundary(cal,y,m)+1};
 }
 int to_day(int cal,Date t){
  if(cal<0 || cal>2 || t.y<1 || t.y>2200 || t.m<1 || t.m>12 || t.d<1 || t.d>31)return 0;
  int j=cal==GREGORIAN?greg(t):boundary(cal,t.y,t.m)+t.d-1;
- if(j<solar[0] || j>=solar[COUNT(solar)-1])return 0;
+ if(j<solar[0] || j>=solar[count_of(solar)-1])return 0;
  Date r=from_day(cal,j);
  return r.y==t.y && r.m==t.m && r.d==t.d?j:0;
 }
 int today(void){
  time_t now=time(NULL);struct tm *t=localtime(&now);
- return greg((Date){t->tm_year+1900,t->tm_mon+1,t->tm_mday});
+ return greg(Date{t->tm_year+1900,t->tm_mon+1,t->tm_mday});
 }
 static void append(char *out,const char *s){
  size_t n=strlen(out);
@@ -83,7 +84,7 @@ static int matches(const Event *e,int j){
  int base=j-e->offset;
  Date d=from_day(e->cal,base);
  if(!d.y)return 0;
- if(e->rule==5)return base==greg((Date){d.y,e->m,e->d})+e->nth-1;
+ if(e->rule==5)return base==greg(Date{d.y,e->m,e->d})+e->nth-1;
  if(d.m!=e->m)return 0;
  int wd=(base+2)%7;
  switch(e->rule){
@@ -102,8 +103,8 @@ void summary(int j,unsigned mask,char out[RP_TEXT]){
  for(int c=0;c<3;c++)if(mask&(1u<<c))date_line(c,j,out);
  int holiday=wd==6;
  char occasions[RP_TEXT]="";
- for(int i=0;i<COUNT(events);i++){
-  const Event *e=&events[i];
+ for(const Event& event : events){
+  const Event *e=&event;
   if(!matches(e,j))continue;
   if(e->group==0 && e->holiday)holiday=(e->cal==HIJRI && j>=boundary(PERSIAN,1406,1) && !holiday)?2:1;
   if((mask&8) && (mask&(16u<<e->group))){
@@ -114,7 +115,7 @@ void summary(int j,unsigned mask,char out[RP_TEXT]){
  if(occasions[0]){append(out,"\n");append(out,occasions);}
  size_t n=strlen(out);if(n && out[n-1]=='\n')out[n-1]=0;
 }
-void convert(int cal,const char *input,char out[RP_TEXT]){
+int parse_date(int cal,const char *input){
  char ascii[64];size_t n=0;
  for(const unsigned char *p=(const unsigned char*)input;*p;p++){
   if(n+1>=sizeof(ascii))goto invalid;
@@ -126,8 +127,12 @@ void convert(int cal,const char *input,char out[RP_TEXT]){
  }
  ascii[n]=0;Date d;char extra;
  if(sscanf(ascii,"%4d/%2d/%2d%c",&d.y,&d.m,&d.d,&extra)==3){
-  int j=to_day(cal,d);
-  if(j){out[0]=0;for(int c=0;c<3;c++)if(c!=cal)date_line(c,j,out);return;}
+  return to_day(cal,d);
  }
- invalid:snprintf(out,RP_TEXT,"تاریخ معتبر وارد کنید، مانند ۱۴۰۵/۰۹/۰۷\nبازهٔ تبدیل از ۱۳۰۴ تا ۱۴۹۸ شمسی است.");
+ invalid:return 0;
+}
+void convert(int cal,const char *input,char out[RP_TEXT]){
+ int j=parse_date(cal,input);
+ if(j){out[0]=0;for(int c=0;c<3;c++)if(c!=cal)date_line(c,j,out);return;}
+ snprintf(out,RP_TEXT,"تاریخ معتبر وارد کنید، مانند ۱۴۰۵/۰۹/۰۷\nبازهٔ تبدیل از ۱۳۰۴ تا ۱۴۹۸ شمسی است.");
 }

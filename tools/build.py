@@ -10,11 +10,11 @@ if sys.platform=='win32':
     zig=os.environ.get('ZIG','zig')
     (root/'build/Windows').mkdir(exist_ok=True)
     run(zig,'rc','/fo','icons.res','icons.rc',cwd=root/'build/icons')
-    run(zig,'cc','-target','x86_64-windows-gnu','-Os','-s','-municode','-Wl,--subsystem,windows','src/windows.c','src/core.c','build/icons/icons.res','-lshell32','-ladvapi32','-lgdi32','-luser32','-o','build/Windows/RoozPod.exe')
+    run(zig,'cc','-target','x86_64-windows-gnu','-Os','-s','-municode','-Wl,--subsystem,windows','src/windows.c','src/core.cpp','build/icons/icons.res','-lshell32','-ladvapi32','-lgdi32','-luser32','-o','build/Windows/RoozPod.exe')
     target='windows'
 elif sys.platform=='darwin':
     for arch,file_arch in [('arm64','aarch64'),('x86_64','x86_64')]:
-        run('xcrun','clang','-arch',arch,'-mmacosx-version-min=12.0','-Os','-fobjc-arc','src/mac.m','src/core.c','-framework','Cocoa','-framework','QuartzCore','-framework','CoreText','-o',f'build/RoozPod-{file_arch}')
+        run('xcrun','clang','-arch',arch,'-mmacosx-version-min=12.0','-Os','-fobjc-arc','src/mac.m','src/core.cpp','-framework','Cocoa','-framework','QuartzCore','-framework','CoreText','-o',f'build/RoozPod-{file_arch}')
     target='mac'
 else:sys.exit('Run native builds on Windows or macOS.')
 run(sys.executable,'tools/package.py',target)

@@ -1,23 +1,82 @@
 #import <Cocoa/Cocoa.h>
 #import <CoreText/CoreText.h>
-#include "core.h"
-
+#include "design.h"
+struct Canvas {int unused;};
 static NSString *string(const char *s){return [NSString stringWithUTF8String:s];}
-static NSFont *font(CGFloat size){return [NSFont fontWithName:@"Vazirmatn" size:size] ?: [NSFont systemFontOfSize:size];}
-static NSTextField *label(NSString *text, NSRect frame){
- NSTextField *v=[NSTextField wrappingLabelWithString:text];v.frame=frame;v.font=font(15);
- v.alignment=NSTextAlignmentRight;v.baseWritingDirection=NSWritingDirectionRightToLeft;return v;
+static NSColor *color(int rgb){return [NSColor colorWithSRGBRed:((rgb>>16)&255)/255.0 green:((rgb>>8)&255)/255.0 blue:(rgb&255)/255.0 alpha:1];}
+static NSRect frame(Box b){return NSMakeRect(b.x,b.y,b.w,b.h);}
+static NSFont *face(int size,BOOL bold){
+ return [NSFont fontWithName:bold?@"Vazirmatn-Bold":@"Vazirmatn-Regular" size:size];
+
 }
-@interface RoozPod : NSObject <NSApplicationDelegate,NSTextFieldDelegate,NSMenuDelegate>{
- NSStatusItem *item; NSPanel *hover; NSTextField *hoverLabel,*input,*result;
- NSWindow *settings,*converter; NSPopUpButton *source; NSMutableArray *switches;
- NSMenu *menu; unsigned mask; int lastDay; BOOL lastDark,menuOpen;
+static void fill(Canvas*c,Box b,int radius,int rgb){
+ [color(rgb) setFill];[[NSBezierPath bezierPathWithRoundedRect:frame(b) xRadius:radius yRadius:radius] fill];
+}
+static void stroke(Canvas*c,int x,int y,int x2,int y2,int rgb,int width){
+ NSBezierPath *p=[NSBezierPath new];p.lineWidth=width;p.lineCapStyle=NSLineCapStyleRound;[color(rgb) setStroke];
+ [p moveToPoint:NSMakePoint(x,y)];[p lineToPoint:NSMakePoint(x2,y2)];[p stroke];
+}
+static int type(Canvas*c,Box b,const char *s,int size,bool bold,int rgb,int align,bool wrap){
+ NSMutableParagraphStyle *p=[NSMutableParagraphStyle new];p.baseWritingDirection=NSWritingDirectionRightToLeft;
+ p.alignment=align==CENTER?NSTextAlignmentCenter:align==LEADING?NSTextAlignmentRight:NSTextAlignmentLeft;
+ p.lineBreakMode=wrap?NSLineBreakByWordWrapping:NSLineBreakByTruncatingTail;
+ NSDictionary *attrs=@{NSFontAttributeName:face(size,bold),NSForegroundColorAttributeName:color(rgb),NSParagraphStyleAttributeName:p};
+ NSString *str=string(s);NSStringDrawingOptions opts=NSStringDrawingUsesLineFragmentOrigin|NSStringDrawingUsesFontLeading;
+ CGFloat h=ceil([str boundingRectWithSize:NSMakeSize(b.w,9999) options:opts attributes:attrs].size.height);
+ if(b.h>0){NSRect r=NSMakeRect(b.x,b.y+(wrap?0:MAX(0,(b.h-h)/2)),b.w,MAX(h,b.h));
+  [str drawWithRect:r options:opts attributes:attrs];}
+ return (int)h;
+}
+@class RoozPod;
+@interface Sheet : NSView
+@property(nonatomic,weak) RoozPod *controller;
+@property(nonatomic) int page;
+@end
+@interface Window : NSWindow
+@end
+@implementation Window
+-(BOOL)canBecomeKeyWindow{return YES;}
+@end
+@interface Hit : NSButton
+@end
+@implementation Hit
+-(void)drawRect:(NSRect)r{
+ if(self.window.firstResponder==self && self.window.keyWindow && self.window.firstResponder!=nil){
+  [NSColor.keyboardFocusIndicatorColor setStroke];
+  [[NSBezierPath bezierPathWithRoundedRect:NSInsetRect(self.bounds,2,2) xRadius:7 yRadius:7] stroke];
+ }
 }
 @end
+@interface RoozPod : NSObject <NSApplicationDelegate,NSTextFieldDelegate,NSMenuDelegate>{
+ NSStatusItem *item; NSPanel *hover; NSTextField *input;
+ NSWindow *settings,*converter; NSMenu *menu;NSMutableArray<Hit *> *switches;
+ unsigned mask;int lastDay,source;BOOL lastDark,menuOpen;char snapshot[RP_TEXT];
+}
+-(void)paint:(Sheet *)view;
+@end
+@implementation Sheet
+-(BOOL)isFlipped{return YES;}
+-(void)drawRect:(NSRect)rect{[self.controller paint:self];}
+-(BOOL)mouseDownCanMoveWindow{return YES;}
+-(void)mouseDown:(NSEvent*)e{if(self.page && [self convertPoint:e.locationInWindow fromView:nil].y<86)[self.window performWindowDragWithEvent:e];}
+-(void)cancelOperation:(id)sender{[self.window close];}
+@end
 @implementation RoozPod
+-(Sheet *)sheet:(int)page height:(int)height{
+ Sheet *s=[[Sheet alloc] initWithFrame:NSMakeRect(0,0,WIDTH,height)];s.controller=self;s.page=page;
+ s.wantsLayer=YES;s.layer.cornerRadius=16;s.layer.masksToBounds=YES;return s;
+}
+-(void)paint:(Sheet*)s{
+ Canvas canvas={0};Palette p=palette([[s.effectiveAppearance bestMatchFromAppearancesWithNames:@[NSAppearanceNameAqua,NSAppearanceNameDarkAqua]] isEqual:NSAppearanceNameDarkAqua]);
+ if(s.page==HOVER)hover_page(&canvas,snapshot,p,true);
+ if(s.page==SETTINGS)settings_page(&canvas,mask,p);
+ if(s.page==CONVERTER){input.textColor=color(p.ink);converter_page(&canvas,source,input.stringValue.UTF8String,p);}
+}
 -(void)applicationDidFinishLaunching:(NSNotification *)note{
- NSURL *url=[[NSBundle mainBundle] URLForResource:@"Vazirmatn" withExtension:@"ttf"];
- if(url)CTFontManagerRegisterFontsForURL((__bridge CFURLRef)url,kCTFontManagerScopeProcess,NULL);
+ for(NSString *name in @[@"Vazirmatn-Regular",@"Vazirmatn-Bold"]){
+  NSURL *url=[[NSBundle mainBundle] URLForResource:name withExtension:@"ttf"];
+  if(url)CTFontManagerRegisterFontsForURL((__bridge CFURLRef)url,kCTFontManagerScopeProcess,NULL);
+ }
  NSUserDefaults *prefs=NSUserDefaults.standardUserDefaults;
  [prefs registerDefaults:@{@"display":@255}];mask=(unsigned)[prefs integerForKey:@"display"]&255;
  item=[NSStatusBar.systemStatusBar statusItemWithLength:27];
@@ -26,15 +85,13 @@ static NSTextField *label(NSString *text, NSRect frame){
  [button addTrackingArea:[[NSTrackingArea alloc] initWithRect:NSZeroRect options:NSTrackingInVisibleRect|NSTrackingActiveAlways|NSTrackingMouseEnteredAndExited owner:self userInfo:nil]];
  menu=[[NSMenu alloc] initWithTitle:@"روزپاد"];menu.delegate=self;
  for(NSArray *pair in @[@[@"تبدیل تاریخ",@"openConverter:"],@[@"تنظیمات",@"openSettings:"],@[@"خروج از روزپاد",@"quit:"]]){
-  NSMenuItem *entry=[menu addItemWithTitle:pair[0] action:NSSelectorFromString(pair[1]) keyEquivalent:@""];entry.target=self;
+  NSMenuItem *entry=[menu addItemWithTitle:pair[0] action:NSSelectorFromString(pair[1]) keyEquivalent:@""];entry.target=self;entry.attributedTitle=[[NSAttributedString alloc] initWithString:pair[0] attributes:@{NSFontAttributeName:face(15,NO)}];
  }
  item.menu=menu;
- hover=[[NSPanel alloc] initWithContentRect:NSMakeRect(0,0,340,100) styleMask:NSWindowStyleMaskBorderless|NSWindowStyleMaskNonactivatingPanel backing:NSBackingStoreBuffered defer:NO];
+ hover=[[NSPanel alloc] initWithContentRect:NSMakeRect(0,0,WIDTH,100) styleMask:NSWindowStyleMaskBorderless|NSWindowStyleMaskNonactivatingPanel backing:NSBackingStoreBuffered defer:NO];
  hover.level=NSPopUpMenuWindowLevel;hover.opaque=NO;hover.backgroundColor=NSColor.clearColor;
  hover.hasShadow=YES;hover.ignoresMouseEvents=YES;hover.collectionBehavior=NSWindowCollectionBehaviorCanJoinAllSpaces|NSWindowCollectionBehaviorFullScreenAuxiliary;
- NSVisualEffectView *bg=[[NSVisualEffectView alloc] initWithFrame:hover.contentView.bounds];
- bg.material=NSVisualEffectMaterialPopover;bg.state=NSVisualEffectStateActive;bg.wantsLayer=YES;bg.layer.cornerRadius=12;bg.layer.masksToBounds=YES;
- hover.contentView=bg;hoverLabel=label(@"",NSMakeRect(14,12,312,76));[bg addSubview:hoverLabel];
+ hover.contentView=[self sheet:HOVER height:100];
  [self refresh:YES];[NSTimer scheduledTimerWithTimeInterval:8 repeats:YES block:^(NSTimer *t){[self refresh:NO];}];
 }
 -(void)refresh:(BOOL)force{
@@ -43,62 +100,62 @@ static NSTextField *label(NSString *text, NSRect frame){
  int day=from_day(PERSIAN,j).d ?: 1;
  NSString *file=[NSString stringWithFormat:@"%d-%d",dark,day];NSURL *url=[[NSBundle mainBundle] URLForResource:file withExtension:@"png" subdirectory:@"icons"];
  NSImage *img=[[NSImage alloc] initWithContentsOfURL:url];img.size=NSMakeSize(18,18);item.button.image=img;
- char out[RP_TEXT];summary(j,mask,out);
- NSMutableAttributedString *styled=[[NSMutableAttributedString alloc] initWithString:string(out)];
- NSMutableParagraphStyle *style=[[NSMutableParagraphStyle alloc] init];style.alignment=NSTextAlignmentRight;style.baseWritingDirection=NSWritingDirectionRightToLeft;style.lineSpacing=3;
- [styled addAttributes:@{NSFontAttributeName:font(15),NSForegroundColorAttributeName:NSColor.labelColor,NSParagraphStyleAttributeName:style} range:NSMakeRange(0,styled.length)];
- NSRange holiday=[styled.string rangeOfString:@"● تعطیل رسمی"];if(holiday.location!=NSNotFound)[styled addAttribute:NSForegroundColorAttributeName value:NSColor.systemRedColor range:holiday];
- hoverLabel.attributedStringValue=styled;if(hover.visible)[self showHover];
+ summary(j,mask,snapshot);
+ for(NSWindow *w in @[hover,settings?:hover,converter?:hover])[w.contentView setNeedsDisplay:YES];
+ if(hover.visible)[self showHover];
 }
 -(void)showHover{
- if(menuOpen)return;
+ if(menuOpen)return;Canvas c={0};int h=hover_page(&c,snapshot,palette(lastDark),false);
  NSStatusBarButton *b=item.button;NSRect anchor=[b.window convertRectToScreen:[b convertRect:b.bounds toView:nil]];
- NSRect screen=b.window.screen.frame;
- CGFloat width=340,h=ceil([hoverLabel.cell cellSizeForBounds:NSMakeRect(0,0,width-32,10000)].height)+30;
- CGFloat x=MIN(MAX(NSMidX(anchor)-width/2,NSMinX(screen)+4),NSMaxX(screen)-width-4);
- [hover setFrame:NSMakeRect(x,NSMinY(anchor)-h-5,width,h) display:YES];
- hoverLabel.frame=NSMakeRect(16,15,width-32,h-30);[hover orderFrontRegardless];
+ NSRect screen=b.window.screen.frame;CGFloat x=MIN(MAX(NSMidX(anchor)-WIDTH/2,NSMinX(screen)+4),NSMaxX(screen)-WIDTH-4);
+ [hover setFrame:NSMakeRect(x,NSMinY(anchor)-h-5,WIDTH,h) display:YES];[hover orderFrontRegardless];
 }
 -(void)mouseEntered:(NSEvent *)e{[NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(showHover) object:nil];[self performSelector:@selector(showHover) withObject:nil afterDelay:.25];}
 -(void)hideHover{[NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(showHover) object:nil];[hover orderOut:nil];}
 -(void)mouseExited:(NSEvent *)e{[self hideHover];}
 -(void)menuWillOpen:(NSMenu *)m{menuOpen=YES;[self hideHover];}
 -(void)menuDidClose:(NSMenu *)m{menuOpen=NO;}
--(NSWindow *)window:(NSString *)title height:(int)h{
- NSWindow *w=[[NSWindow alloc] initWithContentRect:NSMakeRect(0,0,340,h) styleMask:NSWindowStyleMaskTitled|NSWindowStyleMaskClosable backing:NSBackingStoreBuffered defer:NO];
- w.title=title;w.releasedWhenClosed=NO;[w center];return w;
+-(NSWindow *)window:(int)page{
+ int height=page==SETTINGS?SETTINGS_H:CONVERTER_H;
+ Window *w=[[Window alloc] initWithContentRect:NSMakeRect(0,0,WIDTH,height) styleMask:NSWindowStyleMaskBorderless backing:NSBackingStoreBuffered defer:NO];
+ w.title=page==SETTINGS?@"تنظیمات روزپاد":@"تبدیل تاریخ";w.releasedWhenClosed=NO;
+ w.backgroundColor=NSColor.clearColor;w.opaque=NO;w.hasShadow=YES;w.contentView=[self sheet:page height:height];
+ [self add:CLOSE to:w page:page title:@"بستن"];[w center];return w;
+}
+-(Hit *)add:(int)action to:(NSWindow*)w page:(int)page title:(NSString*)title{
+ Hit *b=[[Hit alloc] initWithFrame:frame(action_box(page,action))];b.bordered=NO;b.title=@"";b.tag=action;
+ [b setAccessibilityLabel:title];b.toolTip=nil;b.target=self;b.action=@selector(pressed:);[w.contentView addSubview:b];return b;
+}
+-(void)pressed:(Hit *)b{
+ if(b.tag==CLOSE){[b.window close];return;}
+ if(b.tag>=SOURCE){[self setSource:(int)b.tag-SOURCE];return;}
+ mask^=1u<<b.tag;[NSUserDefaults.standardUserDefaults setInteger:mask forKey:@"display"];[self sync];[self refresh:YES];
+}
+-(void)sync{
+ for(Hit *b in switches){b.enabled=b.tag<4||b.tag>6||(mask&8);[b setAccessibilityValue:@((mask>>b.tag)&1)];}
 }
 -(void)openSettings:(id)sender{
- if(!settings){
-  settings=[self window:@"تنظیمات روزپاد" height:350];switches=[NSMutableArray new];
+ if(!settings){settings=[self window:SETTINGS];switches=[NSMutableArray new];
   for(int i=0;i<8;i++){
-   int y=308-i*41;[settings.contentView addSubview:label(string(options[i]),NSMakeRect(85,y,232,28))];
-   NSSwitch *s=[[NSSwitch alloc] initWithFrame:NSMakeRect(22,y,45,26)];s.tag=i;s.target=self;s.action=@selector(toggle:);s.state=(mask>>i)&1;
-   [s setAccessibilityLabel:string(options[i])];[switches addObject:s];[settings.contentView addSubview:s];
-  }
- }
- [self enableGroups];[NSApp activateIgnoringOtherApps:YES];[settings makeKeyAndOrderFront:nil];
+   Hit *b=[self add:i to:settings page:SETTINGS title:string(setting_names[i])];[b setAccessibilityRole:NSAccessibilityCheckBoxRole];[switches addObject:b];
+  }}
+ [self sync];[NSApp activateIgnoringOtherApps:YES];[settings makeKeyAndOrderFront:nil];
 }
--(void)enableGroups{for(int i=4;i<=6;i++)[(NSSwitch *)switches[i] setEnabled:!!(mask&8)];}
--(void)toggle:(NSSwitch *)s{
- mask^=1u<<s.tag;[NSUserDefaults.standardUserDefaults setInteger:mask forKey:@"display"];[self enableGroups];[self refresh:YES];
+-(void)setSource:(int)cal{
+ int j=parse_date(source,input.stringValue.UTF8String);source=cal;char number[32];numeric_date(cal,j?j:today(),number);
+ input.stringValue=string(number);[converter.contentView setNeedsDisplay:YES];
 }
 -(void)openConverter:(id)sender{
- if(!converter){
-  converter=[self window:@"تبدیل تاریخ" height:221];
-  [converter.contentView addSubview:label(@"تقویم مبدأ",NSMakeRect(183,174,132,25))];
-  source=[[NSPopUpButton alloc] initWithFrame:NSMakeRect(20,174,140,28) pullsDown:NO];[source addItemsWithTitles:@[@"شمسی",@"میلادی",@"قمری"]];source.font=font(14);source.target=self;source.action=@selector(calculate:);[converter.contentView addSubview:source];
-  [converter.contentView addSubview:label(@"سال / ماه / روز",NSMakeRect(183,124,132,26))];
-  input=[[NSTextField alloc] initWithFrame:NSMakeRect(22,124,138,28)];input.font=font(15);input.alignment=NSTextAlignmentCenter;input.baseWritingDirection=NSWritingDirectionLeftToRight;input.delegate=self;
-  Date d=from_day(PERSIAN,today());NSString *v=[NSString stringWithFormat:@"%04d/%02d/%02d",d.y,d.m,d.d];
-  for(int n=0;n<10;n++){unichar digit=0x6f0+n;v=[v stringByReplacingOccurrencesOfString:[NSString stringWithFormat:@"%d",n] withString:[NSString stringWithCharacters:&digit length:1]];}
-  input.stringValue=v;[converter.contentView addSubview:input];
-  result=label(@"",NSMakeRect(20,15,295,79));[converter.contentView addSubview:result];[self calculate:nil];
+ if(!converter){converter=[self window:CONVERTER];
+  for(int i=0;i<3;i++)[self add:SOURCE+i to:converter page:CONVERTER title:string(calnames[i])];
+  input=[[NSTextField alloc] initWithFrame:NSMakeRect(37,218,306,33)];input.bordered=NO;input.drawsBackground=NO;
+  input.font=face(21,YES);input.alignment=NSTextAlignmentCenter;input.baseWritingDirection=NSWritingDirectionLeftToRight;
+  input.focusRingType=NSFocusRingTypeNone;[input setAccessibilityLabel:@"سال / ماه / روز"];
+  input.delegate=self;[converter.contentView addSubview:input];[self setSource:PERSIAN];
  }
  [NSApp activateIgnoringOtherApps:YES];[converter makeKeyAndOrderFront:nil];
 }
--(void)controlTextDidChange:(NSNotification *)n{[self calculate:nil];}
--(void)calculate:(id)sender{char text[RP_TEXT];convert((int)source.indexOfSelectedItem,input.stringValue.UTF8String,text);result.stringValue=string(text);}
+-(void)controlTextDidChange:(NSNotification*)n{[converter.contentView setNeedsDisplay:YES];}
 -(void)quit:(id)sender{[NSApp terminate:nil];}
 @end
 int main(void){@autoreleasepool{NSApplication *app=[NSApplication sharedApplication];__attribute__((objc_precise_lifetime)) RoozPod *delegate=[RoozPod new];app.delegate=delegate;[app setActivationPolicy:NSApplicationActivationPolicyAccessory];[app run];(void)delegate;}return 0;}

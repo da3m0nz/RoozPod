@@ -21,7 +21,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Check conversion and calendar data
         run: |
-          cc -O2 src/core.c tests/core.c -o "$RUNNER_TEMP/check"
+          cc -O2 src/core.cpp tests/core.c -o "$RUNNER_TEMP/check"
           "$RUNNER_TEMP/check"
       - name: Verify and launch packaged menu bar app
         run: |

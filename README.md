@@ -4,10 +4,12 @@
 
 | سیستم | دانلود و اجرا |
 |---|---|
-| ویندوز ۱۰ و ۱۱، ۶۴ بیتی (x64) | [دریافت نسخهٔ ویندوز](https://github.com/da3m0nz/RoozPod/raw/refs/heads/main/downloads/RoozPod-Windows-x64.zip) · پوشه را از حالت فشرده خارج کنید و RoozPod.exe را کنار فایل فونت اجرا کنید. |
+| ویندوز ۱۰ و ۱۱، ۶۴ بیتی (x64) | [دریافت نسخهٔ ویندوز](https://github.com/da3m0nz/RoozPod/raw/refs/heads/main/downloads/RoozPod-Windows-x64.zip) · پوشه را از حالت فشرده خارج کنید و RoozPod.exe را کنار فایل‌های فونت اجرا کنید. |
 | macOS ۱۲ به بعد، Intel و Apple Silicon | [دریافت نسخهٔ مک](https://github.com/da3m0nz/RoozPod/raw/refs/heads/main/downloads/RoozPod-macOS-Universal.zip) · فایل را باز کنید و RoozPod.app را در Applications بگذارید و اجرا کنید. |
 
-نسخهٔ ۰٫۱٫۰. بستهٔ مک امضای محلی دارد. تأییدیهٔ Apple و امضای ناشر ویندوز برای این نسخه صادر نشده است.
+نسخهٔ ۰٫۲٫۰. بستهٔ مک امضای محلی دارد. تأییدیهٔ Apple و امضای ناشر ویندوز برای این نسخه صادر نشده است.
+
+[تصاویر تنظیمات، تبدیل تاریخ و نمایش روز در ویندوز و مک](docs/RoozPod-0.2.png)
 
 ### استفاده
 
@@ -24,6 +26,8 @@
 
 ### ساخت از سورس
 
+موتور تقویم و تبدیل تاریخ با C++ نوشته شده است. اسکریپت‌های پایتون داده‌ها و بسته‌های انتشار را می‌سازند.
+
 روی مک ابزار خط فرمان Xcode و روی ویندوز Zig نسخهٔ ۰٫۱۳ لازم است. روی هر دو، پایتون ۳ و Pillow را برای تولید آیکون‌ها نصب کنید، سپس از ریشهٔ پروژه اجرا کنید.
 
 ```sh
@@ -31,8 +35,8 @@ python -m pip install Pillow
 python tools/build.py
 ```
 
-بستهٔ متناسب با سیستم در downloads ساخته می‌شود. برای اجرای آزمون تبدیل تاریخ با کامپایلر C در مک یا لینوکس:
+بستهٔ متناسب با سیستم در downloads ساخته می‌شود. برای اجرای آزمون تبدیل تاریخ با کامپایلر C++ در مک یا لینوکس:
 
 ```sh
-cc -O2 src/core.c tests/core.c -o /tmp/roozpod-test && /tmp/roozpod-test
+cc -O2 src/core.cpp tests/core.c -o /tmp/roozpod-test && /tmp/roozpod-test
 ```

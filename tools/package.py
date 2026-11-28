@@ -14,7 +14,7 @@ build=root/'build'
 dist=root/'downloads'
 dist.mkdir(exist_ok=True)
 def include(folder):
-    for file in ('Vazirmatn.ttf','OFL.txt','COPYING-events','LICENSE-calendar'):
+    for file in ('Vazirmatn-Regular.ttf','Vazirmatn-Bold.ttf','OFL.txt','COPYING-events','LICENSE-calendar'):
         shutil.copy2(root/'assets'/file,folder/file)
 def archive(name, folder):
     with ZipFile(dist/name,'w',ZIP_DEFLATED,compresslevel=9) as z:
@@ -34,7 +34,7 @@ if 'mac' in sys.argv:
     include(resources)
     Image.open(icons/'0-7.png').resize((512,512),Image.Resampling.LANCZOS).save(resources/'RoozPod.icns')
     with (app/'Contents/Info.plist').open('wb') as f:
-        plistlib.dump(dict(CFBundleExecutable='RoozPod',CFBundleName='RoozPod',CFBundleDisplayName='روزپاد',CFBundleIdentifier='io.github.da3m0nz.RoozPod',CFBundleIconFile='RoozPod.icns',CFBundlePackageType='APPL',CFBundleVersion='1',CFBundleShortVersionString='0.1.0',LSMinimumSystemVersion='12.0',LSUIElement=True,NSHighResolutionCapable=True),f)
+        plistlib.dump(dict(CFBundleExecutable='RoozPod',CFBundleName='RoozPod',CFBundleDisplayName='روزپاد',CFBundleIdentifier='io.github.da3m0nz.RoozPod',CFBundleIconFile='RoozPod.icns',CFBundlePackageType='APPL',CFBundleVersion='2',CFBundleShortVersionString='0.2.0',LSMinimumSystemVersion='12.0',LSUIElement=True,NSHighResolutionCapable=True),f)
     binary=app/'Contents/MacOS/RoozPod'
     binary.parent.mkdir()
     slices=[(build/f'RoozPod-{arch}').read_bytes() for arch in ('x86_64','aarch64')]
