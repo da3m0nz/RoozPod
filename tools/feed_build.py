@@ -5,7 +5,7 @@ root=Path(__file__).resolve().parents[1]
 out=root/'build/ical';out.mkdir(exist_ok=True,parents=True)
 archive=out/'duktape-2.7.0.tar.xz'
 if not archive.exists():
-    urllib.request.urlretrieve('https://duktape.org/duktape-2.7.0.tar.xz',archive)
+    urllib.request.urlretrieve('https://github.com/svaarala/duktape/releases/download/v2.7.0/duktape-2.7.0.tar.xz',archive)
 if hashlib.sha256(archive.read_bytes()).hexdigest()!='90f8d2fa8b5567c6899830ddef2c03f3c27960b11aca222fa17aa7ac613c2890':raise ValueError('Duktape source checksum')
 with tarfile.open(archive) as t:
     for name in ('duktape.c','duktape.h','duk_config.h'):

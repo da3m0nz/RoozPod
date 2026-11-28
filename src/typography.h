@@ -37,6 +37,14 @@ static bool build_line(const char *s,int size,bool bold,LineRuns *l){
  char buf[512];if(strlen(s)>=sizeof(buf)||strchr(s,'\n'))return false;memcpy(buf,s,strlen(s)+1);
  char *parts[32];int n=0;char *p=buf;
  while(*p){while(*p==' ')p++;if(!*p)break;if(n==32)return false;parts[n++]=p;while(*p&&*p!=' ')p++;if(*p)*p++=0;}
+ /* Words are laid out right to left, so consecutive Latin words would be
+    reversed; leave such text to the native bidirectional renderer. */
+ for(int k=1;k<n;k++){
+  bool a=false,b=false;
+  for(const char *q=parts[k-1];*q;q++)if((*q|32)>='a'&&(*q|32)<='z')a=true;
+  for(const char *q=parts[k];*q;q++)if((*q|32)>='a'&&(*q|32)<='z')b=true;
+  if(a&&b)return false;
+ }
  for(int k=n-1;k>=0;k--){
   if(k<n-1&&!put_run(l,lookup_run(" ",size,bold)))return false;
   const TextRun *word=lookup_run(parts[k],size,bold);if(word){if(!put_run(l,word))return false;continue;}
@@ -52,8 +60,11 @@ static void image_pixels(Canvas*,Box,const uint32_t*,int,int);
 static int pixel_density(Canvas*);
 static int shared_type(Canvas*c,Box b,const char*s,int size,bool bold,int color,int align,bool wrap){
  LineRuns l={0};if(!build_line(s,size,bold,&l))return -1;
- int h=(l.h+1)/2;if(!b.h)return h;
- int width=(l.w+1)/2;if(width>b.w)width=b.w;if(width<=0||h<=0)return h;
+ int h=(l.h+1)/2,width=(l.w+1)/2;
+ /* Text wider than its box is wrapped or truncated by the native renderer. */
+ if(width>b.w)return -1;
+ if(!b.h)return h;
+ if(width<=0||h<=0)return h;
  int w=width*2,height=h*2;unsigned char *alpha=(unsigned char*)calloc((size_t)w,height);
  if(!alpha)return -1;
  int x=0;for(int i=0;i<l.n;i++){const TextRun *r=l.item[i];

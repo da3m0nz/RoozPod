@@ -7,8 +7,9 @@ import freetype
 import uharfbuzz as hb
 
 ROOT = Path(__file__).resolve().parents[1]
-SIZES = [(13,0),(14,0),(14,1),(15,0),(15,1),(16,0),(16,1),(17,0),(17,1),(20,1),(21,1),(25,1),(53,0)]
-src = (ROOT/'src/design.h').read_text(encoding='utf-8')+(ROOT/'src/core.cpp').read_text(encoding='utf-8')+(ROOT/'src/planner.h').read_text(encoding='utf-8')
+SIZES = [(12,0),(12,1),(13,0),(13,1),(15,0),(15,1),(17,0),(17,1),(20,0),(20,1),(22,1),(44,1)]
+EVENT_SIZE, EVENT_WIDTH = 15, 286  # keep in sync with src/design.h
+src = ''.join((ROOT/'src'/name).read_text(encoding='utf-8') for name in ('design.h','core.cpp','planner.h','planner_actions.h','feed_state.h'))
 labels = set(re.findall(r'"([^"\n]*[\u0600-\u06ff][^"\n]*)"',src))
 labels |= set('January February March April May June July August September October November December'.split())
 labels |= {'تبدیل تاریخ','تنظیمات','خروج از روزپاد','بهار','تابستان','پاییز','زمستان','● تعطیل رسمی','تعطیل رسمی','تعطیلی قمری پیش‌بینی‌شده','(محاسباتی)','تاریخ معتبر وارد کنید، مانند ۱۴۰۵/۰۹/۰۷','بازهٔ تبدیل از ۱۳۰۴ تا ۱۴۹۸ شمسی است.'}
@@ -41,7 +42,7 @@ for size,bold in SIZES:
         return glyph_map[code]
     def shape(text):
         buf=hb.Buffer();buf.add_str(text);buf.guess_segment_properties()
-        if re.fullmatch(r"[۰-۹0-9/()-]+",text):buf.direction="ltr"
+        if re.fullmatch(r"[۰-۹0-9/()٫:-]+",text):buf.direction="ltr"
         hb.shape(font,buf)
         run=[];x=0
         for info,pos in zip(buf.glyph_infos,buf.glyph_positions):
@@ -53,20 +54,22 @@ for size,bold in SIZES:
     vocabulary=words | labels
     for t in sorted(vocabulary):
         if (' ' in t and re.search(r'[۰-۹0-9]',t)) or not t or '%' in t or '\\' in t or t in titles:continue
+        # HarfBuzz shapes one direction per run; mixed Latin phrases go to the native renderer.
+        if ' ' in t and re.search(r'[A-Za-z]',t):continue
         run,width=shape(t);record(t,run,width,round(size*2*1.6))
-    if (size,bold)!=(16,0):continue
+    if (size,bold)!=(EVENT_SIZE,0):continue
     pil=ImageFont.truetype(str(path),size*2)
     for t in sorted(set(titles)):
         lines=[];line=''
         for word in t.split():
             candidate=f'{line} {word}' if line else word
-            if line and pil.getlength(candidate)>624:lines.append(line);line=word
+            if line and pil.getlength(candidate)>2*EVENT_WIDTH:lines.append(line);line=word
             else:line=candidate
         if line:lines.append(line)
         # Pre-shape complete lines with BiDi-aware RAQM, preserving punctuation and embedded numbers.
-        lineheight=50;w=max(1,max(round(pil.getlength(v))+2 for v in lines));h=len(lines)*lineheight
+        lineheight=round(size*2*1.55);w=max(1,max(round(pil.getlength(v))+2 for v in lines));h=len(lines)*lineheight
         img=Image.new('L',(w,h));draw=ImageDraw.Draw(img)
-        for i,v in enumerate(lines):draw.text((w-1,36+i*lineheight),v,font=pil,anchor='rs',fill=255,direction='rtl')
+        for i,v in enumerate(lines):draw.text((w-1,round(size*2*1.12)+i*lineheight),v,font=pil,anchor='rs',fill=255,direction='rtl')
         # Tile deduplication keeps the offline event corpus compact.
         runs=[]
         for y in range(0,h,12):
@@ -74,7 +77,7 @@ for size,bold in SIZES:
                 tile=img.crop((x,y,x+12,y+12)).tobytes()
                 if not any(tile):continue
                 if tile not in glyph_map:glyph_map[tile]=mask(12,12,0,0,tile)
-                runs.append((glyph_map[tile],x,y-36))
+                runs.append((glyph_map[tile],x,y-round(size*2*1.12)))
         record(t,runs,w,h)
 entries.sort()
 out=ROOT/'build/type.bin';out.parent.mkdir(exist_ok=True)

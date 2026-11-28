@@ -37,7 +37,7 @@ static int download_feed(HINTERNET session,FeedJob *j,int i){
  }free(bytes);WinHttpCloseHandle(conn);return ok;
 }
 static DWORD WINAPI fetch_job(void *arg){
- FeedJob *j=arg;HINTERNET session=WinHttpOpen(L"RoozPod/0.4",WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,NULL,NULL,0);
+ FeedJob *j=arg;HINTERNET session=WinHttpOpen(L"RoozPod/1.0",WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,NULL,NULL,0);
  if(session){WinHttpSetTimeouts(session,15000,15000,15000,15000);
   for(int i=0;i<j->list.n;i++)j->ok[i]=download_feed(session,j,i);WinHttpCloseHandle(session);}
  if(!PostMessageW(owner,WM_APP+2,0,(LPARAM)j))free(j);return 0;

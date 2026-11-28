@@ -31,7 +31,9 @@ def launcher(size):
 launcher(1024).save(out/'launcher.png')
 sizes=[16,20,24,32,48,64,128,256]
 launcher(256).save(out/'launcher.ico',sizes=[(s,s) for s in sizes],append_images=[launcher(s) for s in sizes[:-1]])
-lines=['1 ICON "launcher.ico"']
+import shutil
+shutil.copy2(root/'tools/RoozPod.manifest',out/'RoozPod.manifest')
+lines=['1 ICON "launcher.ico"','1 24 "RoozPod.manifest"']
 for dark in (0,1):
     for day in range(1,32):
         number=str(day).translate(str.maketrans('0123456789','۰۱۲۳۴۵۶۷۸۹'))

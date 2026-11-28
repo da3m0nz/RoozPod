@@ -1,0 +1,85 @@
+/* Renders RoozPod's shared interface on any system, for review and for the
+ * screenshots in docs/. Shapes and atlas text are rasterised exactly as on
+ * Windows; text that the atlas cannot draw is listed in a sidecar file and
+ * drawn by tools/preview.py.
+ *
+ *   preview <atlas> <out-prefix> <page|hover> <dark 0/1> <season 0-3> [query] */
+#include "../src/feed_state.h"
+#include "../src/design.h"
+#include "../src/raster.h"
+struct Canvas {Raster r;int scale;FILE *log;};
+static Canvas *current;
+static void fill(Canvas *c,Box b,int radius,int rgb){
+ int s=c->scale;raster_round_rect(&c->r,(float)b.x*s,(float)b.y*s,(float)b.w*s,(float)b.h*s,(float)radius*s,rgb);
+}
+static void stroke(Canvas *c,int x,int y,int x2,int y2,int rgb,int width){
+ int s=c->scale;raster_line(&c->r,(float)x*s,(float)y*s,(float)x2*s,(float)y2*s,(float)width*s,rgb);
+}
+static int pixel_density(Canvas *c){return c&&c->scale>=2?2:1;}
+static void image_pixels(Canvas *c,Box b,const uint32_t *px,int w,int h){
+ int s=c->scale;raster_image(&c->r,b.x*s,b.y*s,b.w*s,b.h*s,px,w,h);
+}
+#include "../src/typography.h"
+static int type(Canvas *c,Box b,const char *s,int size,bool bold,int rgb,int align,bool wrap){
+ if(!c)c=current;
+ int done=shared_type(c,b,s,size,bold,rgb,align,wrap);if(done>=0)return done;
+ /* Approximate metrics for the fallback renderer. */
+ int chars=0;for(const unsigned char *q=(const unsigned char*)s;*q;q++)if((*q&0xc0)!=0x80)chars++;
+ int line=size*16/10,width=chars*size*52/100,lines=wrap&&b.w>0?(width+b.w-1)/b.w:1;if(lines<1)lines=1;
+ int h=lines*line;
+ if(b.h&&c->log){
+  fprintf(c->log,"%d\t%d\t%d\t%d\t%d\t%d\t%06x\t%d\t%d\t",b.x,b.y,b.w,b.h,size,bold,rgb,align,wrap);
+  for(const char *q=s;*q;q++)fputc(*q=='\n'||*q=='\t'?' ':*q,c->log);fputc('\n',c->log);
+ }
+ return h;
+}
+#include "../src/planner.h"
+#include "../src/planner_actions.h"
+static int ok(void){return 1;}
+static int ok1(int v){(void)v;return 1;}
+static int ok_s(const char *s){(void)s;return 1;}
+static void none_s(const char *s){(void)s;}
+static void none_m(unsigned m){(void)m;}
+static void none(void){}
+int main(int argc,char **argv){
+ if(argc<6)return 2;
+ if(!load_atlas(fopen(argv[1],"rb")))return 3;
+ bool dark=atoi(argv[4]);int season=atoi(argv[5]);
+ unsigned mask=ALL_OPTIONS;display_preferences(mask);
+ Palette p=season_palette(season,dark);
+ int start=to_day(GREGORIAN,(Date){2026,11,28});
+ /* Sample reminders. */
+ Reminder *r=&reminders[0];r->day=start+3;r->minute=9*60;r->repeat=2;snprintf(r->title,sizeof(r->title),"تمدید بیمهٔ خودرو");
+ r=&reminders[1];r->day=start+12;r->minute=18*60+30;r->repeat=1;snprintf(r->title,sizeof(r->title),"پرداخت قبض اینترنت");
+ Canvas c={0};c.scale=2;current=&c;measure=&c;
+ char path[512];snprintf(path,sizeof(path),"%s.txt",argv[2]);c.log=fopen(path,"w");
+ const char *page=argv[3];int h;
+ if(!strcmp(page,"hover")){
+  char snap[RP_TEXT];summary(start,mask,snap);
+  FILE *log=c.log;c.log=NULL;h=hover_page(&c,snap,p,false);c.log=log;
+  c.r.w=WIDTH*2;c.r.h=h*2;c.r.px=calloc((size_t)c.r.w*c.r.h,4);hover_page(&c,snap,p,true);
+ }else{
+  static const char *names[]={"month","search","notes","convert","general","calendars","events","feeds"};
+  int pg=MONTH;for(int i=0;i<PAGE_COUNT;i++)if(!strcmp(page,names[i]))pg=i;
+  planner.day=start;planner.appearance=0;planner.alert=1;
+  open_page(pg);
+  if(argc>6)snprintf(planner.query,sizeof(planner.query),"%s",argv[6]);
+  if(pg==NOTES)snprintf(draft_title,sizeof(draft_title),"قرار دندان‌پزشکی");
+  FILE *log=c.log;c.log=NULL;planner_layout(mask);c.log=log;
+  c.r.w=WIDTH*2;c.r.h=planner.height*2;c.r.px=calloc((size_t)c.r.w*c.r.h,4);
+  planner_paint(&c,p,-1);
+  for(int i=0;i<planner.count;i++){Part *a=&planner.parts[i];if(a->kind!=EDIT)continue;
+   size_t cap;char *val=field_buffer(a->id,&cap);bool empty=!val||!*val;
+   Box b=a->bounds;
+   fprintf(c.log,"%d\t%d\t%d\t%d\t%d\t%d\t%06x\t%d\t%d\t%s\n",b.x+6,b.y,b.w-12,b.h,a->size==TITLE?TITLE:BODY,a->bold,empty?p.faint:p.ink,a->align==CENTER?CENTER:LEADING,0,empty?a->text:val);
+  }
+ }
+ fclose(c.log);
+ snprintf(path,sizeof(path),"%s.ppm",argv[2]);FILE *f=fopen(path,"wb");
+ fprintf(f,"P6\n%d %d\n255\n",c.r.w,c.r.h);
+ for(int i=0;i<c.r.w*c.r.h;i++){uint32_t v=c.r.px[i];fputc((v>>16)&255,f);fputc((v>>8)&255,f);fputc(v&255,f);}
+ fclose(f);
+ /* (void) silence unused callbacks in this harness */
+ Platform unused={ok,ok1,ok_s,none_s,none_m,ok_s,none_s,none};(void)unused;
+ return 0;
+}

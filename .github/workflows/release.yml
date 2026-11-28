@@ -1,0 +1,44 @@
+name: Release
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: write
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - shell: bash
+        run: |
+          python -m pip install --quiet Pillow uharfbuzz freetype-py ziglang==0.13.0
+          export ZIG="$(python -c 'import ziglang,os;print(os.path.join(os.path.dirname(ziglang.__file__),"zig.exe"))')"
+          python tools/build.py windows
+      - uses: actions/upload-artifact@v4
+        with: {name: windows, path: 'downloads/*.zip'}
+  mac:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - run: |
+          python -m pip install --quiet Pillow uharfbuzz freetype-py
+          python tools/build.py mac
+      - uses: actions/upload-artifact@v4
+        with: {name: mac, path: 'downloads/*.zip'}
+  publish:
+    needs: [windows, mac]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: {path: dist, merge-multiple: true}
+      - name: Publish the release
+        env: {GH_TOKEN: '${{ github.token }}'}
+        run: |
+          gh release create "${{ github.ref_name }}" dist/*.zip --repo "${{ github.repository }}" \
+            --title "روزپاد ${{ github.ref_name }}" --notes-file docs/RELEASE.md || \
+          gh release upload "${{ github.ref_name }}" dist/*.zip --clobber --repo "${{ github.repository }}"

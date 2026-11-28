@@ -1,41 +1,95 @@
-/* Each backend binds these operations to the active user's desktop. */
+/* What each control in the main window does. Backends supply Platform. */
 typedef struct {
- int (*save)(void),(*startup)(int),(*copy)(const char *);
- void (*settings)(int),(*notify)(const char *);
+ int (*save)(void);                 /* persist appearance, alert and reminders */
+ int (*startup)(int enable);        /* launch at login */
+ int (*copy)(const char *utf8);     /* clipboard */
+ void (*notify)(const char *utf8);  /* user notification */
+ void (*set_mask)(unsigned mask);   /* persist display options and refresh */
+ int (*save_feeds)(const char *utf8);
+ void (*open_url)(const char *url);
+ void (*quit)(void);
 } Platform;
-static char draft_title[256],draft_clock[32]="۰۹:۰۰";
+
 static void feedback(const char *s){snprintf(planner.feedback,sizeof(planner.feedback),"%s",s);}
-static void planner_action(Platform p,int id,unsigned mask){
- feedback("");
- if(id==PREFS)set_page(GENERAL);
- else if(id==HOME_PAGE)set_page(MONTH);
- else if(id==FIND_PAGE){set_page(SEARCH);event_search(planner.query,today(),mask,planner.result);}
- else if(id==NOTE_PAGE)set_page(NOTES);
- else if(id==PREV_MONTH||id==NEXT_MONTH)shift_month(id==PREV_MONTH?-1:1);
- else if(id==TODAY_BTN)planner.day=today();
- else if(id>DAY_FIRST&&id<=DAY_FIRST+31)planner.day+=id-DAY_FIRST-from_day(PERSIAN,planner.day).d;
- else if(id==COPY_CAL)planner.cal=(planner.cal+1)%3;
- else if(id==COPY_LONG||id==COPY_SHORT){char text[200];date_label(planner.cal,planner.day,id==COPY_SHORT,text,sizeof(text));feedback(p.copy(text)?"تاریخ کپی شد.":"کپی تاریخ انجام نشد.");}
- else if(id==FIND_BTN)event_search(planner.query,today(),mask,planner.result);
- else if(id==REPEAT_BTN)planner.repeat=(planner.repeat+1)%3;
- else if(id==SAVE_NOTE){Reminder backup[MAX_REMINDERS];memcpy(backup,reminders,sizeof(backup));
-  feedback(add_reminder(draft_title,draft_clock));if(!memcmp(backup,reminders,sizeof(backup)))return;
-  if(p.save()){draft_title[0]=0;}else{memcpy(reminders,backup,sizeof(backup));feedback("ذخیره انجام نشد.");}}
- else if(id==OLDER_NOTE||id==NEWER_NOTE)browse_note(id==OLDER_NOTE?-1:1);
- else if(id==DELETE_NOTE){Reminder old=reminders[planner.index];memset(&reminders[planner.index],0,sizeof(Reminder));if(!p.save()){reminders[planner.index]=old;feedback("حذف انجام نشد.");}else browse_note(1);}
- else if(id==THEME_BTN){int old=planner.appearance;planner.appearance=(old+1)%3;if(!p.save()){planner.appearance=old;feedback("ذخیره انجام نشد.");}}
- else if(id==LOGIN_BTN){if(p.startup(!planner.login))planner.login=!planner.login;else feedback("تغییر اجرای خودکار انجام نشد.");}
- else if(id==ALERT_BTN){planner.alert=!planner.alert;if(!p.save()){planner.alert=!planner.alert;feedback("ذخیره انجام نشد.");}}
- else if(id==LANG_BTN||id==EVENT_BTN||id==CONVERT_BTN)p.settings(id);
+static const char sources_url[]="https://github.com/da3m0nz/RoozPod/blob/main/SOURCES.md";
+
+static void open_page(int page){
+ set_page(page);
+ if(page==CONVERT&&!planner.date_input[0])numeric_date(planner.source,planner.day,planner.date_input);
+ if(page==FEEDS){
+  draft_feeds[0]=0;
+  for(int i=0;i<saved_feeds.n;i++){size_t n=strlen(draft_feeds);snprintf(draft_feeds+n,sizeof(draft_feeds)-n,"%s%s",i?"\n":"",saved_feeds.url[i]);}
+ }
 }
+
+/* Called after a field changes; returns true if the layout depends on it. */
+static bool planner_field_changed(int id){return id==QUERY_FIELD||id==DATE_FIELD;}
+
+static void planner_action(Platform p,int id,unsigned mask){
+ Planner *v=&planner;
+ feedback("");
+ if(id==GO_SETTINGS)open_page(GENERAL);
+ else if(id>=TAB_MONTH&&id<=TAB_CONVERT)open_page(MONTH+id-TAB_MONTH);
+ else if(id==GO_BACK){int parent=parent_page(v->page);open_page(parent<0?MONTH:parent);}
+ else if(id==PREV_MONTH||id==NEXT_MONTH)shift_month(id==PREV_MONTH?-1:1);
+ else if(id==TODAY_BTN)v->day=today();
+ else if(id>DAY_FIRST&&id<=DAY_FIRST+31)v->day+=id-DAY_FIRST-from_day(PERSIAN,v->day).d;
+ else if(id>=COPY_CAL_FIRST&&id<COPY_CAL_FIRST+3)v->cal=id-COPY_CAL_FIRST;
+ else if(id==COPY_TEXT||id==COPY_NUMBER){
+  char text[200];date_label(v->cal,v->day,id==COPY_NUMBER,text,sizeof(text));
+  feedback(p.copy(text)?"تاریخ کپی شد.":"کپی تاریخ انجام نشد.");
+ }
+ else if(id>=REPEAT_FIRST&&id<REPEAT_FIRST+3)v->repeat=id-REPEAT_FIRST;
+ else if(id==SAVE_NOTE){
+  Reminder backup[MAX_REMINDERS];memcpy(backup,reminders,sizeof(backup));
+  feedback(add_reminder(draft_title,draft_clock));
+  if(!memcmp(backup,reminders,sizeof(backup)))return;
+  if(p.save())draft_title[0]=0;
+  else{memcpy(reminders,backup,sizeof(backup));feedback("ذخیره انجام نشد.");}
+ }
+ else if(id==MORE_NOTES)v->note_page++;
+ else if(id>=DELETE_FIRST&&id<DELETE_FIRST+MAX_REMINDERS){
+  int i=id-DELETE_FIRST;Reminder old=reminders[i];memset(&reminders[i],0,sizeof(Reminder));
+  if(!p.save()){reminders[i]=old;feedback("حذف انجام نشد.");}else feedback("یادآور حذف شد.");
+ }
+ else if(id>=THEME_FIRST&&id<THEME_FIRST+3){
+  int old=v->appearance;v->appearance=id-THEME_FIRST;
+  if(!p.save()){v->appearance=old;feedback("ذخیره انجام نشد.");}
+ }
+ else if(id==LOGIN_SWITCH){if(p.startup(!v->login))v->login=!v->login;else feedback("تغییر اجرای خودکار انجام نشد.");}
+ else if(id==ALERT_SWITCH){v->alert=!v->alert;if(!p.save()){v->alert=!v->alert;feedback("ذخیره انجام نشد.");}}
+ else if(id==OPEN_CALENDARS)open_page(CALENDARS);
+ else if(id==OPEN_EVENTS)open_page(EVENTS);
+ else if(id==OPEN_FEEDS)open_page(FEEDS);
+ else if(id==SAVE_FEEDS){
+  if(p.save_feeds(draft_feeds)){open_page(EVENTS);feedback("نشانی‌ها ذخیره شد.");}
+  else feedback("تا پنج نشانی HTTPS معتبر، هر کدام در یک سطر وارد کنید.");
+ }
+ else if(id==OPEN_SOURCES)p.open_url(sources_url);
+ else if(id==QUIT_APP)p.quit();
+ else if(id>=SOURCE_FIRST&&id<SOURCE_FIRST+3){
+  int j=parse_date(v->source,v->date_input);v->source=id-SOURCE_FIRST;
+  numeric_date(v->source,j?j:v->day,v->date_input);
+ }
+ else if(id==TODAY_INPUT)numeric_date(v->source,today(),v->date_input);
+ else if(id>=OPTION_FIRST&&id<OPTION_FIRST+13)p.set_mask(mask^(1u<<(id-OPTION_FIRST)));
+}
+
+/* Default action for the Return key in a field. */
+static int planner_default_action(void){
+ if(planner.page==NOTES)return SAVE_NOTE;
+ if(planner.page==FEEDS)return SAVE_FEEDS;
+ return NO_ACTION;
+}
+
 static void planner_tick(Platform p,unsigned mask,time_t now){
  static time_t notified;
  int j=today();prepare_agenda(j,now);
  if(planner.alert&&(mask&264)==264&&next_start>now&&next_start-now<=600&&notified!=next_start){
   char text[1800];next_caption(mask,now,text,sizeof(text));p.notify(text);notified=next_start;}
  struct tm t=*localtime(&now);int minute=t.tm_hour*60+t.tm_min;
- for(int i=0;i<MAX_REMINDERS;i++){Reminder *r=&reminders[i];if(reminder_matches(r,j)&&r->last!=j&&minute>=r->minute){
-   r->last=j;p.save();p.notify(r->title);}}
+ for(int i=0;i<MAX_REMINDERS;i++){Reminder *r=&reminders[i];
+  if(reminder_matches(r,j)&&r->last!=j&&minute>=r->minute){r->last=j;p.save();p.notify(r->title);}}
 }
 static void day_snapshot(unsigned mask,char out[RP_TEXT]){
  summary(today(),mask,out);char next[1800];next_caption(mask,time(NULL),next,sizeof(next));
