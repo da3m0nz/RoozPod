@@ -7,8 +7,10 @@
 #define RP_PLANNER_H
 #include <time.h>
 #include <stdlib.h>
+#include "prayer.h"
+#include "cities.h"
 
-enum { MONTH, SEARCH, NOTES, CONVERT, GENERAL, CALENDARS, EVENTS, FEEDS, PAGE_COUNT };
+enum { MONTH, SEARCH, NOTES, CONVERT, GENERAL, CALENDARS, EVENTS, FEEDS, PRAYER, CITIES, PAGE_COUNT };
 enum { TEXT, BUTTON, EDIT, CARD, RULE, DAY, SWITCH, TRACK, DETAILS, GLYPH };
 enum { PLAIN, PROMINENT, TINTED, LINK, DANGER, SEGMENT, NAV_ROW, ICON_BUTTON };
 enum { INK, MUTED, ACCENT, RED, FAINT };
@@ -19,8 +21,9 @@ enum {
  LOGIN_SWITCH, ALERT_SWITCH, OPEN_CALENDARS, OPEN_EVENTS, OPEN_FEEDS, SAVE_FEEDS,
  OPEN_SOURCES, QUIT_APP, TODAY_INPUT,
  QUERY_FIELD, TITLE_FIELD, CLOCK_FIELD, DATE_FIELD, FEEDS_FIELD,
+ OPEN_PRAYER, OPEN_CITIES, PRAYER_SWITCH, AZAN_SWITCH, CITY_FIELD,
  THEME_FIRST=40, COPY_CAL_FIRST=44, REPEAT_FIRST=48, SOURCE_FIRST=52,
- DAY_FIRST=60, OPTION_FIRST=100, DELETE_FIRST=120, ACTION_LIMIT=200
+ DAY_FIRST=60, OPTION_FIRST=100, DELETE_FIRST=120, METHOD_FIRST=200, ASR_FIRST=210, CITY_FIRST=300, ACTION_LIMIT=500
 };
 /* Day flags */
 enum { DAY_TODAY=1, DAY_SELECTED=2, DAY_HOLIDAY=4, DAY_EVENTS=8, DAY_REMINDER=16 };
@@ -40,6 +43,9 @@ typedef struct {
  int mouse_x,mouse_y;     /* pointer in logical points, -1 when outside */
  bool fields_dirty;       /* an action rewrote a field buffer; backends refresh their controls */
  bool paint_placeholders; /* the backend's text fields show the board behind them (Windows) */
+ int city,method,asr,prayer_off,azan;   /* prayer times: city index, method, Hanafi asr, hidden, silent adhan notices */
+ char city_query[128];
+ int max_height;          /* tallest window the screen allows, set by the backend (0 = no limit) */
  char feedback[256],query[256],date_input[64],result[RP_TEXT],details[RP_TEXT];
 } Planner;
 static Planner planner;
@@ -47,12 +53,13 @@ static Canvas *measure;    /* set by the backend before planner_layout() */
 
 static const char *repeats[]={"یک‌بار","هر ماه","هر سال"};
 static const char *appearances[]={"خودکار","روشن","تیره"};
-static const char *page_titles[]={"تقویم","جست‌وجو","یادآور","تبدیل","تنظیمات","تقویم‌ها","رویدادها","تقویم‌های شخصی"};
+static const char *page_titles[]={"تقویم","جست‌وجو","یادآور","تبدیل","تنظیمات","تقویم‌ها","رویدادها","تقویم‌های شخصی","اوقات شرعی","انتخاب شهر"};
 static char draft_title[256],draft_clock[32]="۰۹:۰۰",draft_feeds[MAX_FEEDS*(URL_BYTES+2)];
 
 static int parent_page(int page){
  if(page==GENERAL)return MONTH;
  if(page==FEEDS)return EVENTS;
+ if(page==CITIES)return PRAYER;
  return page>GENERAL?GENERAL:-1;
 }
 static void set_page(int page){
@@ -66,6 +73,7 @@ static char *field_buffer(int id,size_t *cap){
  if(id==CLOCK_FIELD)RP_FIELD(draft_clock);
  if(id==DATE_FIELD)RP_FIELD(planner.date_input);
  if(id==FEEDS_FIELD)RP_FIELD(draft_feeds);
+ if(id==CITY_FIELD)RP_FIELD(planner.city_query);
  #undef RP_FIELD
  if(cap)*cap=0;return NULL;
 }
@@ -144,7 +152,49 @@ static void relative_day(int delta,char *out,size_t n){
  else snprintf(buf,sizeof(buf),"%d روز %s",abs(delta),delta>0?"دیگر":"پیش");
  persian_text(buf,out,n);
 }
-static void day_snapshot(unsigned mask,char out[RP_TEXT]);
+static void day_snapshot_core(unsigned mask,char out[RP_TEXT]);
+
+/* ---------- prayer times ---------- */
+static const City *current_city(void){int i=planner.city;return &cities[i>=0&&i<CITY_COUNT?i:0];}
+static void clock_fa(time_t t,char *out,size_t n){struct tm l=*localtime(&t);char raw[16];snprintf(raw,sizeof(raw),"%02d:%02d",l.tm_hour,l.tm_min);persian_text(raw,out,n);}
+static void day_prayers(int j,time_t out[PRAYER_TIMES]){
+ Date g=from_day(GREGORIAN,j);const City *c=current_city();
+ prayer_times(g.y,g.m,g.d,c->lat,c->lon,planner.method,planner.asr?2:1,out);
+}
+/* The six times shown for a day, Shia or Sunni. */
+static void prayer_rows(const int **ids,const char *const **names){
+ static const int shia[]={FAJR,SUNRISE,DHUHR,SUNSET,MAGHRIB,MIDNIGHT},sunni[]={FAJR,SUNRISE,DHUHR,ASR,MAGHRIB,ISHA};
+ static const char *shia_names[]={"اذان صبح","طلوع آفتاب","اذان ظهر","غروب آفتاب","اذان مغرب","نیمه‌شب شرعی"};
+ static const char *sunni_names[]={"فجر","طلوع آفتاب","ظهر","عصر","مغرب","عشا"};
+ bool s=prayer_methods[planner.method%METHOD_COUNT].shia;*ids=s?shia:sunni;*names=s?shia_names:sunni_names;
+}
+/* A "# اوقات شرعی" group: a grid of all six times, or only the next one. */
+static void prayer_block(int j,bool next_only,char *out,size_t n){
+ out[0]=0;if(planner.prayer_off)return;
+ const int *ids;const char *const *names;prayer_rows(&ids,&names);
+ time_t t[PRAYER_TIMES];day_prayers(j,t);
+ size_t w=(size_t)snprintf(out,n,"# اوقات شرعی · %s\n",current_city()->fa);
+ if(!next_only){
+  /* "\x02label\tvalue\tlabel\tvalue" is drawn as two columns. */
+  for(int r=0;r<3&&w<n;r++){char a[32],b[32];clock_fa(t[ids[2*r]],a,sizeof(a));clock_fa(t[ids[2*r+1]],b,sizeof(b));
+   w+=(size_t)snprintf(out+w,n-w,"• \x02%s\t%s\t%s\t%s\n",names[2*r],a,names[2*r+1],b);}
+  return;
+ }
+ time_t now=time(NULL);
+ for(int k=0;k<6;k++){if(ids[k]==SUNRISE||ids[k]==SUNSET||ids[k]==MIDNIGHT)continue;
+  if(t[ids[k]]>now){char a[32],raw[160],fa[260];clock_fa(t[ids[k]],a,sizeof(a));
+   snprintf(raw,sizeof(raw),"%s · ساعت %s · %ld دقیقهٔ دیگر",names[k],a,(long)((t[ids[k]]-now+59)/60));persian_text(raw,fa,sizeof(fa));
+   snprintf(out+w,n-w,"• %s\n",fa);return;}}
+ time_t tomorrow[PRAYER_TIMES];day_prayers(j+1,tomorrow);char a[32];clock_fa(tomorrow[FAJR],a,sizeof(a));
+ snprintf(out+w,n-w,"• %s فردا · ساعت %s\n",names[0],a);
+}
+/* Insert a block before the sky section (or at the end). */
+static void insert_before_sky(char *text,const char *block){
+ if(!*block)return;
+ char *sky=strstr(text,"\n# آسمان");char tail[RP_TEXT]="";if(sky){snprintf(tail,sizeof(tail),"%s",sky);*sky=0;}
+ size_t n=strlen(text);
+ snprintf(text+n,RP_TEXT-n,"\n%.*s%s",(int)(strlen(block)-1),block,tail);
+}
 static int day_has_reminder(int j){
  for(int i=0;i<MAX_REMINDERS;i++)if(reminder_matches(&reminders[i],j))return 1;return 0;
 }
@@ -181,7 +231,8 @@ static int month_page(unsigned mask,int y){
  y+=rows*CELL+12;
 
  /* Selected day */
- if(v->day==now)day_snapshot(mask,v->details);else summary(v->day,mask,v->details);
+ if(v->day==now)day_snapshot_core(mask,v->details);else summary(v->day,mask,v->details);
+ {char block[1200];prayer_block(v->day,false,block,sizeof(block));insert_before_sky(v->details,block);}
  char heading[200],date[128],weekday[64]="";
  sscanf(v->details,"%63[^\n]",weekday);
  date_label(v->cal,v->day,0,date,sizeof(date));snprintf(heading,sizeof(heading),"%s %s",weekday,date);
@@ -198,7 +249,8 @@ static int month_page(unsigned mask,int y){
    size_t n=strlen(others);snprintf(others+n,sizeof(others)-n,"%s%s",k++?" · ":"",val);
   }}
  if(*others){text(box(MARGIN+INSET,y,CONTENT-2*INSET,20),others,FOOTNOTE,REGULAR,MUTED,LEADING);y+=24;}
- int limit=840-y-60;if(limit<120)limit=120;
+ int room=planner.max_height>0?planner.max_height:900;
+ int limit=room-y-60;if(limit<120)limit=120;
  int h=details_block(measure,MARGIN+INSET,y,CONTENT-2*INSET,v->details,season_palette(0,false),false,limit);
  if(h>0){y+=8;rule(y);y+=12;add(DETAILS,0,box(MARGIN+INSET,y,CONTENT-2*INSET,limit));y+=h;}
  else if(mask&8){y+=8;rule(y);y+=10;text(box(MARGIN+INSET,y,CONTENT-2*INSET,22),"رویدادی برای این روز ثبت نشده است.",FOOTNOTE,REGULAR,MUTED,LEADING);y+=24;}
@@ -351,6 +403,10 @@ static int general_page(unsigned mask,int y){
  nav_row(&y,OPEN_CALENDARS,"تقویم‌ها و نام ماه‌ها");rule(y);
  nav_row(&y,OPEN_EVENTS,"رویدادها و تقویم‌های شخصی");
  y+=16;
+ section(&y,"موقعیت");
+ card(box(MARGIN,y,CONTENT,ROW));
+ {char label[160];snprintf(label,sizeof(label),"اوقات شرعی · %s",current_city()->fa);nav_row(&y,OPEN_PRAYER,label);}
+ y+=16;
  button(QUIT_APP,box(MARGIN,y,CONTENT,40),"خروج از روزپاد",DANGER);
  y+=48;
  button(OPEN_SOURCES,box(MARGIN,y,CONTENT,22),"منابع داده و مجوزها",LINK);
@@ -393,6 +449,63 @@ static int events_page(unsigned mask,int y){
  return y+28;
 }
 
+static int prayer_page(unsigned mask,int y){
+ Planner *v=&planner;(void)mask;
+ card(box(MARGIN,y,CONTENT,2*ROW));
+ switch_row(&y,PRAYER_SWITCH,"نمایش اوقات شرعی",!v->prayer_off,true);rule(y);
+ switch_row(&y,AZAN_SWITCH,"اعلان بی‌صدا هنگام اذان",v->azan,!v->prayer_off);
+ y+=16;
+ section(&y,"شهر");
+ card(box(MARGIN,y,CONTENT,ROW));
+ {char label[160];snprintf(label,sizeof(label),"%s",current_city()->fa);nav_row(&y,OPEN_CITIES,label);}
+ y+=16;
+ section(&y,"روش محاسبه");
+ card(box(MARGIN,y,CONTENT,METHOD_COUNT*ROW));
+ for(int i=0;i<METHOD_COUNT;i++){
+  if(i)rule(y);
+  Part *p=button(METHOD_FIRST+i,box(MARGIN,y,CONTENT,ROW),prayer_methods[i].name,NAV_ROW);p->size=BODY;p->align=LEADING;
+  p->on=i==v->method;p->glyph=1;   /* a radio row: check mark instead of a chevron */
+  y+=ROW;
+ }
+ y+=16;
+ if(!prayer_methods[v->method%METHOD_COUNT].shia){
+  section(&y,"وقت عصر");
+  static const char *asr[]={"شافعی، مالکی، حنبلی","حنفی"};
+  segmented(box(MARGIN,y,CONTENT,32),ASR_FIRST,2,asr,v->asr);
+  y+=48;
+ }
+ /* Times follow this device's clock; warn when it is far from the city's zone. */
+ {time_t now=time(NULL);struct tm g=*gmtime(&now);g.tm_isdst=-1;double offset=(now-mktime(&g))/3600.0+(localtime(&now)->tm_isdst>0?1:0);
+  if(fabs(offset-current_city()->lon/15)>2.5){
+   card(box(MARGIN,y,CONTENT,0));int ci=planner.count-1;
+   Part *warn=wrapped(MARGIN+INSET,y+10,CONTENT-2*INSET,"ساعت این دستگاه با منطقهٔ زمانی شهر انتخاب‌شده هم‌خوان نیست؛ اوقات به وقت این دستگاه نمایش داده می‌شوند، نه به وقت آن شهر.",FOOTNOTE,RED);
+   planner.parts[ci].bounds.h=warn->bounds.h+20;y+=warn->bounds.h+32;}}
+ Part *w=wrapped(MARGIN,y,CONTENT,"اوقات به وقت ساعت همین دستگاه نمایش داده می‌شوند. روش‌های شیعه اذان صبح، ظهر و مغرب و نیمه‌شب شرعی را نشان می‌دهند و روش‌های اهل سنت پنج وقت نماز را.",CAPTION,MUTED);
+ return y+w->bounds.h+8;
+}
+static int cities_page(unsigned mask,int y){
+ Planner *v=&planner;(void)mask;
+ Part *well=add(TRACK,0,box(MARGIN,y,CONTENT,36));well->glyph=ICON_SEARCH;
+ Part *f=add(EDIT,CITY_FIELD,box(MARGIN+12,y+6,CONTENT-48,24));snprintf(f->text,sizeof(f->text),"نام شهر به فارسی یا انگلیسی");
+ y+=48;
+ int shown=0,top=y;card(box(MARGIN,y,CONTENT,0));int ci=planner.count-1;
+ for(int i=0;i<CITY_COUNT&&shown<9;i++){
+  const City *c=&cities[i];
+  if(v->city_query[0]){
+   bool hit=strstr(c->fa,v->city_query)!=NULL;
+   if(!hit){char a[64],q[128];size_t k=0;for(;c->en[k]&&k<63;k++)a[k]=(char)((c->en[k]|32));a[k]=0;
+    for(k=0;v->city_query[k]&&k<127;k++)q[k]=(char)(v->city_query[k]>='A'&&v->city_query[k]<='Z'?v->city_query[k]|32:v->city_query[k]);q[k]=0;
+    hit=strstr(a,q)!=NULL;}
+   if(!hit)continue;
+  }
+  if(shown)rule(y);
+  Part *p=button(CITY_FIRST+i,box(MARGIN,y,CONTENT,ROW),c->fa,NAV_ROW);p->size=BODY;p->align=LEADING;p->on=i==v->city;p->glyph=1;
+  y+=ROW;shown++;
+ }
+ if(!shown){text(box(MARGIN+INSET,y,CONTENT-2*INSET,ROW),"شهری پیدا نشد.",FOOTNOTE,REGULAR,MUTED,LEADING);y+=ROW;}
+ planner.parts[ci].bounds.h=y-top;
+ return y;
+}
 static int feeds_page(unsigned mask,int y){
  (void)mask;
  Part *w=wrapped(MARGIN,y,CONTENT,"نشانی خصوصی iCal را از تنظیمات تقویم کپی کنید و هر نشانی HTTPS را در یک سطر بگذارید.",FOOTNOTE,MUTED);
@@ -421,6 +534,8 @@ static void planner_layout(unsigned mask){
   case CALENDARS:end=calendars_page(mask,y);break;
   case EVENTS:end=events_page(mask,y);break;
   case FEEDS:end=feeds_page(mask,y);break;
+  case PRAYER:end=prayer_page(mask,y);break;
+  case CITIES:end=cities_page(mask,y);break;
   default:end=general_page(mask,y);break;
  }
  if(v->feedback[0]){text(box(MARGIN,end+8,CONTENT,20),v->feedback,CAPTION,REGULAR,MUTED,CENTER);end+=28;}
@@ -490,7 +605,8 @@ static void paint_part(Canvas *c,Palette p,const Part *a,int hover){
   }
   if(a->style==ICON_BUTTON){icon(c,a->glyph,b.x+b.w/2,b.y+b.h/2,fg,mix_color(p.paper,0xffffff,p.dark?.08f:.7f));break;}
   if(a->style==NAV_ROW){
-   chevron(c,b.x+INSET+4,b.y+b.h/2,-1,p.faint);
+   if(a->glyph){if(a->on){stroke(c,b.x+INSET,b.y+b.h/2,b.x+INSET+4,b.y+b.h/2+4,p.accent,2);stroke(c,b.x+INSET+4,b.y+b.h/2+4,b.x+INSET+12,b.y+b.h/2-5,p.accent,2);}}
+   else chevron(c,b.x+INSET+4,b.y+b.h/2,-1,p.faint);
    type(c,box(b.x+INSET+20,b.y,b.w-2*INSET-20,b.h),a->text,a->size,REGULAR,p.ink,LEADING,false);break;
   }
   if(a->style==LINK&&a->glyph){

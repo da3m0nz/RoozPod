@@ -22,8 +22,8 @@ static void CALLBACK capture(HWND w,UINT m,UINT_PTR id,DWORD ticks){
  step++;
  if(step==12){planner.appearance=1;hide_board();return;}
  if(step==13){popup();return;}
- if(step==14){take(pop,"win-hover-light.bmp");hidepop();notify_user("یادآور","تمدید بیمهٔ خودرو","۷ آذر ۱۴۰۵ · ساعت ۰۹:۰۰ · هر سال");return;}
- if(step==15){take(notice,"win-notice-light.bmp");planner.appearance=2;notify_user("۱۰ دقیقه تا قرار بعدی","جلسهٔ هفتگی تیم طراحی","ساعت ۱۴:۳۰");return;}
+ if(step==14){take(pop,"win-hover-light.bmp");hidepop();notify_user("یادآور","تمدید بیمهٔ خودرو","۷ آذر ۱۴۰۵ · ساعت ۰۹:۰۰ · هر سال",0);return;}
+ if(step==15){take(notice,"win-notice-light.bmp");planner.appearance=2;notify_user("۱۰ دقیقه تا قرار بعدی","جلسهٔ هفتگی تیم طراحی","ساعت ۱۴:۳۰",0);return;}
  if(step==16){take(notice,"win-notice-dark.bmp");exit(0);}
  planner.appearance=step>=6?2:1;
  if(pages[step%6]==SEARCH)snprintf(planner.query,sizeof(planner.query),"یلدا");

@@ -45,7 +45,7 @@ static int ok(void){return 1;}
 static int ok1(int v){(void)v;return 1;}
 static int ok_s(const char *s){(void)s;return 1;}
 static void none_s(const char *s){(void)s;}
-static void none_n(const char *a,const char *b,const char *c){(void)a;(void)b;(void)c;}
+static void none_n(const char *a,const char *b,const char *c,int d){(void)a;(void)b;(void)c;(void)d;}
 static void none_m(unsigned m){(void)m;}
 static void none(void){}
 int main(int argc,char **argv){
@@ -67,18 +67,20 @@ int main(int argc,char **argv){
   FILE *log=c.log;c.log=NULL;h=notice_page(&c,kind,title,detail,p,false);c.log=log;
   c.r.w=NOTICE_WIDTH*2;c.r.h=h*2;c.r.px=calloc((size_t)c.r.w*c.r.h,4);notice_page(&c,kind,title,detail,p,true);
  }else if(!strcmp(page,"hover")){
-  char snap[RP_TEXT];summary(start,mask,snap);
+  char snap[RP_TEXT];day_snapshot(mask,snap);
   FILE *log=c.log;c.log=NULL;h=hover_page(&c,snap,p,false);c.log=log;
   c.r.w=WIDTH*2;c.r.h=h*2;c.r.px=calloc((size_t)c.r.w*c.r.h,4);hover_page(&c,snap,p,true);
  }else{
-  static const char *names[]={"month","search","notes","convert","general","calendars","events","feeds"};
+  static const char *names[]={"month","search","notes","convert","general","calendars","events","feeds","prayer","cities"};
   int pg=MONTH;for(int i=0;i<PAGE_COUNT;i++)if(!strcmp(page,names[i]))pg=i;
-  planner.day=start;planner.appearance=0;planner.alert=1;planner.mouse_x=planner.mouse_y=-1;
+  planner.day=start;planner.max_height=getenv("RP_HEIGHT")?atoi(getenv("RP_HEIGHT")):1000;planner.appearance=0;planner.alert=1;planner.mouse_x=planner.mouse_y=-1;
   if(getenv("RP_CAL"))planner.cal=atoi(getenv("RP_CAL"));
   if(getenv("RP_DAY"))planner.day=start+atoi(getenv("RP_DAY"));
   if(getenv("RP_MOUSE")){planner.mouse_x=200;planner.mouse_y=atoi(getenv("RP_MOUSE"));}
   open_page(pg);
-  if(argc>6)snprintf(planner.query,sizeof(planner.query),"%s",argv[6]);
+  if(argc>6){if(pg==CITIES)snprintf(planner.city_query,sizeof(planner.city_query),"%s",argv[6]);else snprintf(planner.query,sizeof(planner.query),"%s",argv[6]);}
+  if(getenv("RP_METHOD"))planner.method=atoi(getenv("RP_METHOD"));
+  if(getenv("RP_CITY"))planner.city=atoi(getenv("RP_CITY"));
   if(pg==NOTES)snprintf(draft_title,sizeof(draft_title),"قرار دندان‌پزشکی");
   FILE *log=c.log;c.log=NULL;planner_layout(mask);c.log=log;
   c.r.w=WIDTH*2;c.r.h=planner.height*2;c.r.px=calloc((size_t)c.r.w*c.r.h,4);

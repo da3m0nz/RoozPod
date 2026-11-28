@@ -139,6 +139,17 @@ static int details_block(Canvas *c,int x,int y,int w,const char *text,Palette p,
    y+=24;continue;
   }
   const char *title=!strncmp(line,"• ",4)?line+4:line;
+  if(title[0]=='\x02'){   /* "\x02label\tvalue\tlabel\tvalue": two columns */
+   if(y-top+28+30>limit){hidden++;continue;}
+   char cell[256];snprintf(cell,sizeof(cell),"%s",title+1);char *f[4]={0};int nf=0;
+   for(char *q=cell;nf<4;){f[nf++]=q;q=strchr(q,'\t');if(!q)break;*q++=0;}
+   if(draw)for(int k=0;k<2&&2*k+1<nf;k++){
+    int cw=(w-12)/2,cx=x+w-(k+1)*cw-k*12;
+    type(c,box(cx+60,y,cw-60,26),f[2*k],FOOTNOTE,REGULAR,p.muted,LEADING,false);
+    type(c,box(cx,y,58,26),f[2*k+1],BODY,BOLD,p.ink,TRAILING,false);
+   }
+   y+=28;events++;continue;
+  }
   int phase=-1;   /* "\x01NNN" marks the Moon line with its elongation */
   if(title[0]=='\x01'&&title[1]&&title[2]&&title[3]){phase=(title[1]-'0')*100+(title[2]-'0')*10+(title[3]-'0');title+=4;}
   int h=type(c,box(x,0,EVENT_WIDTH,0),title,BODY,REGULAR,p.ink,LEADING,true);

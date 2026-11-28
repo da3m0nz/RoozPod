@@ -87,15 +87,19 @@ static int startup(int enable){
 }
 static int save_plan(void){
  NSUserDefaults *d=NSUserDefaults.standardUserDefaults;[d setInteger:planner.appearance forKey:@"appearance"];[d setBool:planner.alert forKey:@"meetingAlert"];
+ [d setInteger:planner.city forKey:@"prayerCity"];[d setInteger:planner.method forKey:@"prayerMethod"];[d setInteger:planner.asr forKey:@"prayerAsr"];
+ [d setBool:planner.prayer_off forKey:@"prayerHidden"];[d setBool:planner.azan forKey:@"prayerNotice"];
  [d setObject:[NSData dataWithBytes:reminders length:sizeof(reminders)] forKey:@"localReminders"];return [d synchronize];
 }
 static void restore_plan(void){
  NSUserDefaults *d=NSUserDefaults.standardUserDefaults;planner.appearance=(int)MAX(0,[d integerForKey:@"appearance"])%3;planner.alert=[d boolForKey:@"meetingAlert"];
+ planner.city=(int)MAX(0,[d integerForKey:@"prayerCity"])%CITY_COUNT;planner.method=(int)MAX(0,[d integerForKey:@"prayerMethod"])%METHOD_COUNT;planner.asr=(int)[d integerForKey:@"prayerAsr"]&1;
+ planner.prayer_off=[d boolForKey:@"prayerHidden"];planner.azan=[d boolForKey:@"prayerNotice"];
  planner.login=[NSFileManager.defaultManager fileExistsAtPath:login_file().path];
  NSData *data=[d dataForKey:@"localReminders"];if(data.length==sizeof(reminders))memcpy(reminders,data.bytes,sizeof(reminders));
 }
 static int clipboard_text(const char *s){NSPasteboard *pb=NSPasteboard.generalPasteboard;[pb clearContents];return [pb setString:string(s) forType:NSPasteboardTypeString];}
-static void notify_user(const char *kind,const char *title,const char *detail);
+static void notify_user(const char *kind,const char *title,const char *detail,int sound);
 static void set_mask(unsigned value);
 static int save_feeds(const char *urls){
  FeedList list;NSString *links=string(urls);
@@ -120,7 +124,7 @@ static BOOL is_dark(NSAppearance *a){return [[a bestMatchFromAppearancesWithName
 @interface RoozPod : NSObject <NSApplicationDelegate,NSMenuDelegate,NSPopoverDelegate>{
 @public
  NSStatusItem *item;NSPanel *hover;NSPopover *popover;Board *board;NSMenu *menu;
- NSView *fields[5];int fieldPage;
+ NSView *fields[6];int fieldPage;
  unsigned mask;int lastDay;BOOL lastDark,menuOpen;char snapshot[RP_TEXT];
 }
 -(void)layoutBoard;
@@ -130,7 +134,7 @@ static BOOL is_dark(NSAppearance *a){return [[a bestMatchFromAppearancesWithName
 
 static RoozPod *app_delegate(void){return (RoozPod*)NSApp.delegate;}
 static Canvas measure_canvas;
-static const int field_ids[]={QUERY_FIELD,TITLE_FIELD,CLOCK_FIELD,DATE_FIELD,FEEDS_FIELD};
+static const int field_ids[]={QUERY_FIELD,TITLE_FIELD,CLOCK_FIELD,DATE_FIELD,FEEDS_FIELD,CITY_FIELD};
 
 @implementation HoverCard
 -(BOOL)isFlipped{return YES;}
@@ -172,7 +176,7 @@ static const int field_ids[]={QUERY_FIELD,TITLE_FIELD,CLOCK_FIELD,DATE_FIELD,FEE
 }
 -(void)cancelOperation:(id)sender{[self.controller->popover performClose:nil];}
 -(void)storeField:(NSView*)v{
- for(int i=0;i<5;i++)if(self.controller->fields[i]==v){
+ for(int i=0;i<6;i++)if(self.controller->fields[i]==v){
   size_t cap;char *dst=field_buffer(field_ids[i],&cap);if(!dst)return;
   NSString *s=[v isKindOfClass:NSScrollView.class]?((NSTextView*)((NSScrollView*)v).documentView).string:((NSTextField*)v).stringValue;
   const char *u=s.UTF8String?:"";if(strlen(u)<cap)memcpy(dst,u,strlen(u)+1);
@@ -194,7 +198,7 @@ static const int field_ids[]={QUERY_FIELD,TITLE_FIELD,CLOCK_FIELD,DATE_FIELD,FEE
 @end
 /* Notifications are RoozPod cards below the menu bar: fade in, stay eight
    seconds, fade out. Clicking one opens the calendar. */
-static void notify_user(const char *kind,const char *title,const char *detail){
+static void notify_user(const char *kind,const char *title,const char *detail,int sound){
  static NSPanel *banner;static NoticeCard *card;static int generation;
  Canvas c={0};int h=notice_page(&c,kind,title,detail,palette(NO),false);
  if(!banner){
@@ -210,7 +214,7 @@ static void notify_user(const char *kind,const char *title,const char *detail){
  card.frame=NSMakeRect(0,0,NOTICE_WIDTH,h);card.needsDisplay=YES;
  banner.alphaValue=0;[banner orderFrontRegardless];
  [NSAnimationContext runAnimationGroup:^(NSAnimationContext *ctx){ctx.duration=.18;banner.animator.alphaValue=1;} completionHandler:nil];
- [[NSSound soundNamed:@"Glass"] play];
+ if(sound)[[NSSound soundNamed:@"Glass"] play];
  int mine=++generation;
  dispatch_after(dispatch_time(DISPATCH_TIME_NOW,8*NSEC_PER_SEC),dispatch_get_main_queue(),^{
   if(mine!=generation)return;
@@ -228,9 +232,9 @@ static void set_mask(unsigned value){
  popover.appearance=NSApp.appearance;
 }
 -(void)syncFields{
- if(fieldPage!=planner.page){for(int i=0;i<5;i++){[fields[i] removeFromSuperview];fields[i]=nil;}fieldPage=planner.page;}
+ if(fieldPage!=planner.page){for(int i=0;i<6;i++){[fields[i] removeFromSuperview];fields[i]=nil;}fieldPage=planner.page;}
  Palette p=palette(is_dark(board.effectiveAppearance));
- for(int i=0;i<5;i++){
+ for(int i=0;i<6;i++){
   const Part *a=NULL;for(int k=0;k<planner.count;k++)if(planner.parts[k].kind==EDIT&&planner.parts[k].id==field_ids[i])a=&planner.parts[k];
   if(!a){[fields[i] removeFromSuperview];fields[i]=nil;continue;}
   size_t cap;const char *value=field_buffer(a->id,&cap);
@@ -244,7 +248,7 @@ static void set_mask(unsigned value){
     NSTextField *f=[[NSTextField alloc] initWithFrame:frame(a->bounds)];
     f.bordered=NO;f.bezeled=NO;f.drawsBackground=NO;f.focusRingType=NSFocusRingTypeNone;f.font=face(a->size,a->bold);
     f.alignment=a->align==CENTER?NSTextAlignmentCenter:NSTextAlignmentRight;
-    f.baseWritingDirection=a->id==QUERY_FIELD||a->id==TITLE_FIELD?NSWritingDirectionRightToLeft:NSWritingDirectionLeftToRight;
+    f.baseWritingDirection=a->id==QUERY_FIELD||a->id==TITLE_FIELD||a->id==CITY_FIELD?NSWritingDirectionRightToLeft:NSWritingDirectionLeftToRight;
     f.placeholderString=string(a->text);f.stringValue=string(value?value:"");f.delegate=board;f.target=board;f.action=@selector(fieldReturn:);
     f.cell.scrollable=YES;f.cell.usesSingleLineMode=YES;[f setAccessibilityLabel:string(a->text)];fields[i]=f;
    }
@@ -268,7 +272,7 @@ static void set_mask(unsigned value){
  [self syncFields];board.needsDisplay=YES;
 }
 -(void)focusFirstField{
- for(int i=0;i<5;i++)if(fields[i]){
+ for(int i=0;i<6;i++)if(fields[i]){
   NSView *v=[fields[i] isKindOfClass:NSScrollView.class]?((NSScrollView*)fields[i]).documentView:fields[i];
   [board.window makeFirstResponder:v];return;}
  [board.window makeFirstResponder:board];
@@ -281,6 +285,7 @@ static void set_mask(unsigned value){
 }
 -(void)openBoard:(int)page{
  [self hideHover];
+ planner.max_height=(int)(item.button.window.screen?:NSScreen.mainScreen).visibleFrame.size.height-40;
  if(!popover.shown||planner.page!=page)open_page(page);
  [self layoutBoard];
  if(!popover.shown)[popover showRelativeToRect:item.button.bounds ofView:item.button preferredEdge:NSRectEdgeMinY];
@@ -332,7 +337,7 @@ static void set_mask(unsigned value){
  /* "RoozPod --show month" opens a page at launch, for screenshots and checks. */
  NSArray *args=NSProcessInfo.processInfo.arguments;NSUInteger at=[args indexOfObject:@"--show"];
  if(at!=NSNotFound&&at+1<args.count){
-  NSArray *names=@[@"month",@"search",@"notes",@"convert",@"general",@"calendars",@"events",@"feeds"];
+  NSArray *names=@[@"month",@"search",@"notes",@"convert",@"general",@"calendars",@"events",@"feeds",@"prayer",@"cities"];
   NSUInteger page=[names indexOfObject:args[at+1]];
   if(page!=NSNotFound)dispatch_async(dispatch_get_main_queue(),^{[self openBoard:(int)page];});
  }

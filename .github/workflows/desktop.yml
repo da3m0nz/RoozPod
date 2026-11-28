@@ -14,7 +14,8 @@ jobs:
         with: {python-version: '3.12'}
       - name: Calendar engine and iCalendar reader
         run: |
-          cc -O2 src/core.cpp tests/core.c -o check -lstdc++ && ./check > /dev/null
+          cc -O2 src/core.cpp tests/core.c -o check -lstdc++ -lm && ./check > /dev/null && TZ=Asia/Tehran ./check > /dev/null
+          g++ -O2 tests/prayer.cpp -o prayer && ./prayer
           python tools/feed_build.py
           gcc -O1 -c build/ical/duktape.c -o duk.o
           gcc -O1 -c src/feed.c -I build/ical -o feed.o

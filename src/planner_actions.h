@@ -3,7 +3,7 @@ typedef struct {
  int (*save)(void);                 /* persist appearance, alert and reminders */
  int (*startup)(int enable);        /* launch at login */
  int (*copy)(const char *utf8);     /* clipboard */
- void (*notify)(const char *kind,const char *title,const char *detail); /* user notification */
+ void (*notify)(const char *kind,const char *title,const char *detail,int sound); /* user notification */
  void (*set_mask)(unsigned mask);   /* persist display options and refresh */
  int (*save_feeds)(const char *utf8);
  void (*open_url)(const char *url);
@@ -24,7 +24,7 @@ static void open_page(int page){
 }
 
 /* Called after a field changes; returns true if the layout depends on it. */
-static bool planner_field_changed(int id){return id==QUERY_FIELD||id==DATE_FIELD;}
+static bool planner_field_changed(int id){return id==QUERY_FIELD||id==DATE_FIELD||id==CITY_FIELD;}
 
 static void planner_action(Platform p,int id,unsigned mask){
  Planner *v=&planner;
@@ -67,6 +67,13 @@ static void planner_action(Platform p,int id,unsigned mask){
   else feedback("تا پنج نشانی HTTPS معتبر، هر کدام در یک سطر وارد کنید.");
  }
  else if(id==OPEN_SOURCES)p.open_url(sources_url);
+ else if(id==OPEN_PRAYER)open_page(PRAYER);
+ else if(id==OPEN_CITIES){v->city_query[0]=0;open_page(CITIES);}
+ else if(id==PRAYER_SWITCH){v->prayer_off=!v->prayer_off;p.save();}
+ else if(id==AZAN_SWITCH){v->azan=!v->azan;p.save();}
+ else if(id>=METHOD_FIRST&&id<METHOD_FIRST+METHOD_COUNT){v->method=id-METHOD_FIRST;p.save();}
+ else if(id>=ASR_FIRST&&id<ASR_FIRST+2){v->asr=id-ASR_FIRST;p.save();}
+ else if(id>=CITY_FIRST&&id<CITY_FIRST+CITY_COUNT){v->city=id-CITY_FIRST;p.save();open_page(PRAYER);}
  else if(id==QUIT_APP)p.quit();
  else if(id>=SOURCE_FIRST&&id<SOURCE_FIRST+3){
   int j=parse_date(v->source,v->date_input);v->source=id-SOURCE_FIRST;
@@ -89,18 +96,33 @@ static void planner_tick(Platform p,unsigned mask,time_t now){
  if(planner.alert&&(mask&264)==264&&next_start>now&&next_start-now<=600&&notified!=next_start){
   struct tm t=*localtime(&next_start);char raw[64],detail[96];
   snprintf(raw,sizeof(raw),"ساعت %02d:%02d",t.tm_hour,t.tm_min);persian_text(raw,detail,sizeof(detail));
-  p.notify("۱۰ دقیقه تا قرار بعدی",next_title,detail);notified=next_start;}
+  p.notify("۱۰ دقیقه تا قرار بعدی",next_title,detail,1);notified=next_start;}
  struct tm t=*localtime(&now);int minute=t.tm_hour*60+t.tm_min;
  for(int i=0;i<MAX_REMINDERS;i++){Reminder *r=&reminders[i];
   if(reminder_matches(r,j)&&r->last!=j&&minute>=r->minute){
    r->last=j;p.save();
    char date[128],raw[200],detail[300];date_label(PERSIAN,j,0,date,sizeof(date));
    snprintf(raw,sizeof(raw),"%s · ساعت %02d:%02d · %s",date,r->minute/60,r->minute%60,repeats[r->repeat]);persian_text(raw,detail,sizeof(detail));
-   p.notify("یادآور",r->title,detail);}}
+   p.notify("یادآور",r->title,detail,1);}}
+ /* Silent adhan notices. */
+ static time_t announced;
+ if(planner.azan&&!planner.prayer_off){
+  const int *ids;const char *const *names;prayer_rows(&ids,&names);time_t t[PRAYER_TIMES];day_prayers(j,t);
+  for(int k=0;k<6;k++){int id=ids[k];if(id==SUNRISE||id==SUNSET||id==MIDNIGHT)continue;
+   if(t[id]&&now>=t[id]&&now-t[id]<120&&announced!=t[id]){announced=t[id];
+    char a[32],raw[200],detail[300];clock_fa(t[id],a,sizeof(a));snprintf(raw,sizeof(raw),"%s · ساعت %s",current_city()->fa,a);persian_text(raw,detail,sizeof(detail));
+    char title[96];snprintf(title,sizeof(title),"وقت %s",names[k]);p.notify("اوقات شرعی",title,detail,0);}}
+ }
 }
-static void day_snapshot(unsigned mask,char out[RP_TEXT]){
+/* Today for the month card: summary with the next meeting. */
+static void day_snapshot_core(unsigned mask,char out[RP_TEXT]){
  summary(today(),mask,out);char next[1800];next_caption(mask,time(NULL),next,sizeof(next));
  if(*next){char *where=strstr(out,"\n# ");char tail[RP_TEXT]="";if(where){snprintf(tail,sizeof(tail),"%s",where);*where=0;}
   size_t n=strlen(out);if(n+strlen(next)+strlen(tail)+50<RP_TEXT)snprintf(out+n,RP_TEXT-n,"\n# برنامهٔ پیش رو\n• %s%s",next,tail);
   else if(where)memcpy(where,tail,strlen(tail)+1);}
+}
+/* Today for the hover card: also the next prayer time. */
+static void day_snapshot(unsigned mask,char out[RP_TEXT]){
+ day_snapshot_core(mask,out);
+ char block[600];prayer_block(today(),true,block,sizeof(block));insert_before_sky(out,block);
 }

@@ -92,7 +92,7 @@ static const wchar_t runkey[]=L"Software\\Microsoft\\Windows\\CurrentVersion\\Ru
 static void refresh(int force);
 static void board_layout(void);
 static int save_plan(void){
- DWORD v=planner.appearance|(planner.alert<<8);
+ DWORD v=planner.appearance|(planner.alert<<8)|((DWORD)planner.city<<9)|((DWORD)planner.method<<17)|((DWORD)planner.asr<<20)|((DWORD)planner.prayer_off<<21)|((DWORD)planner.azan<<22);
  return RegSetKeyValueW(HKEY_CURRENT_USER,feed_key,L"Planner",REG_DWORD,&v,sizeof(v))==ERROR_SUCCESS &&
   RegSetKeyValueW(HKEY_CURRENT_USER,feed_key,L"Reminders",REG_BINARY,reminders,sizeof(reminders))==ERROR_SUCCESS;
 }
@@ -104,6 +104,7 @@ static int startup(int enable){
 }
 static void restore_plan(void){
  DWORD n=sizeof(reminders),v=setting(feed_key,L"Planner",0);planner.appearance=(v&255)%3;planner.alert=(v>>8)&1;
+ planner.city=(int)((v>>9)&255)%CITY_COUNT;planner.method=(int)((v>>17)&7)%METHOD_COUNT;planner.asr=(v>>20)&1;planner.prayer_off=(v>>21)&1;planner.azan=(v>>22)&1;
  planner.login=RegGetValueW(HKEY_CURRENT_USER,runkey,L"RoozPod",RRF_RT_REG_SZ,NULL,NULL,NULL)==ERROR_SUCCESS;
  if(RegGetValueW(HKEY_CURRENT_USER,feed_key,L"Reminders",RRF_RT_REG_BINARY,NULL,reminders,&n)!=ERROR_SUCCESS||n!=sizeof(reminders))memset(reminders,0,sizeof(reminders));
 }
@@ -116,10 +117,11 @@ static int clipboard_text(const char *s){
 /* Notifications are RoozPod cards above the taskbar (see show_notice). */
 static char notice_kind[128],notice_title[512],notice_detail[512];
 static void show_notice(void);
-static void notify_user(const char *kind,const char *title,const char *detail){
+static void notify_user(const char *kind,const char *title,const char *detail,int sound){
  snprintf(notice_kind,sizeof(notice_kind),"%s",kind);snprintf(notice_title,sizeof(notice_title),"%s",title);
  snprintf(notice_detail,sizeof(notice_detail),"%s",detail?detail:"");
  show_notice();
+ if(sound)MessageBeep(MB_ICONASTERISK);
 }
 static void set_mask(unsigned value){
  mask=value&PREF_MASK;DWORD v=mask;RegSetKeyValueW(HKEY_CURRENT_USER,feed_key,L"Display4",REG_DWORD,&v,sizeof(v));
@@ -180,8 +182,9 @@ static void round_corners(HWND w,int width,int height){
 }
 
 /* ---------- native text fields ---------- */
-static const int field_ids[]={QUERY_FIELD,TITLE_FIELD,CLOCK_FIELD,DATE_FIELD,FEEDS_FIELD};
-static int field_slot(int id){for(int i=0;i<5;i++)if(field_ids[i]==id)return i;return -1;}
+static const int field_ids[]={QUERY_FIELD,TITLE_FIELD,CLOCK_FIELD,DATE_FIELD,FEEDS_FIELD,CITY_FIELD};
+enum { FIELD_COUNT=sizeof(field_ids)/sizeof(field_ids[0]) };
+static int field_slot(int id){for(int i=0;i<FIELD_COUNT;i++)if(field_ids[i]==id)return i;return -1;}
 static const Part *field_part(int id){for(int i=0;i<planner.count;i++)if(planner.parts[i].kind==EDIT&&planner.parts[i].id==id)return &planner.parts[i];return NULL;}
 static void put_text(HWND w,const char *utf8){
  static wchar_t value[RP_TEXT],lines[RP_TEXT*2];wide(utf8,value,RP_TEXT);int k=0;
@@ -197,13 +200,13 @@ static WNDPROC edit_proc;
 static void perform(int id);
 static LRESULT CALLBACK field_proc(HWND w,UINT msg,WPARAM wp,LPARAM lp){
  if(msg==WM_KEYDOWN){
-  int slot=-1;for(int i=0;i<5;i++)if(fields[i]==w)slot=i;
+  int slot=-1;for(int i=0;i<FIELD_COUNT;i++)if(fields[i]==w)slot=i;
   if(wp==VK_ESCAPE){ShowWindow(board,SW_HIDE);return 0;}
   if(wp==VK_RETURN&&slot>=0&&field_ids[slot]!=FEEDS_FIELD){int id=planner_default_action();if(id)perform(id);return 0;}
-  if(wp==VK_TAB){for(int k=1;k<=5;k++){int n=(slot+(GetKeyState(VK_SHIFT)<0?5-k:k))%5;if(fields[n]){SetFocus(fields[n]);SendMessageW(fields[n],EM_SETSEL,0,-1);break;}}return 0;}
+  if(wp==VK_TAB){for(int k=1;k<=FIELD_COUNT;k++){int n=(slot+(GetKeyState(VK_SHIFT)<0?FIELD_COUNT-k:k))%FIELD_COUNT;if(fields[n]){SetFocus(fields[n]);SendMessageW(fields[n],EM_SETSEL,0,-1);break;}}return 0;}
  }
  if(msg==WM_CHAR&&(wp==L'\r'||wp==L'\t'||wp==27)){
-  int slot=-1;for(int i=0;i<5;i++)if(fields[i]==w)slot=i;
+  int slot=-1;for(int i=0;i<FIELD_COUNT;i++)if(fields[i]==w)slot=i;
   if(!(wp==L'\r'&&slot>=0&&field_ids[slot]==FEEDS_FIELD))return 0;
  }
  return CallWindowProcW(edit_proc,w,msg,wp,lp);
@@ -212,13 +215,13 @@ static LRESULT CALLBACK field_proc(HWND w,UINT msg,WPARAM wp,LPARAM lp){
 static bool syncing;
 static void sync_fields(void){
  syncing=true;
- if(field_page!=planner.page){for(int i=0;i<5;i++)if(fields[i]){DestroyWindow(fields[i]);fields[i]=NULL;}field_page=planner.page;}
- for(int i=0;i<5;i++){
+ if(field_page!=planner.page){for(int i=0;i<FIELD_COUNT;i++)if(fields[i]){DestroyWindow(fields[i]);fields[i]=NULL;}field_page=planner.page;}
+ for(int i=0;i<FIELD_COUNT;i++){
   const Part *a=field_part(field_ids[i]);
   if(!a){if(fields[i]){DestroyWindow(fields[i]);fields[i]=NULL;}continue;}
   Box b=a->bounds;
   if(!fields[i]){
-   bool multi=a->flags&1,rtl=a->id==QUERY_FIELD||a->id==TITLE_FIELD;
+   bool multi=a->flags&1,rtl=a->id==QUERY_FIELD||a->id==TITLE_FIELD||a->id==CITY_FIELD;
    DWORD style=WS_CHILD|WS_VISIBLE|WS_TABSTOP|(multi?ES_MULTILINE|ES_AUTOVSCROLL|ES_WANTRETURN|WS_VSCROLL:ES_AUTOHSCROLL)|
     (a->align==CENTER?ES_CENTER:rtl?ES_RIGHT:ES_LEFT);
    fields[i]=CreateWindowExW(rtl?WS_EX_RTLREADING:0,L"EDIT",L"",style,0,0,0,0,board,(HMENU)(INT_PTR)(300+i),instance,NULL);
@@ -245,7 +248,7 @@ static void sync_fields(void){
    has over the paper so they blend into the panel behind them. */
 static int field_background(HWND w){
  Palette p=theme();int panel=mix_color(p.paper,p.glass&0xffffff,opacity_of(p.glass)/255.f);
- for(int i=0;i<5;i++)if(fields[i]==w&&field_ids[i]!=TITLE_FIELD&&field_ids[i]!=FEEDS_FIELD)
+ for(int i=0;i<FIELD_COUNT;i++)if(fields[i]==w&&field_ids[i]!=TITLE_FIELD&&field_ids[i]!=FEEDS_FIELD)
   return mix_color(p.paper,p.glassThin&0xffffff,opacity_of(p.glassThin)/255.f);
  return panel;
 }
@@ -272,6 +275,8 @@ static void anchored(int width,int height,int *x,int *y,int *dx,int *dy){
 static void update_anchor(void){
  NOTIFYICONIDENTIFIER id={.cbSize=sizeof(id),.hWnd=owner,.uID=1};
  if(FAILED(Shell_NotifyIconGetRect(&id,&anchor))){POINT p;GetCursorPos(&p);anchor=(RECT){p.x,p.y,p.x+1,p.y+1};}
+ MONITORINFO mi={.cbSize=sizeof(mi)};GetMonitorInfoW(MonitorFromRect(&anchor,MONITOR_DEFAULTTONEAREST),&mi);
+ planner.max_height=unscale(mi.rcWork.bottom-mi.rcWork.top)-32;
 }
 
 /* Opening and closing: a short fade with a slide away from the taskbar. */
@@ -299,13 +304,13 @@ static void animate(int dir){
  anim_dir=dir;anim_start=GetTickCount();SetTimer(board,1,10,NULL);place_board();
 }
 static void perform(int id){
- for(int i=0;i<5;i++)read_field(i);
+ for(int i=0;i<FIELD_COUNT;i++)read_field(i);
  int page=planner.page;
  planner_action(desktop,id,mask);
  if(planner.page!=page)hover_part=-1;
  board_layout();
  if(planner.page!=page){
-  for(int i=0;i<5;i++)if(fields[i]){SetFocus(fields[i]);return;}
+  for(int i=0;i<FIELD_COUNT;i++)if(fields[i]){SetFocus(fields[i]);return;}
   SetFocus(board);
  }
 }
@@ -319,7 +324,7 @@ static void open_board(int page){
  if(!visible)anim_dir=1,anim_start=GetTickCount();
  board_layout();ShowWindow(board,SW_SHOW);SetForegroundWindow(board);
  if(!visible)SetTimer(board,1,10,NULL);
- for(int i=0;i<5;i++)if(fields[i]){SetFocus(fields[i]);return;}
+ for(int i=0;i<FIELD_COUNT;i++)if(fields[i]){SetFocus(fields[i]);return;}
  SetFocus(board);
 }
 static void hide_board(void){
@@ -366,7 +371,7 @@ static LRESULT CALLBACK board_proc(HWND w,UINT msg,WPARAM wp,LPARAM lp){
   }break;
  case WM_COMMAND:
   if(HIWORD(wp)==EN_CHANGE&&!syncing){int slot=LOWORD(wp)-300;
-   if(slot>=0&&slot<5){
+   if(slot>=0&&slot<FIELD_COUNT){
     size_t cap;const char *before=field_buffer(field_ids[slot],&cap);bool was_empty=!before||!before[0];
     read_field(slot);InvalidateRect((HWND)lp,NULL,TRUE);
     const char *after=field_buffer(field_ids[slot],&cap);
@@ -397,7 +402,6 @@ static void show_notice(void){
  SetLayeredWindowAttributes(notice,0,0,LWA_ALPHA);
  SetWindowPos(notice,HWND_TOPMOST,x,y,width,h,SWP_NOACTIVATE|SWP_SHOWWINDOW);round_corners(notice,width,h);
  InvalidateRect(notice,NULL,FALSE);notice_start=GetTickCount();SetTimer(notice,1,10,NULL);
- MessageBeep(MB_ICONASTERISK);
 }
 static LRESULT CALLBACK notice_proc(HWND w,UINT msg,WPARAM wp,LPARAM lp){
  switch(msg){
@@ -498,7 +502,7 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM wp,LPARAM lp){
 }
 
 static int page_named(const wchar_t *s){
- static const wchar_t *names[]={L"month",L"search",L"notes",L"convert",L"general",L"calendars",L"events",L"feeds"};
+ static const wchar_t *names[]={L"month",L"search",L"notes",L"convert",L"general",L"calendars",L"events",L"feeds",L"prayer",L"cities"};
  for(int i=0;i<PAGE_COUNT;i++)if(!wcscmp(s,names[i]))return i;return -1;
 }
 int WINAPI wWinMain(HINSTANCE h,HINSTANCE prev,LPWSTR cmd,int show){
