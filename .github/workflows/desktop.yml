@@ -27,7 +27,7 @@ jobs:
         run: |
           unzip -q downloads/RoozPod-macOS-Universal.zip
           codesign --verify --deep --strict --verbose=2 RoozPod.app
-          lipo -verify_arch arm64 x86_64 RoozPod.app/Contents/MacOS/RoozPod
+          lipo RoozPod.app/Contents/MacOS/RoozPod -verify_arch arm64 x86_64
           RoozPod.app/Contents/MacOS/RoozPod &
           app_pid=$!
           sleep 4
