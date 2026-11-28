@@ -21,7 +21,7 @@ enum {
  LOGIN_SWITCH, ALERT_SWITCH, OPEN_CALENDARS, OPEN_EVENTS, OPEN_FEEDS, SAVE_FEEDS,
  OPEN_SOURCES, QUIT_APP, TODAY_INPUT,
  QUERY_FIELD, TITLE_FIELD, CLOCK_FIELD, DATE_FIELD, FEEDS_FIELD,
- OPEN_PRAYER, OPEN_CITIES, PRAYER_SWITCH, AZAN_SWITCH, CITY_FIELD,
+ OPEN_PRAYER, OPEN_CITIES, PRAYER_SWITCH, AZAN_SWITCH, CITY_FIELD, UPDATE_SWITCH, GET_UPDATE,
  THEME_FIRST=40, COPY_CAL_FIRST=44, REPEAT_FIRST=48, SOURCE_FIRST=52,
  DAY_FIRST=60, OPTION_FIRST=100, DELETE_FIRST=120, METHOD_FIRST=200, ASR_FIRST=210, CITY_FIRST=300, ACTION_LIMIT=500
 };
@@ -44,6 +44,9 @@ typedef struct {
  bool fields_dirty;       /* an action rewrote a field buffer; backends refresh their controls */
  bool paint_placeholders; /* the backend's text fields show the board behind them (Windows) */
  int city,method,asr,prayer_off,azan;   /* prayer times: city index, method, Hanafi asr, hidden, silent adhan notices */
+ int no_update_check;     /* do not look for new releases */
+ int focus,focus_id;      /* part with keyboard focus (-1 none) and its action id, kept across layouts */
+ char update_tag[32];     /* newer release found on GitHub, e.g. "v1.2.0" */
  char city_query[128];
  int max_height;          /* tallest window the screen allows, set by the backend (0 = no limit) */
  char feedback[256],query[256],date_input[64],result[RP_TEXT],details[RP_TEXT];
@@ -94,8 +97,8 @@ static Part *text(Box b,const char *s,int size,int bold,int role,int align){
  p->size=size;p->bold=bold;p->role=role;p->align=align;return p;
 }
 static Part *wrapped(int x,int y,int w,const char *s,int size,int role){
- int h=type(measure,box(x,0,w,0),s,size,REGULAR,0,LEADING,true);
- Part *p=text(box(x,y,w,h),s,size,false,role,LEADING);p->wrap=true;return p;
+ int h=justified(measure,box(x,0,w,0),s,size,REGULAR,0,false);
+ Part *p=text(box(x,y,w,h),s,size,REGULAR,role,JUSTIFIED);p->wrap=true;return p;
 }
 static Part *button(int id,Box b,const char *s,int style){
  Part *p=add(BUTTON,id,b);snprintf(p->text,sizeof(p->text),"%s",s);p->style=style;
@@ -416,6 +419,15 @@ static int general_page(unsigned mask,int y){
  card(box(MARGIN,y,CONTENT,ROW));
  {char label[160];snprintf(label,sizeof(label),"اوقات شرعی · %s",current_city()->fa);nav_row(&y,OPEN_PRAYER,label);}
  y+=16;
+ section(&y,"به‌روزرسانی");
+ card(box(MARGIN,y,CONTENT,ROW));
+ switch_row(&y,UPDATE_SWITCH,"بررسی خودکار نسخهٔ تازه",!v->no_update_check,true);
+ if(v->update_tag[0]){
+  char label[160],raw[96],fa[160];snprintf(raw,sizeof(raw),"%s",v->update_tag[0]=='v'?v->update_tag+1:v->update_tag);persian_text(raw,fa,sizeof(fa));
+  snprintf(label,sizeof(label),"دریافت نسخهٔ %s",fa);y+=10;
+  Part *b=button(GET_UPDATE,box(MARGIN,y,CONTENT,40),label,PROMINENT);(void)b;y+=40;
+ }
+ y+=16;
  button(QUIT_APP,box(MARGIN,y,CONTENT,40),"خروج از روزپاد",DANGER);
  y+=48;
  button(OPEN_SOURCES,box(MARGIN,y,CONTENT,22),"منابع داده و مجوزها",LINK);
@@ -483,7 +495,7 @@ static int prayer_page(unsigned mask,int y){
   segmented(box(MARGIN,y,CONTENT,32),ASR_FIRST,2,asr,v->asr);
   y+=48;
  }
- Part *w=wrapped(MARGIN,y,CONTENT,"اوقات به وقت محلی همان شهر و با در نظر گرفتن ساعت تابستانی نمایش داده می‌شوند. روش‌های شیعه اذان صبح، ظهر و مغرب و نیمه‌شب شرعی را نشان می‌دهند و روش‌های اهل سنت پنج وقت نماز را.",CAPTION,MUTED);
+ Part *w=wrapped(MARGIN+INSET,y,CONTENT-2*INSET,"اوقات به وقت محلی همان شهر و با احتساب ساعت تابستانی است. روش‌های شیعه سه وقت اذان و نیمه‌شب شرعی، و روش‌های اهل سنت پنج وقت نماز را نشان می‌دهند.",CAPTION,MUTED);
  return y+w->bounds.h+8;
 }
 static int cities_page(unsigned mask,int y){
@@ -543,6 +555,8 @@ static void planner_layout(unsigned mask){
  }
  if(v->feedback[0]){text(box(MARGIN,end+8,CONTENT,20),v->feedback,CAPTION,REGULAR,MUTED,CENTER);end+=28;}
  v->height=end+MARGIN;
+ v->focus=-1;
+ if(v->focus_id)for(int i=0;i<v->count;i++)if(v->parts[i].id==v->focus_id&&(v->parts[i].kind==BUTTON||v->parts[i].kind==DAY||v->parts[i].kind==SWITCH)){v->focus=i;break;}
  if(v->height<220)v->height=220;
 }
 
@@ -564,7 +578,10 @@ static void paint_part(Canvas *c,Palette p,const Part *a,int hover){
   glass_thin(c,b,RADIUS_CONTROL,p);
   if(a->glyph)icon(c,a->glyph,b.x+b.w-18,b.y+b.h/2,p.muted,mix_color(p.paper,0xffffff,p.dark?.06f:.6f));
   break;
- case TEXT:type(c,b,a->text,a->size,a->bold,role_color(p,a->role),a->align,a->wrap);break;
+ case TEXT:
+  if(a->align==JUSTIFIED)justified(c,b,a->text,a->size,a->bold,role_color(p,a->role),true);
+  else type(c,b,a->text,a->size,a->bold,role_color(p,a->role),a->align,a->wrap);
+  break;
  case GLYPH:fill(c,b,b.h/2,p.tint);type(c,b,a->text,a->size,a->bold,p.accent,CENTER,false);break;
  case DETAILS:details_block(c,b.x,b.y,b.w,planner.details,p,true,b.h);break;
  case SWITCH:{
@@ -620,11 +637,60 @@ static void paint_part(Canvas *c,Palette p,const Part *a,int hover){
   break;}
  }
 }
+/* ---------- accessibility and keyboard ---------- */
+static bool planner_focusable(int i){
+ const Part *a=&planner.parts[i];return a->kind==BUTTON||a->kind==DAY||a->kind==SWITCH;
+}
+enum { ROLE_BUTTON, ROLE_CHECKBOX, ROLE_RADIO };
+static int planner_role(int i){
+ const Part *a=&planner.parts[i];
+ if(a->kind==SWITCH)return ROLE_CHECKBOX;
+ if(a->kind==DAY||(a->kind==BUTTON&&(a->style==SEGMENT||(a->style==NAV_ROW&&a->glyph))))return ROLE_RADIO;
+ return ROLE_BUTTON;
+}
+static bool planner_checked(int i){
+ const Part *a=&planner.parts[i];return a->kind==DAY?(a->flags&DAY_SELECTED)!=0:a->on;
+}
+/* What a screen reader says for a part. */
+static void planner_label(int i,char *out,size_t n){
+ const Part *a=&planner.parts[i];
+ if(a->kind==DAY){
+  int j=planner.day-from_day(PERSIAN,planner.day).d+(a->id-DAY_FIRST);
+  char date[128],raw[256];date_label(PERSIAN,j,0,date,sizeof(date));
+  snprintf(raw,sizeof(raw),"%s%s%s%s",date,a->flags&DAY_TODAY?"، امروز":"",a->flags&DAY_HOLIDAY?"، تعطیل":"",a->flags&DAY_REMINDER?"، یادآور دارد":"");
+  snprintf(out,n,"%s",raw);return;
+ }
+ if(a->kind==BUTTON&&a->style==LINK&&a->id==GO_BACK){snprintf(out,n,"بازگشت به %s",a->text);return;}
+ snprintf(out,n,"%s",a->text);
+}
+/* The day card as plain text, for screen readers. */
+static void planner_details_text(char *out,size_t n){
+ size_t w=0;out[0]=0;
+ for(const char *s=planner.details;*s&&w+4<n;s++){
+  if(*s=='\x01'){s+=3;continue;}                 /* moon phase marker and its digits */
+  if(*s=='\x02'||*s=='\t'){out[w++]=' ';continue;}
+  if(*s=='#'&&(s==planner.details||s[-1]=='\n')){if(s[1]==' ')s++;continue;}
+  out[w++]=*s;
+ }
+ out[w]=0;
+}
+/* Move keyboard focus to the next or previous focusable part. */
+static void planner_focus_step(int dir){
+ int n=planner.count,i=planner.focus;
+ for(int k=0;k<n;k++){i=(i<0?(dir>0?0:n-1):(i+dir+n)%n);if(planner_focusable(i)){planner.focus=i;planner.focus_id=planner.parts[i].id;return;}}
+}
+
 static void planner_paint(Canvas *c,Palette p,int hover){
  backdrop(c,box(0,0,WIDTH,planner.height),p);
  for(int i=0;i<planner.count;i++){
   const Part *a=&planner.parts[i];
-  if(a->kind!=EDIT){paint_part(c,p,a,i==hover);continue;}
+  if(a->kind!=EDIT){
+   paint_part(c,p,a,i==hover);
+   if(i==planner.focus){Box f=a->bounds;
+    if(a->kind==DAY){int cx=f.x+f.w/2,cy=f.y+(a->glyph?19:18),r=a->glyph?20:18;f=box(cx-r,cy-r,2*r,2*r);}
+    int rad=a->kind==SWITCH||a->kind==DAY?f.h/2:a->style==ICON_BUTTON?f.h/2:RADIUS_CONTROL;
+    rim(c,box(f.x-3,f.y-3,f.w+6,f.h+6),rad+3,p.accent);rim(c,box(f.x-2,f.y-2,f.w+4,f.h+4),rad+2,p.accent);}
+   continue;}
   /* Placeholder of an empty field, seen through the transparent field. */
   const char *value=field_buffer(a->id,NULL);
   if(planner.paint_placeholders&&value&&!value[0]&&a->text[0])

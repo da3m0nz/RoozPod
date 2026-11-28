@@ -5,6 +5,7 @@
 #include "feed_state.h"
 #include "design.h"
 struct Canvas {int unused;};
+#define RP_VERSION_NS @RP_VERSION
 static NSString *string(const char *s){return [NSString stringWithUTF8String:s]?:@"";}
 static NSColor *color(int rgb){return [NSColor colorWithSRGBRed:((rgb>>16)&255)/255.0 green:((rgb>>8)&255)/255.0 blue:(rgb&255)/255.0 alpha:opacity_of(rgb)/255.0];}
 static NSRect frame(Box b){return NSMakeRect(b.x,b.y,b.w,b.h);}
@@ -55,6 +56,10 @@ static void image_pixels(Canvas *c,Box b,const uint32_t *pixels,int w,int h){
  CGDataProviderRelease(src);CGColorSpaceRelease(space);
 }
 #include "typography.h"
+static int text_width(Canvas *c,const char *s,int size,int weight){
+ (void)c;int w=shared_width(s,size,weight);if(w>=0)return w;
+ return (int)ceil([string(s) sizeWithAttributes:@{NSFontAttributeName:face(size,weight)}].width)+1;
+}
 static int type(Canvas *c,Box b,const char *s,int size,int bold,int rgb,int align,bool wrap){
  int rendered=shared_type(c,b,s,size,bold,rgb,align,wrap);if(rendered>=0)return rendered;
  NSMutableParagraphStyle *p=[NSMutableParagraphStyle new];p.baseWritingDirection=NSWritingDirectionRightToLeft;
@@ -88,13 +93,13 @@ static int startup(int enable){
 static int save_plan(void){
  NSUserDefaults *d=NSUserDefaults.standardUserDefaults;[d setInteger:planner.appearance forKey:@"appearance"];[d setBool:planner.alert forKey:@"meetingAlert"];
  [d setInteger:planner.city forKey:@"prayerCity"];[d setInteger:planner.method forKey:@"prayerMethod"];[d setInteger:planner.asr forKey:@"prayerAsr"];
- [d setBool:planner.prayer_off forKey:@"prayerHidden"];[d setBool:planner.azan forKey:@"prayerNotice"];
+ [d setBool:planner.prayer_off forKey:@"prayerHidden"];[d setBool:planner.azan forKey:@"prayerNotice"];[d setBool:planner.no_update_check forKey:@"noUpdateCheck"];
  [d setObject:[NSData dataWithBytes:reminders length:sizeof(reminders)] forKey:@"localReminders"];return [d synchronize];
 }
 static void restore_plan(void){
  NSUserDefaults *d=NSUserDefaults.standardUserDefaults;planner.appearance=(int)MAX(0,[d integerForKey:@"appearance"])%3;planner.alert=[d boolForKey:@"meetingAlert"];
  planner.city=(int)MAX(0,[d integerForKey:@"prayerCity"])%CITY_COUNT;planner.method=(int)MAX(0,[d integerForKey:@"prayerMethod"])%METHOD_COUNT;planner.asr=(int)[d integerForKey:@"prayerAsr"]&1;
- planner.prayer_off=[d boolForKey:@"prayerHidden"];planner.azan=[d boolForKey:@"prayerNotice"];
+ planner.prayer_off=[d boolForKey:@"prayerHidden"];planner.azan=[d boolForKey:@"prayerNotice"];planner.no_update_check=[d boolForKey:@"noUpdateCheck"];
  planner.login=[NSFileManager.defaultManager fileExistsAtPath:login_file().path];
  NSData *data=[d dataForKey:@"localReminders"];if(data.length==sizeof(reminders))memcpy(reminders,data.bytes,sizeof(reminders));
 }
@@ -141,7 +146,43 @@ static const int field_ids[]={QUERY_FIELD,TITLE_FIELD,CLOCK_FIELD,DATE_FIELD,FEE
 -(void)drawRect:(NSRect)r{Canvas c={0};RoozPod *d=app_delegate();hover_page(&c,d->snapshot,palette(is_dark(self.effectiveAppearance)),true);}
 @end
 
+/* VoiceOver: the board is drawn by hand, so each clickable part is exposed
+   as an accessibility element that can be read and pressed. */
+@interface PartElement : NSAccessibilityElement
+@property(nonatomic) int index;
+@property(nonatomic,weak) Board *board;
+@end
+@implementation PartElement
+-(BOOL)accessibilityPerformPress{
+ if(self.index<planner.count)[self.board.controller perform:planner.parts[self.index].id];return YES;
+}
+-(BOOL)isAccessibilityFocused{return planner.focus==self.index;}
+@end
+
 @implementation Board
+-(BOOL)isAccessibilityElement{return NO;}
+-(NSAccessibilityRole)accessibilityRole{return NSAccessibilityGroupRole;}
+-(NSArray*)accessibilityChildren{
+ NSMutableArray *children=[NSMutableArray new];
+ for(int i=0;i<planner.count;i++){
+  if(!planner_focusable(i))continue;
+  PartElement *e=[PartElement new];e.index=i;e.board=self;e.accessibilityParent=self;
+  int role=planner_role(i);
+  e.accessibilityRole=role==ROLE_CHECKBOX?NSAccessibilityCheckBoxRole:role==ROLE_RADIO?NSAccessibilityRadioButtonRole:NSAccessibilityButtonRole;
+  char label[512];planner_label(i,label,sizeof(label));e.accessibilityLabel=string(label);
+  if(role!=ROLE_BUTTON)e.accessibilityValue=@(planner_checked(i));
+  if(planner.parts[i].kind==SWITCH&&!planner.parts[i].enabled)e.accessibilityEnabled=NO;
+  e.accessibilityFrame=[self.window convertRectToScreen:[self convertRect:frame(planner.parts[i].bounds) toView:nil]];
+  [children addObject:e];
+ }
+ if(planner.page==MONTH){
+  static char text[RP_TEXT];planner_details_text(text,sizeof(text));
+  NSAccessibilityElement *details=[NSAccessibilityElement accessibilityElementWithRole:NSAccessibilityStaticTextRole frame:[self.window convertRectToScreen:[self convertRect:self.bounds toView:nil]] label:@"جزئیات روز" parent:self];
+  details.accessibilityValue=string(text);[children addObject:details];
+ }
+ for(NSView *v in self.subviews)[children addObject:v];   /* the text fields */
+ return children;
+}
 -(BOOL)isFlipped{return YES;}
 -(BOOL)acceptsFirstResponder{return YES;}
 -(void)drawRect:(NSRect)r{Canvas c={0};planner_paint(&c,palette(is_dark(self.effectiveAppearance)),self.hover);}
@@ -155,7 +196,7 @@ static const int field_ids[]={QUERY_FIELD,TITLE_FIELD,CLOCK_FIELD,DATE_FIELD,FEE
  int h=[self hitAt:e];self.hover=h;self.needsDisplay=YES;
  [(h>=0?NSCursor.pointingHandCursor:NSCursor.arrowCursor) set];}
 -(void)mouseExited:(NSEvent*)e{self.hover=-1;planner.mouse_x=planner.mouse_y=-1;self.needsDisplay=YES;[NSCursor.arrowCursor set];}
--(void)mouseDown:(NSEvent*)e{self.pressed=[self hitAt:e];[self.window makeFirstResponder:self];}
+-(void)mouseDown:(NSEvent*)e{self.pressed=[self hitAt:e];planner.focus=-1;planner.focus_id=0;[self.window makeFirstResponder:self];}
 -(void)mouseUp:(NSEvent*)e{int h=[self hitAt:e];if(h>=0&&h==self.pressed)[self.controller perform:planner.parts[h].id];self.pressed=-1;}
 -(void)scrollWheel:(NSEvent*)e{
  if(planner.page!=MONTH)return;
@@ -166,6 +207,9 @@ static const int field_ids[]={QUERY_FIELD,TITLE_FIELD,CLOCK_FIELD,DATE_FIELD,FEE
 -(void)keyDown:(NSEvent*)e{
  unichar k=e.charactersIgnoringModifiers.length?[e.charactersIgnoringModifiers characterAtIndex:0]:0;
  if(k==27){[self.controller->popover performClose:nil];return;}
+ /* Tab and Shift-Tab move the focus ring; Space and Return press the part. */
+ if(k=='\t'||k==NSBackTabCharacter||k==25){planner_focus_step((e.modifierFlags&NSEventModifierFlagShift)||k!='\t'?-1:1);self.needsDisplay=YES;return;}
+ if((k==' '||k=='\r'||k==3)&&planner.focus>=0){[self.controller perform:planner.parts[planner.focus].id];return;}
  if(planner.page==MONTH){
   int delta=k==NSLeftArrowFunctionKey?1:k==NSRightArrowFunctionKey?-1:k==NSDownArrowFunctionKey?7:k==NSUpArrowFunctionKey?-7:0;
   if(delta&&from_day(PERSIAN,planner.day+delta).y){planner.day+=delta;[self.controller layoutBoard];return;}
@@ -194,7 +238,9 @@ static const int field_ids[]={QUERY_FIELD,TITLE_FIELD,CLOCK_FIELD,DATE_FIELD,FEE
 @implementation NoticeCard
 -(BOOL)isFlipped{return YES;}
 -(void)drawRect:(NSRect)r{Canvas c={0};notice_page(&c,self.kind.UTF8String,self.title.UTF8String,self.detail.UTF8String,palette(is_dark(self.effectiveAppearance)),true);}
--(void)mouseUp:(NSEvent*)e{[self.window orderOut:nil];[(id)NSApp.delegate performSelector:NSSelectorFromString(@"menuCalendar:") withObject:nil];}
+-(void)mouseUp:(NSEvent*)e{[self.window orderOut:nil];
+ if([self.kind isEqual:@"نسخهٔ تازه"])open_url(releases_url);
+ else [(id)NSApp.delegate performSelector:NSSelectorFromString(@"menuCalendar:") withObject:nil];}
 @end
 /* Notifications are RoozPod cards below the menu bar: fade in, stay eight
    seconds, fade out. Clicking one opens the calendar. */
@@ -270,6 +316,7 @@ static void set_mask(unsigned value){
  NSSize size=NSMakeSize(WIDTH,planner.height);
  if(!NSEqualSizes(popover.contentSize,size)){popover.contentSize=size;[board setFrameSize:size];}
  [self syncFields];board.needsDisplay=YES;
+ NSAccessibilityPostNotification(board,NSAccessibilityLayoutChangedNotification);
 }
 -(void)focusFirstField{
  for(int i=0;i<6;i++)if(fields[i]){
@@ -334,6 +381,9 @@ static void set_mask(unsigned value){
  HoverCard *card=[[HoverCard alloc] initWithFrame:NSMakeRect(0,0,WIDTH,100)];card.wantsLayer=YES;card.layer.cornerRadius=16;card.layer.masksToBounds=YES;hover.contentView=card;
 
  [self refresh:YES];[NSTimer scheduledTimerWithTimeInterval:8 repeats:YES block:^(NSTimer *t){[self refresh:NO];}];
+ /* Look for a newer release 20 seconds after launch, then daily. */
+ dispatch_after(dispatch_time(DISPATCH_TIME_NOW,20*NSEC_PER_SEC),dispatch_get_main_queue(),^{[self checkRelease];});
+ [NSTimer scheduledTimerWithTimeInterval:24*3600 repeats:YES block:^(NSTimer *t){[self checkRelease];}];
  /* "RoozPod --show month" opens a page at launch, for screenshots and checks. */
  NSArray *args=NSProcessInfo.processInfo.arguments;NSUInteger at=[args indexOfObject:@"--show"];
  if(at!=NSNotFound&&at+1<args.count){
@@ -341,6 +391,16 @@ static void set_mask(unsigned value){
   NSUInteger page=[names indexOfObject:args[at+1]];
   if(page!=NSNotFound)dispatch_async(dispatch_get_main_queue(),^{[self openBoard:(int)page];});
  }
+}
+-(void)checkRelease{
+ if(planner.no_update_check)return;
+ NSMutableURLRequest *req=[NSMutableURLRequest requestWithURL:[NSURL URLWithString:string(releases_api)]];
+ [req setValue:@"application/vnd.github+json" forHTTPHeaderField:@"Accept"];[req setValue:@"RoozPod/" RP_VERSION_NS forHTTPHeaderField:@"User-Agent"];
+ NSURLSessionConfiguration *config=NSURLSessionConfiguration.ephemeralSessionConfiguration;config.timeoutIntervalForRequest=15;
+ [[[NSURLSession sessionWithConfiguration:config] dataTaskWithRequest:req completionHandler:^(NSData *data,NSURLResponse *r,NSError *error){
+  if(error||!data)return;NSString *body=[[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding];if(!body)return;
+  dispatch_async(dispatch_get_main_queue(),^{if(release_checked(body.UTF8String)){if(self->popover.shown)[self layoutBoard];announce_update(desktop);}});
+ }] resume];
 }
 -(void)refresh:(BOOL)force{
  BOOL dark=is_dark(item.button.effectiveAppearance);

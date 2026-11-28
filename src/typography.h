@@ -58,6 +58,8 @@ static bool build_line(const char *s,int size,int bold,LineRuns *l){
 }
 static void image_pixels(Canvas*,Box,const uint32_t*,int,int);
 static int pixel_density(Canvas*);
+/* Width of a single line from the atlas, or -1 when the atlas cannot draw it. */
+static int shared_width(const char *s,int size,int bold){LineRuns l={0};return build_line(s,size,bold,&l)?(l.w+1)/2:-1;}
 static int shared_type(Canvas*c,Box b,const char*s,int size,int bold,int color,int align,bool wrap){
  LineRuns l={0};if(!build_line(s,size,bold,&l))return -1;
  int h=(l.h+1)/2,width=(l.w+1)/2;

@@ -26,6 +26,10 @@ static void image_pixels(Canvas *c,Box b,const uint32_t *px,int w,int h){
  int s=c->scale;raster_image(&c->r,b.x*s,b.y*s,b.w*s,b.h*s,px,w,h);
 }
 #include "../src/typography.h"
+static int text_width(Canvas *c,const char *s,int size,int weight){
+ (void)c;int w=shared_width(s,size,weight);if(w>=0)return w;
+ int chars=0;for(const unsigned char *q=(const unsigned char*)s;*q;q++)if((*q&0xc0)!=0x80)chars++;return chars*size*48/100;
+}
 static int type(Canvas *c,Box b,const char *s,int size,int bold,int rgb,int align,bool wrap){
  if(!c)c=current;
  int done=shared_type(c,b,s,size,bold,rgb,align,wrap);if(done>=0)return done;
@@ -75,6 +79,8 @@ int main(int argc,char **argv){
   int pg=MONTH;for(int i=0;i<PAGE_COUNT;i++)if(!strcmp(page,names[i]))pg=i;
   planner.day=start;planner.max_height=getenv("RP_HEIGHT")?atoi(getenv("RP_HEIGHT")):1000;planner.appearance=0;planner.alert=1;planner.mouse_x=planner.mouse_y=-1;
   if(getenv("RP_CAL"))planner.cal=atoi(getenv("RP_CAL"));
+  if(getenv("RP_FOCUS"))planner.focus_id=atoi(getenv("RP_FOCUS"));
+  if(getenv("RP_UPDATE"))snprintf(planner.update_tag,sizeof(planner.update_tag),"%s",getenv("RP_UPDATE"));
   if(getenv("RP_DAY"))planner.day=start+atoi(getenv("RP_DAY"));
   if(getenv("RP_MOUSE")){planner.mouse_x=200;planner.mouse_y=atoi(getenv("RP_MOUSE"));}
   open_page(pg);

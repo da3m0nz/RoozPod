@@ -34,10 +34,11 @@ jobs:
       - shell: bash
         run: |
           python -m pip install --quiet Pillow uharfbuzz freetype-py ziglang==0.13.0
+          choco install nsis -y --no-progress > /dev/null || true
           export ZIG="$(python -c 'import ziglang,os;print(os.path.join(os.path.dirname(ziglang.__file__),"zig.exe"))')"
           python tools/build.py windows
       - uses: actions/upload-artifact@v4
-        with: {name: windows, path: 'downloads/*.zip'}
+        with: {name: windows, path: 'downloads/*'}
   mac:
     needs: version
     if: needs.version.outputs.new == 'true'
@@ -50,7 +51,7 @@ jobs:
           python -m pip install --quiet Pillow uharfbuzz freetype-py
           python tools/build.py mac
       - uses: actions/upload-artifact@v4
-        with: {name: mac, path: 'downloads/*.zip'}
+        with: {name: mac, path: 'downloads/*'}
   publish:
     needs: [version, windows, mac]
     runs-on: ubuntu-latest
@@ -62,5 +63,5 @@ jobs:
         env: {GH_TOKEN: '${{ github.token }}'}
         run: |
           tag="${{ needs.version.outputs.tag }}"
-          gh release create "$tag" dist/*.zip --repo "${{ github.repository }}" --target "${{ github.sha }}" \
+          gh release create "$tag" dist/* --repo "${{ github.repository }}" --target "${{ github.sha }}" \
             --title "روزپاد ${tag#v}" --notes-file docs/RELEASE.md

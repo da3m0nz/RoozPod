@@ -42,6 +42,7 @@ jobs:
         run: |
           set -o pipefail
           python -m pip install --quiet Pillow uharfbuzz freetype-py ziglang==0.13.0 2>&1 | tail -3
+          choco install nsis -y --no-progress > /dev/null || true
           export ZIG="$(python -c 'import ziglang,os;print(os.path.join(os.path.dirname(ziglang.__file__),"zig.exe"))')"
           python tools/build.py windows 2>&1 | tee build.log || { (grep -iE "error" build.log | head -15; tail -8 build.log) | sed 's/^/::error::/'; exit 1; }
       - name: Read an HTTPS calendar with the native subscription client
@@ -52,6 +53,17 @@ jobs:
           g++ -O1 -c src/core.cpp -o core.o
           gcc tests/subscription_transport.c core.o feed.o duk.o -lwinhttp -lcrypt32 -ladvapi32 -luser32 -o feedcheck.exe
           ./feedcheck.exe "https://raw.githubusercontent.com/${{ github.repository }}/${{ github.sha }}/tests/example.ics"
+      - name: Install, check and uninstall with the installer
+        shell: pwsh
+        run: |
+          Start-Process downloads/RoozPod-Windows-Setup.exe -ArgumentList '/S' -Wait
+          $dir = "$env:LOCALAPPDATA\Programs\RoozPod"
+          if (-not (Test-Path "$dir\RoozPod.exe")) { throw "The installer did not install RoozPod.exe" }
+          $entry = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\RoozPod'
+          if ($entry.Publisher -ne 'YoRHa Software') { throw "Unexpected publisher: $($entry.Publisher)" }
+          Start-Process "$dir\Uninstall.exe" -ArgumentList '/S' -Wait
+          Start-Sleep 3
+          if (Test-Path "$dir\RoozPod.exe") { throw "The uninstaller left RoozPod.exe behind" }
       - name: Launch the packaged app
         shell: pwsh
         run: |
@@ -70,7 +82,7 @@ jobs:
           ls win-month-light.bmp > /dev/null
           python -c "import pathlib;from PIL import Image;[Image.open(p).convert('RGB').save(p.with_suffix('.png')) for p in pathlib.Path('.').glob('win-*.bmp')]"
       - uses: actions/upload-artifact@v4
-        with: {name: windows, path: 'downloads/*.zip'}
+        with: {name: windows, path: 'downloads/*'}
       - uses: actions/upload-artifact@v4
         with: {name: windows-screens, path: 'smoke/Windows/win-*.png'}
 
@@ -99,6 +111,7 @@ jobs:
         run: |
           unzip -q downloads/RoozPod-macOS-Universal.zip
           codesign --verify --deep --strict --verbose=2 RoozPod.app
+          hdiutil verify downloads/RoozPod-macOS.dmg
           lipo RoozPod.app/Contents/MacOS/RoozPod -verify_arch arm64 x86_64
           clang -fobjc-arc -dynamiclib -framework Cocoa tools/ci/capture_mac.m -o capture.dylib
           DYLD_INSERT_LIBRARIES="$PWD/capture.dylib" RoozPod.app/Contents/MacOS/RoozPod &
@@ -106,7 +119,7 @@ jobs:
           for i in $(seq 60); do kill -0 $app 2>/dev/null || break; sleep 1; done
           ls mac-*.png
       - uses: actions/upload-artifact@v4
-        with: {name: mac, path: 'downloads/*.zip'}
+        with: {name: mac, path: 'downloads/*'}
       - uses: actions/upload-artifact@v4
         with: {name: mac-screens, path: 'mac-*.png'}
 

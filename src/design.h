@@ -13,7 +13,7 @@
 #include "version.h"
 
 enum { WIDTH=360, CONTENT=WIDTH-2*MARGIN };
-enum { LEADING, CENTER, TRAILING };
+enum { LEADING, CENTER, TRAILING, JUSTIFIED };
 typedef struct {int x,y,w,h;} Box;
 typedef struct Canvas Canvas;
 static void fill(Canvas*,Box,int radius,int rgb);
@@ -25,6 +25,7 @@ static void rim(Canvas*,Box,int radius,int rgb);
 static void glow(Canvas*,Box clip,int radius,int cx,int cy,int reach,int rgb,bool ring);
 static void image_pixels(Canvas*,Box,const uint32_t*,int,int);
 static int type(Canvas*,Box,const char*,int size,int weight,int rgb,int align,bool wrap);
+static int text_width(Canvas*,const char*,int size,int weight);   /* one line, in points */
 static Box box(int x,int y,int w,int h){return (Box){x,y,w,h};}
 static bool inside(Box b,int x,int y){return x>=b.x&&y>=b.y&&x<b.x+b.w&&y<b.y+b.h;}
 
@@ -95,6 +96,35 @@ static void numeric_date(int cal,int j,char out[32]){
 
 /* The value part of a summary line such as "میلادی   ۲۸ نوامبر ۲۰۲۶". */
 static const char *date_value(const char *line){const char *v=strstr(line,"   ");return v?v+3:NULL;}
+
+/* Right-to-left text justified to both edges; the last line keeps natural
+   spacing. Returns the height; draws only when `draw`. */
+static int justified(Canvas *c,Box b,const char *s,int size,int weight,int rgb,bool draw){
+ int space=text_width(c,"ا ا",size,weight)-2*text_width(c,"ا",size,weight);if(space<3)space=size/4;
+ int line=type(c,box(0,0,b.w,0),"ا",size,weight,rgb,LEADING,false);if(line<size)line=size*3/2;
+ char all[1024];snprintf(all,sizeof(all),"%s",s);
+ int y=b.y;char *rest=all;
+ while(rest){                                   /* each paragraph */
+  char *para=rest,*nl=strchr(rest,'\n');if(nl){*nl=0;rest=nl+1;}else rest=NULL;
+  char *words[128];int widths[128],n=0;
+  for(char *q=para;*q&&n<128;){
+   while(*q==' ')q++;if(!*q)break;
+   words[n]=q;while(*q&&*q!=' ')q++;if(*q)*q++=0;
+   widths[n]=text_width(c,words[n],size,weight);n++;
+  }
+  int i=0;
+  while(i<n){
+   int j=i,sum=widths[i];
+   while(j+1<n&&sum+space+widths[j+1]<=b.w){j++;sum+=space+widths[j];}
+   int count=j-i+1,words_w=sum-space*(count-1);bool last=j==n-1;
+   double gap=!last&&count>1?(double)(b.w-words_w)/(count-1):space;
+   if(draw){double x=b.x+b.w;
+    for(int k=i;k<=j;k++){x-=widths[k];type(c,box((int)(x+.5),y,widths[k]+2,line),words[k],size,weight,rgb,TRAILING,false);x-=gap;}}
+   y+=line;i=j+1;
+  }
+ }
+ return y-b.y;
+}
 
 /* The Moon as seen from the northern hemisphere for an elongation from the
    Sun in degrees (0 new, 90 first quarter, 180 full), with an exact terminator. */

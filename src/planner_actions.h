@@ -12,6 +12,30 @@ typedef struct {
 
 static void feedback(const char *s){snprintf(planner.feedback,sizeof(planner.feedback),"%s",s);}
 static const char sources_url[]="https://github.com/da3m0nz/RoozPod/blob/main/SOURCES.md";
+static const char releases_url[]="https://github.com/da3m0nz/RoozPod/releases/latest";
+static const char releases_api[]="https://api.github.com/repos/da3m0nz/RoozPod/releases/latest";
+
+/* Version numbers "1.2.3" or "v1.2.3": positive when a is newer than b. */
+static int version_compare(const char *a,const char *b){
+ int x[3]={0},y[3]={0};if(*a=='v')a++;if(*b=='v')b++;
+ sscanf(a,"%d.%d.%d",&x[0],&x[1],&x[2]);sscanf(b,"%d.%d.%d",&y[0],&y[1],&y[2]);
+ for(int i=0;i<3;i++)if(x[i]!=y[i])return x[i]-y[i];
+ return 0;
+}
+/* Called by the backend with the body of the GitHub "latest release" reply.
+   Returns true when a newer version was found for the first time. */
+static bool release_checked(const char *json){
+ const char *tag=json?strstr(json,"\"tag_name\""):NULL;if(!tag)return false;
+ tag=strchr(tag+10,'"');if(!tag)return false;tag++;
+ char found[32];size_t n=0;while(tag[n]&&tag[n]!='"'&&n<sizeof(found)-1){found[n]=tag[n];n++;}found[n]=0;
+ if(version_compare(found,RP_VERSION)<=0||!strcmp(found,planner.update_tag))return false;
+ snprintf(planner.update_tag,sizeof(planner.update_tag),"%s",found);return true;
+}
+static void announce_update(Platform p){
+ char raw[96],fa[160],title[200];snprintf(raw,sizeof(raw),"%s",planner.update_tag[0]=='v'?planner.update_tag+1:planner.update_tag);persian_text(raw,fa,sizeof(fa));
+ snprintf(title,sizeof(title),"روزپاد %s منتشر شد",fa);
+ p.notify("نسخهٔ تازه",title,"برای دیدن تغییرات و دریافت، کلیک کنید.",0);
+}
 
 static void open_page(int page){
  set_page(page);
@@ -71,6 +95,8 @@ static void planner_action(Platform p,int id,unsigned mask){
  else if(id==OPEN_CITIES){v->city_query[0]=0;open_page(CITIES);}
  else if(id==PRAYER_SWITCH){v->prayer_off=!v->prayer_off;p.save();}
  else if(id==AZAN_SWITCH){v->azan=!v->azan;p.save();}
+ else if(id==UPDATE_SWITCH){v->no_update_check=!v->no_update_check;p.save();}
+ else if(id==GET_UPDATE)p.open_url(releases_url);
  else if(id>=METHOD_FIRST&&id<METHOD_FIRST+METHOD_COUNT){v->method=id-METHOD_FIRST;p.save();}
  else if(id>=ASR_FIRST&&id<ASR_FIRST+2){v->asr=id-ASR_FIRST;p.save();}
  else if(id>=CITY_FIRST&&id<CITY_FIRST+CITY_COUNT){v->city=id-CITY_FIRST;p.save();open_page(PRAYER);}

@@ -10,6 +10,9 @@
 #include "design.h"
 #include "raster.h"
 #define TRAY (WM_APP+1)
+#define RP_WIDEN(x) L##x
+#define RP_WIDE(x) RP_WIDEN(x)
+#define RP_VERSION_W RP_WIDE(RP_VERSION)
 
 struct Canvas {HDC dc;Raster r;};
 static HWND owner,pop,board,notice,fields[8];
@@ -61,6 +64,12 @@ static void image_pixels(Canvas *c,Box b,const uint32_t *pixels,int w,int h){
  raster_image(&c->r,scale(b.x),scale(b.y),scale(b.x+b.w)-scale(b.x),scale(b.y+b.h)-scale(b.y),pixels,w,h);
 }
 #include "typography.h"
+static int text_width(Canvas *c,const char *s,int size,int weight){
+ int w=shared_width(s,size,weight);if(w>=0)return w;
+ if(!c)c=&measure_canvas;wchar_t text[1024];wide(s,text,1024);HGDIOBJ old=SelectObject(c->dc,face(size,weight));
+ RECT r={0,0,0,0};DrawTextW(c->dc,text,-1,&r,DT_CALCRECT|DT_SINGLELINE|DT_NOPREFIX|DT_RTLREADING);SelectObject(c->dc,old);
+ return unscale(r.right-r.left)+1;
+}
 static int type(Canvas *c,Box b,const char *s,int size,int bold,int color,int align,bool wrap){
  if(!c)c=&measure_canvas;
  int rendered=shared_type(c,b,s,size,bold,color,align,wrap);if(rendered>=0)return rendered;
@@ -92,7 +101,7 @@ static const wchar_t runkey[]=L"Software\\Microsoft\\Windows\\CurrentVersion\\Ru
 static void refresh(int force);
 static void board_layout(void);
 static int save_plan(void){
- DWORD v=planner.appearance|(planner.alert<<8)|((DWORD)planner.city<<9)|((DWORD)planner.method<<17)|((DWORD)planner.asr<<20)|((DWORD)planner.prayer_off<<21)|((DWORD)planner.azan<<22);
+ DWORD v=planner.appearance|(planner.alert<<8)|((DWORD)planner.city<<9)|((DWORD)planner.method<<17)|((DWORD)planner.asr<<20)|((DWORD)planner.prayer_off<<21)|((DWORD)planner.azan<<22)|((DWORD)planner.no_update_check<<23);
  return RegSetKeyValueW(HKEY_CURRENT_USER,feed_key,L"Planner",REG_DWORD,&v,sizeof(v))==ERROR_SUCCESS &&
   RegSetKeyValueW(HKEY_CURRENT_USER,feed_key,L"Reminders",REG_BINARY,reminders,sizeof(reminders))==ERROR_SUCCESS;
 }
@@ -104,7 +113,7 @@ static int startup(int enable){
 }
 static void restore_plan(void){
  DWORD n=sizeof(reminders),v=setting(feed_key,L"Planner",0);planner.appearance=(v&255)%3;planner.alert=(v>>8)&1;
- planner.city=(int)((v>>9)&255)%CITY_COUNT;planner.method=(int)((v>>17)&7)%METHOD_COUNT;planner.asr=(v>>20)&1;planner.prayer_off=(v>>21)&1;planner.azan=(v>>22)&1;
+ planner.city=(int)((v>>9)&255)%CITY_COUNT;planner.method=(int)((v>>17)&7)%METHOD_COUNT;planner.asr=(v>>20)&1;planner.prayer_off=(v>>21)&1;planner.azan=(v>>22)&1;planner.no_update_check=(v>>23)&1;
  planner.login=RegGetValueW(HKEY_CURRENT_USER,runkey,L"RoozPod",RRF_RT_REG_SZ,NULL,NULL,NULL)==ERROR_SUCCESS;
  if(RegGetValueW(HKEY_CURRENT_USER,feed_key,L"Reminders",RRF_RT_REG_BINARY,NULL,reminders,&n)!=ERROR_SUCCESS||n!=sizeof(reminders))memset(reminders,0,sizeof(reminders));
 }
@@ -295,10 +304,48 @@ static void place_board(void){
  SetLayeredWindowAttributes(board,0,(BYTE)(255*ease),LWA_ALPHA);
  round_corners(board,width,height);
 }
+/* ---------- accessibility ---------- */
+/* The board is drawn by hand, so every clickable part also gets a standard
+   Win32 control of zero size. Narrator and NVDA read and press those, and
+   Tab moves through them; the board draws the focus ring. */
+enum { PROXY_BASE=600, DETAILS_PROXY=599 };
+static HWND proxies[MAX_PARTS],details_proxy;
+static bool rebuilding_proxies;
+static WNDPROC button_proc;
+static LRESULT CALLBACK proxy_proc(HWND w,UINT msg,WPARAM wp,LPARAM lp){
+ if(msg==WM_GETDLGCODE&&planner.page==MONTH)return CallWindowProcW(button_proc,w,msg,wp,lp)|DLGC_WANTARROWS;
+ if(msg==WM_KEYDOWN&&planner.page==MONTH&&(wp==VK_LEFT||wp==VK_RIGHT||wp==VK_UP||wp==VK_DOWN||wp==VK_PRIOR||wp==VK_NEXT||wp==VK_HOME)){
+  SendMessageW(board,WM_KEYDOWN,wp,lp);return 0;}
+ return CallWindowProcW(button_proc,w,msg,wp,lp);
+}
+static void sync_proxies(void){
+ HWND focused=GetFocus();bool had_focus=false;
+ for(int i=0;i<MAX_PARTS;i++)if(proxies[i]&&proxies[i]==focused)had_focus=true;
+ if(details_proxy&&details_proxy==focused)had_focus=true;
+ rebuilding_proxies=true;
+ for(int i=0;i<MAX_PARTS;i++)if(proxies[i]){DestroyWindow(proxies[i]);proxies[i]=NULL;}
+ if(details_proxy){DestroyWindow(details_proxy);details_proxy=NULL;}
+ for(int i=0;i<planner.count;i++){
+  if(!planner_focusable(i))continue;
+  const Part *a=&planner.parts[i];int role=planner_role(i);
+  DWORD style=WS_CHILD|WS_VISIBLE|WS_TABSTOP|BS_NOTIFY|(role==ROLE_CHECKBOX?BS_CHECKBOX:role==ROLE_RADIO?BS_RADIOBUTTON:BS_PUSHBUTTON);
+  char label[512];wchar_t name[512];planner_label(i,label,sizeof(label));wide(label,name,512);
+  HWND h=proxies[i]=CreateWindowExW(WS_EX_RTLREADING,L"BUTTON",name,style,scale(a->bounds.x),scale(a->bounds.y),0,0,board,(HMENU)(INT_PTR)(PROXY_BASE+i),instance,NULL);
+  button_proc=(WNDPROC)SetWindowLongPtrW(h,GWLP_WNDPROC,(LONG_PTR)proxy_proc);
+  if(role!=ROLE_BUTTON)SendMessageW(h,BM_SETCHECK,planner_checked(i)?BST_CHECKED:BST_UNCHECKED,0);
+  if(a->kind==SWITCH&&!a->enabled)EnableWindow(h,FALSE);
+ }
+ if(planner.page==MONTH){
+  static char text[RP_TEXT];static wchar_t value[RP_TEXT];planner_details_text(text,sizeof(text));wide(text,value,RP_TEXT);
+  details_proxy=CreateWindowExW(WS_EX_RTLREADING,L"EDIT",value,WS_CHILD|WS_VISIBLE|WS_TABSTOP|ES_MULTILINE|ES_READONLY|ES_RIGHT,0,0,0,0,board,(HMENU)(INT_PTR)DETAILS_PROXY,instance,NULL);
+ }
+ rebuilding_proxies=false;
+ if(had_focus){if(planner.focus>=0&&proxies[planner.focus])SetFocus(proxies[planner.focus]);else SetFocus(board);}
+}
 static void board_layout(void){
  planner_layout(mask);field_brush_stale=true;
  if(hover_part>=planner.count)hover_part=-1;
- sync_fields();place_board();InvalidateRect(board,NULL,FALSE);
+ sync_fields();sync_proxies();place_board();InvalidateRect(board,NULL,FALSE);
 }
 static void animate(int dir){
  anim_dir=dir;anim_start=GetTickCount();SetTimer(board,1,10,NULL);place_board();
@@ -355,12 +402,13 @@ static LRESULT CALLBACK board_proc(HWND w,UINT msg,WPARAM wp,LPARAM lp){
   SetCursor(LoadCursor(NULL,hit>=0?IDC_HAND:IDC_ARROW));return 0;}
  case WM_SETCURSOR:if(LOWORD(lp)==HTCLIENT&&(HWND)wp==w)return TRUE;break;
  case WM_MOUSELEAVE:hover_part=-1;planner.mouse_x=planner.mouse_y=-1;InvalidateRect(w,NULL,FALSE);return 0;
- case WM_LBUTTONDOWN:pressed_part=planner_hit(unscale(GET_X_LPARAM(lp)),unscale(GET_Y_LPARAM(lp)));SetFocus(w);return 0;
+ case WM_LBUTTONDOWN:pressed_part=planner_hit(unscale(GET_X_LPARAM(lp)),unscale(GET_Y_LPARAM(lp)));planner.focus=-1;planner.focus_id=0;SetFocus(w);return 0;
  case WM_LBUTTONUP:{
   int hit=planner_hit(unscale(GET_X_LPARAM(lp)),unscale(GET_Y_LPARAM(lp)));
   if(hit>=0&&hit==pressed_part)perform(planner.parts[hit].id);
   pressed_part=-1;return 0;}
  case WM_MOUSEWHEEL:if(planner.page==MONTH){perform(GET_WHEEL_DELTA_WPARAM(wp)>0?PREV_MONTH:NEXT_MONTH);}return 0;
+ case WM_GETDLGCODE:return DLGC_WANTARROWS;   /* arrows move between days */
  case WM_KEYDOWN:
   if(wp==VK_ESCAPE){hide_board();return 0;}
   if(planner.page==MONTH){
@@ -370,6 +418,19 @@ static LRESULT CALLBACK board_proc(HWND w,UINT msg,WPARAM wp,LPARAM lp){
    if(wp==VK_HOME){perform(TODAY_BTN);return 0;}
   }break;
  case WM_COMMAND:
+  if(LOWORD(wp)>=PROXY_BASE&&LOWORD(wp)<PROXY_BASE+MAX_PARTS&&!rebuilding_proxies){
+   int i=LOWORD(wp)-PROXY_BASE;if(i>=planner.count)return 0;
+   if(HIWORD(wp)==BN_SETFOCUS){planner.focus=i;planner.focus_id=planner.parts[i].id;InvalidateRect(w,NULL,FALSE);}
+   else if(HIWORD(wp)==BN_KILLFOCUS){if(planner.focus==i){planner.focus=-1;InvalidateRect(w,NULL,FALSE);}}
+   else if(HIWORD(wp)==BN_CLICKED){planner.focus=i;planner.focus_id=planner.parts[i].id;perform(planner.parts[i].id);}
+   return 0;
+  }
+  if(LOWORD(wp)==IDOK&&HIWORD(wp)==0){   /* Return, from the dialog manager */
+   if(planner.focus>=0)perform(planner.parts[planner.focus].id);
+   else{int id=planner_default_action();if(id)perform(id);}
+   return 0;
+  }
+  if(LOWORD(wp)==IDCANCEL){hide_board();return 0;}
   if(HIWORD(wp)==EN_CHANGE&&!syncing){int slot=LOWORD(wp)-300;
    if(slot>=0&&slot<FIELD_COUNT){
     size_t cap;const char *before=field_buffer(field_ids[slot],&cap);bool was_empty=!before||!before[0];
@@ -408,7 +469,8 @@ static LRESULT CALLBACK notice_proc(HWND w,UINT msg,WPARAM wp,LPARAM lp){
  case WM_ERASEBKGND:return 1;
  case WM_PAINT:{PAINTSTRUCT ps;HDC dc=BeginPaint(w,&ps);paint_window(w,dc);EndPaint(w,&ps);return 0;}
  case WM_MOUSEACTIVATE:return MA_NOACTIVATE;
- case WM_LBUTTONUP:KillTimer(w,1);ShowWindow(w,SW_HIDE);open_board(MONTH);return 0;
+ case WM_LBUTTONUP:KillTimer(w,1);ShowWindow(w,SW_HIDE);
+  if(!strcmp(notice_kind,"نسخهٔ تازه"))open_url(releases_url);else open_board(MONTH);return 0;
  case WM_SETCURSOR:SetCursor(LoadCursor(NULL,IDC_HAND));return TRUE;
  case WM_TIMER:{
   DWORD t=GetTickCount()-notice_start;float a=1;
@@ -419,6 +481,26 @@ static LRESULT CALLBACK notice_proc(HWND w,UINT msg,WPARAM wp,LPARAM lp){
   SetLayeredWindowAttributes(w,0,(BYTE)(255*a),LWA_ALPHA);return 0;}
  }
  return DefWindowProcW(w,msg,wp,lp);
+}
+
+/* ---------- new releases ---------- */
+/* Reads GitHub's public "latest release" reply on a worker thread. */
+static DWORD WINAPI release_job(void *arg){
+ (void)arg;char *body=calloc(1,65537);DWORD total=0;
+ HINTERNET session=WinHttpOpen(L"RoozPod/" RP_VERSION_W,WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,NULL,NULL,0);
+ if(session&&body){WinHttpSetTimeouts(session,15000,15000,15000,15000);
+  HINTERNET conn=WinHttpConnect(session,L"api.github.com",INTERNET_DEFAULT_HTTPS_PORT,0);
+  HINTERNET req=conn?WinHttpOpenRequest(conn,L"GET",L"/repos/da3m0nz/RoozPod/releases/latest",NULL,WINHTTP_NO_REFERER,WINHTTP_DEFAULT_ACCEPT_TYPES,WINHTTP_FLAG_SECURE):NULL;
+  if(req&&WinHttpSendRequest(req,L"Accept: application/vnd.github+json\r\n",(DWORD)-1L,NULL,0,0,0)&&WinHttpReceiveResponse(req,NULL)){
+   DWORD got=0;while(total<65536&&WinHttpReadData(req,body+total,65536-total,&got)&&got)total+=got;}
+  if(req)WinHttpCloseHandle(req);if(conn)WinHttpCloseHandle(conn);}
+ if(session)WinHttpCloseHandle(session);
+ if(!body||!PostMessageW(owner,WM_APP+3,0,(LPARAM)body))free(body);
+ return 0;
+}
+static void check_release(void){
+ if(planner.no_update_check)return;
+ HANDLE worker=CreateThread(NULL,0,release_job,NULL,0,NULL);if(worker)CloseHandle(worker);
 }
 
 /* ---------- notification area ---------- */
@@ -468,12 +550,15 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM wp,LPARAM lp){
  if(recreated&&m==recreated&&w==owner){trayadd();return 0;}
  switch(m){
  case WM_APP+2:finish_feed((FeedJob*)lp);refresh(1);return 0;
+ case WM_APP+3:{char *body=(char*)lp;if(release_checked(body)){if(IsWindowVisible(board))board_layout();announce_update(desktop);}free(body);return 0;}
  case WM_ERASEBKGND:return 1;
  case WM_PAINT:if(w==pop){PAINTSTRUCT ps;HDC dc=BeginPaint(w,&ps);paint_window(w,dc);EndPaint(w,&ps);return 0;}break;
  case WM_NCHITTEST:if(w==pop)return HTTRANSPARENT;break;
  case WM_SETTINGCHANGE:if(w==owner){field_brush_stale=true;refresh(1);if(IsWindowVisible(board))InvalidateRect(board,NULL,FALSE);}break;
  case WM_TIMER:
   if(wp==1)refresh(0);
+  else if(wp==4){KillTimer(owner,4);check_release();SetTimer(owner,5,24*3600*1000,NULL);}
+  else if(wp==5)check_release();
   else if(wp==3){
    float t=(GetTickCount()-pop_start)/(float)(pop_fading?FADE_OUT_MS:FADE_IN_MS);if(t>1)t=1;
    float a=pop_fading?1-t*t:1-(1-t)*(1-t);
@@ -525,15 +610,19 @@ int WINAPI wWinMain(HINSTANCE h,HINSTANCE prev,LPWSTR cmd,int show){
  owner=CreateWindowW(L"RoozPodWindow",L"روزپاد",WS_OVERLAPPED,0,0,0,0,NULL,NULL,h,NULL);
  pop=CreateWindowExW(WS_EX_NOACTIVATE|WS_EX_TOOLWINDOW|WS_EX_TRANSPARENT|WS_EX_LAYERED,L"RoozPodHover",L"",WS_POPUP,0,0,0,0,NULL,NULL,h,NULL);
  notice=CreateWindowExW(WS_EX_NOACTIVATE|WS_EX_TOOLWINDOW|WS_EX_TOPMOST|WS_EX_LAYERED,L"RoozPodNotice",L"",WS_POPUP,0,0,0,0,NULL,NULL,h,NULL);
- board=CreateWindowExW(WS_EX_TOOLWINDOW|WS_EX_TOPMOST|WS_EX_LAYERED,L"RoozPodBoard",L"روزپاد",WS_POPUP|WS_CLIPCHILDREN,0,0,0,0,owner,NULL,h,NULL);
+ board=CreateWindowExW(WS_EX_TOOLWINDOW|WS_EX_TOPMOST|WS_EX_LAYERED|WS_EX_CONTROLPARENT,L"RoozPodBoard",L"روزپاد",WS_POPUP|WS_CLIPCHILDREN,0,0,0,0,owner,NULL,h,NULL);
  tray.cbSize=sizeof(tray);tray.hWnd=owner;tray.uID=1;tray.uFlags=NIF_MESSAGE|NIF_ICON|NIF_TIP;tray.uCallbackMessage=TRAY;
  StringCchCopyW(tray.szTip,128,L"روزپاد");tray.hIcon=LoadIconW(h,MAKEINTRESOURCEW(101));
- recreated=RegisterWindowMessageW(L"TaskbarCreated");trayadd();SetTimer(owner,1,10000,NULL);
+ recreated=RegisterWindowMessageW(L"TaskbarCreated");trayadd();SetTimer(owner,1,10000,NULL);SetTimer(owner,4,20000,NULL);   /* first release check after 20 s, then daily */
  /* "RoozPod.exe --show month" opens a page at launch, for screenshots and checks. */
  const wchar_t *flag=cmd?wcsstr(cmd,L"--show "):NULL;
  if(flag){int page=page_named(flag+7);if(page>=0)open_board(page);}
  MSG msg;
- while(GetMessageW(&msg,NULL,0,0)>0){TranslateMessage(&msg);DispatchMessageW(&msg);}
+ while(GetMessageW(&msg,NULL,0,0)>0){
+  /* Tab, Return and Escape between the fields and the accessibility controls. */
+  if(IsWindowVisible(board)&&(msg.hwnd==board||IsChild(board,msg.hwnd))&&IsDialogMessageW(board,&msg))continue;
+  TranslateMessage(&msg);DispatchMessageW(&msg);
+ }
  for(int i=0;i<64;i++)for(int j=0;j<3;j++)if(faces[i][j])DeleteObject(faces[i][j]);
  for(int i=0;i<3;i++)RemoveFontResourceExW(fontpath[i],FR_PRIVATE,NULL);
  CloseHandle(lock);return 0;

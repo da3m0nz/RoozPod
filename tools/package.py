@@ -24,10 +24,18 @@ def archive(name, folder):
     with ZipFile(dist/name,'w',ZIP_DEFLATED,compresslevel=9) as z:
         for f in sorted(folder.rglob('*')):
             if f.is_file():z.write(f, str(f.relative_to(folder.parent)))
+header=(root/'src/version.h').read_text(encoding='utf-8')
+define=lambda k:re.search(r'#define '+k+r' "([^"]*)"',header).group(1)
 if 'windows' in sys.argv:
     target=build/'Windows'
     include(target)
     archive('RoozPod-Windows-x64.zip',target)
+    # Installer, when NSIS is available (Windows: choco install nsis; Linux: apt install nsis).
+    makensis=shutil.which('makensis') or next((p for p in (r'C:\Program Files (x86)\NSIS\makensis.exe',r'C:\Program Files\NSIS\makensis.exe') if os.path.exists(p)),None)
+    if makensis:
+        subprocess.run([makensis,'-V2',f"-DVERSION={define('RP_VERSION')}",f"-DYEAR={define('RP_YEAR')}",f'-DSOURCE={target}',
+            f"-DICON={build/'icons'/'launcher.ico'}",f"-DOUT={dist/'RoozPod-Windows-Setup.exe'}",str(root/'tools'/'installer.nsi')],check=True)
+    else:print('makensis not found: skipping the Windows installer')
 if 'mac' in sys.argv:
     app=build/'RoozPod.app'
     if app.exists():shutil.rmtree(app)
@@ -37,8 +45,6 @@ if 'mac' in sys.argv:
     for f in (build/'icons').glob('[01]-*.png'):shutil.copy2(f,icons)
     include(resources)
     Image.open(build/'icons/launcher.png').save(resources/'RoozPod.icns')
-    header=(root/'src/version.h').read_text(encoding='utf-8')
-    define=lambda k:re.search(r'#define '+k+r' "([^"]*)"',header).group(1)
     version=define('RP_VERSION')
     with (app/'Contents/Info.plist').open('wb') as f:
         plistlib.dump(dict(CFBundleExecutable='RoozPod',CFBundleName='RoozPod',CFBundleDisplayName='روزپاد',CFBundleIdentifier='io.github.da3m0nz.RoozPod',CFBundleIconFile='RoozPod.icns',CFBundlePackageType='APPL',CFBundleVersion=version,CFBundleShortVersionString=version,NSHumanReadableCopyright=f"{define('RP_PUBLISHER')} © {define('RP_YEAR')}",LSMinimumSystemVersion='12.0',LSUIElement=True,NSHighResolutionCapable=True),f)
@@ -58,3 +64,12 @@ if 'mac' in sys.argv:
     if 'RCODESIGN' in os.environ:subprocess.run([os.environ['RCODESIGN'],'sign',str(app)],check=True)
     else:subprocess.run(['codesign','--force','--sign','-',str(app)],check=True)
     archive('RoozPod-macOS-Universal.zip',app)
+    # Disk image with the app and a shortcut to Applications.
+    stage=build/'dmg'
+    if stage.exists():shutil.rmtree(stage)
+    stage.mkdir()
+    shutil.copytree(app,stage/'RoozPod.app',symlinks=True)
+    (stage/'Applications').symlink_to('/Applications')
+    dmg=dist/'RoozPod-macOS.dmg'
+    if dmg.exists():dmg.unlink()
+    subprocess.run(['hdiutil','create','-volname','RoozPod','-srcfolder',str(stage),'-ov','-format','UDZO',str(dmg)],check=True)
