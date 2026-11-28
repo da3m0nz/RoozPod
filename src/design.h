@@ -163,7 +163,7 @@ static int details_block(Canvas *c,int x,int y,int w,const char *text,Palette p,
    y+=38;continue;
   }
   if(!strncmp(line,"# ",2)){
-   skip_group=y-top+60>limit;   /* no room for the heading: leave out its lines too */
+   skip_group=y-top+84>limit;   /* no room for the heading and a line: leave out the group */
    if(skip_group)continue;
    if(y>top)y+=6;
    if(draw)type(c,box(x,y,w,20),line+2,CAPTION,BOLD,p.muted,LEADING,false);
