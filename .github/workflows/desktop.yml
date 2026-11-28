@@ -39,9 +39,9 @@ jobs:
         shell: bash
         run: |
           set -o pipefail
-          python -m pip install --quiet Pillow uharfbuzz freetype-py ziglang==0.13.0
+          python -m pip install --quiet Pillow uharfbuzz freetype-py ziglang==0.13.0 2>&1 | tail -3
           export ZIG="$(python -c 'import ziglang,os;print(os.path.join(os.path.dirname(ziglang.__file__),"zig.exe"))')"
-          python tools/build.py windows 2>&1 | tee build.log || { grep -E "error" build.log | head -20 | sed 's/^/::error::/'; exit 1; }
+          python tools/build.py windows 2>&1 | tee build.log || { (grep -iE "error" build.log | head -15; tail -8 build.log) | sed 's/^/::error::/'; exit 1; }
       - name: Read an HTTPS calendar with the native subscription client
         shell: bash
         run: |
@@ -63,7 +63,7 @@ jobs:
         run: |
           set -o pipefail
           gcc -O1 -c build/ical/duktape.c -o duk.o
-          gcc -municode -mwindows tools/ci/capture_windows.c src/core.cpp src/feed.c duk.o -I build/ical -lwinhttp -lcrypt32 -lgdi32 -lshell32 -ladvapi32 -luser32 -o smoke/Windows/Capture.exe 2>&1 | tee cap.log || { grep error cap.log | head -20 | sed 's/^/::error::/'; exit 1; }
+          gcc -municode -mwindows tools/ci/capture_windows.c src/core.cpp src/feed.c duk.o -I build/ical -lwinhttp -lcrypt32 -lgdi32 -lshell32 -ladvapi32 -luser32 -o smoke/Windows/Capture.exe 2>&1 | tee cap.log || { (grep -iE "error" cap.log | head -15; tail -8 cap.log) | sed 's/^/::error::/'; exit 1; }
           cd smoke/Windows && ./Capture.exe
           python -c "import pathlib;from PIL import Image;[Image.open(p).convert('RGB').save(p.with_suffix('.png')) for p in pathlib.Path('.').glob('win-*.bmp')]"
       - uses: actions/upload-artifact@v4
@@ -81,7 +81,7 @@ jobs:
         run: |
           set -o pipefail
           python -m pip install --quiet Pillow uharfbuzz freetype-py
-          python tools/build.py mac 2>&1 | tee build.log || { grep -E "error" build.log | head -20 | sed 's/^/::error::/'; exit 1; }
+          python tools/build.py mac 2>&1 | tee build.log || { (grep -iE "error" build.log | head -15; tail -8 build.log) | sed 's/^/::error::/'; exit 1; }
       - name: Check conversion and calendar data
         run: cc -O2 src/core.cpp tests/core.c -o "$RUNNER_TEMP/check" -lc++ && "$RUNNER_TEMP/check" > /dev/null
       - name: Read an HTTPS calendar with the native subscription client
