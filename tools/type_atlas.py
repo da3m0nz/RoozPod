@@ -26,7 +26,6 @@ def hash_key(size,bold,text):
     h=2166136261
     for b in bytes([size,bold])+text.encode():h=((h^b)*16777619)&0xffffffff
     return h
-from PIL import ImageFont, ImageDraw, Image
 for size,bold in SIZES:
     path=ROOT/'assets'/('Vazirmatn-Bold.ttf' if bold else 'Vazirmatn-Regular.ttf')
     face=freetype.Face(str(path)); face.set_pixel_sizes(0,size*2)
@@ -58,27 +57,38 @@ for size,bold in SIZES:
         if ' ' in t and re.search(r'[A-Za-z]',t):continue
         run,width=shape(t);record(t,run,width,round(size*2*1.6))
     if (size,bold)!=(EVENT_SIZE,0):continue
-    pil=ImageFont.truetype(str(path),size*2)
+    # Event titles are pre-wrapped at EVENT_WIDTH. Persian words run right to
+    # left; neighbouring Latin words and numbers form left-to-right groups.
+    def shaped(text,rtl):
+        buf=hb.Buffer();buf.add_str(text);buf.guess_segment_properties();buf.direction='rtl' if rtl else 'ltr'
+        hb.shape(font,buf);run=[];x=0
+        for info,pos in zip(buf.glyph_infos,buf.glyph_positions):
+            run.append((glyph(info.codepoint),round((x+pos.x_offset)/64),round(-pos.y_offset/64)));x+=pos.x_advance
+        return run,round(x/64)
+    def groups(words):
+        out=[]
+        for word in words:
+            ltr=not re.search(r'[\u0620-\u064a\u0671-\u06d3]',word) and re.search(r'[A-Za-z0-9۰-۹]',word)
+            if ltr and out and out[-1][1]:out[-1]=(out[-1][0]+' '+word,True)
+            else:out.append((word,bool(ltr)))
+        return out
+    space=shaped(' ',True)[1]
+    def line_width(words):
+        parts=groups(words);return sum(shaped(t,not l)[1] for t,l in parts)+space*(len(parts)-1)
+    lineheight=round(size*2*1.55)
     for t in sorted(set(titles)):
-        lines=[];line=''
+        lines=[];line=[]
         for word in t.split():
-            candidate=f'{line} {word}' if line else word
-            if line and pil.getlength(candidate)>2*EVENT_WIDTH:lines.append(line);line=word
-            else:line=candidate
+            if line and line_width(line+[word])>2*EVENT_WIDTH:lines.append(line);line=[word]
+            else:line.append(word)
         if line:lines.append(line)
-        # Pre-shape complete lines with BiDi-aware RAQM, preserving punctuation and embedded numbers.
-        lineheight=round(size*2*1.55);w=max(1,max(round(pil.getlength(v))+2 for v in lines));h=len(lines)*lineheight
-        img=Image.new('L',(w,h));draw=ImageDraw.Draw(img)
-        for i,v in enumerate(lines):draw.text((w-1,round(size*2*1.12)+i*lineheight),v,font=pil,anchor='rs',fill=255,direction='rtl')
-        # Tile deduplication keeps the offline event corpus compact.
-        runs=[]
-        for y in range(0,h,12):
-            for x in range(0,w,12):
-                tile=img.crop((x,y,x+12,y+12)).tobytes()
-                if not any(tile):continue
-                if tile not in glyph_map:glyph_map[tile]=mask(12,12,0,0,tile)
-                runs.append((glyph_map[tile],x,y-round(size*2*1.12)))
-        record(t,runs,w,h)
+        widths=[line_width(v) for v in lines];w=max(1,max(widths)+2);runs=[]
+        for i,v in enumerate(lines):
+            x=w-1
+            for text,ltr in groups(v):
+                run,width=shaped(text,not ltr);x-=width
+                runs.extend((g,x+gx,gy+i*lineheight) for g,gx,gy in run);x-=space
+        record(t,runs,w,len(lines)*lineheight)
 entries.sort()
 out=ROOT/'build/type.bin';out.parent.mkdir(exist_ok=True)
 with out.open('wb') as f:
