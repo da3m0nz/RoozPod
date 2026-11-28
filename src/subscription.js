@@ -1,5 +1,5 @@
 // iCalendar data remains an argument to this parser. It is never JavaScript source.
-function readCalendar(raw, from, until) {
+function readCalendar(raw, from, until, detailed) {
     var root = new ICAL.Component(ICAL.parse(raw));
     if (root.name !== 'vcalendar') throw Error('calendar');
     root.getAllSubcomponents('vtimezone').forEach(function(zone) {
@@ -33,7 +33,7 @@ function readCalendar(raw, from, until) {
         var a=civil(start,zone(e,'dtstart')),b=civil(end,zone(e,'dtend')||zone(e,'dtstart'));
         if(a>=until || (b>a ? b<=from : a<from))return;
         var key='$'+e.uid+'|'+a;
-        if(!seen[key]){seen[key]=1;found.push([a,text(e)]);}
+        if(!seen[key]){seen[key]=1;found.push([a,text(e),b,start.isDate]);}
     }
     root.getAllSubcomponents('vevent').forEach(function(c){
         var e=new ICAL.Event(c);
@@ -56,5 +56,5 @@ function readCalendar(raw, from, until) {
         }
     });
     found.sort(function(a,b){return a[0]-b[0];});
-    return found.map(function(item){return item[1];}).join('\n');
+    return found.map(function(item){return detailed ? [item[0],item[2],item[3]?1:0,item[1]].join("\t") : item[1];}).join('\n');
 }

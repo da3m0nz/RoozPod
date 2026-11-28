@@ -29,5 +29,10 @@ int main(int argc,char **argv){
  @autoreleasepool {fetch_job(&job);}
 #endif
  if(!job.ok[0] || !strstr(job.rows[0],"جلسه") || strstr(job.rows[0],"excluded"))return 5;
+ saved_feeds=job.list;memcpy(feed_cache[0],job.rows[0],RP_TEXT);
+ prepare_agenda(to_day(GREGORIAN,(Date){2026,11,28}),job.from);
+ if(next_start!=job.from+36000||strcmp(next_title,"جلسه"))return 6;
+ prepare_agenda(to_day(GREGORIAN,(Date){2026,11,28}),job.from+36001);
+ if(next_start)return 7;
  puts(job.rows[0]);return 0;
 }

@@ -52,6 +52,9 @@ static int type(Canvas*c,Box b,const char *s,int size,bool bold,int rgb,int alig
 }
 @end
 #include "mac_feeds.h"
+#include "planner.h"
+#include "planner_actions.h"
+#include "mac_planner.h"
 @class RoozPod;
 @interface Sheet : NSView
 @property(nonatomic,weak) RoozPod *controller;
@@ -74,7 +77,7 @@ static int type(Canvas*c,Box b,const char *s,int size,bool bold,int rgb,int alig
 @end
 @interface RoozPod : NSObject <NSApplicationDelegate,NSTextFieldDelegate,NSMenuDelegate>{
  NSStatusItem *item; NSPanel *hover; NSTextField *input;
- NSWindow *settings,*converter,*feeds,*eventList; NSTextView *feedInput,*eventText; NSMenu *menu;NSMutableArray<Hit *> *switches;
+ NSWindow *board,*settings,*converter,*feeds,*eventList; NSTextView *feedInput,*eventText; NSMenu *menu;NSMutableArray<Hit *> *switches;
  unsigned mask;int lastDay,source;BOOL lastDark,menuOpen;char snapshot[RP_TEXT];
 }
 -(void)paint:(Sheet *)view;
@@ -88,12 +91,52 @@ static int type(Canvas*c,Box b,const char *s,int size,bool bold,int rgb,int alig
 -(void)cancelOperation:(id)sender{[self.window close];}
 @end
 @implementation RoozPod
+-(void)applyAppearance{
+ NSApp.appearance=planner.appearance?[NSAppearance appearanceNamed:planner.appearance==1?NSAppearanceNameAqua:NSAppearanceNameDarkAqua]:nil;
+}
+-(void)statusClick:(id)sender{
+ [self hideHover];
+ if(NSApp.currentEvent.type==NSEventTypeRightMouseUp || (NSApp.currentEvent.modifierFlags&NSEventModifierFlagControl)){
+  [menu popUpMenuPositioningItem:nil atLocation:NSMakePoint(0,-3) inView:item.button];return;
+ }
+ [self openBoard:MONTH];
+}
+-(void)openBoard:(int)page{
+ set_page(page);
+ if(!board){board=[[NSWindow alloc] initWithContentRect:NSMakeRect(0,0,WIDTH,660) styleMask:NSWindowStyleMaskTitled|NSWindowStyleMaskClosable backing:NSBackingStoreBuffered defer:NO];board.title=@"روزپاد";board.releasedWhenClosed=NO;
+  Sheet *sheet=[self sheet:5 height:660];board.contentView=sheet;[board center];}
+ [self layoutBoard];[NSApp activateIgnoringOtherApps:YES];[board makeKeyAndOrderFront:nil];
+}
+-(void)layoutBoard{
+ for(NSView *v in board.contentView.subviews.copy)[v removeFromSuperview];
+ planner_layout(mask);
+ for(int i=0;i<planner.count;i++){Part *a=&planner.parts[i];NSRect b=frame(a->bounds);
+  if(a->kind==BUTTON){Hit *hit=[[Hit alloc] initWithFrame:b];hit.bordered=NO;hit.title=@"";hit.tag=a->id;[hit setAccessibilityLabel:a->id==PREFS?@"تنظیمات":string(a->text)];hit.target=self;hit.action=@selector(boardAction:);[board.contentView addSubview:hit];}
+  if(a->kind==EDIT){NSTextField *field=[[NSTextField alloc] initWithFrame:b];field.tag=100+a->id;field.font=face(15,NO);field.alignment=NSTextAlignmentRight;field.stringValue=string(a->id==TITLE_INPUT?draft_title:a->id==CLOCK_INPUT?draft_clock:a->text);[field setAccessibilityLabel:a->id==QUERY?@"جست‌وجو":a->id==CLOCK_INPUT?@"ساعت":@"عنوان"];[board.contentView addSubview:field];}
+  if(a->kind==OUTPUT){NSScrollView *sc=[[NSScrollView alloc] initWithFrame:b];sc.hasVerticalScroller=YES;NSTextView *txt=[[NSTextView alloc] initWithFrame:NSMakeRect(0,0,b.size.width,b.size.height)];txt.editable=NO;txt.verticallyResizable=YES;txt.textContainer.widthTracksTextView=YES;txt.autoresizingMask=NSViewWidthSizable;txt.font=face(15,NO);txt.string=string(planner.result);txt.alignment=NSTextAlignmentRight;txt.baseWritingDirection=NSWritingDirectionRightToLeft;sc.documentView=txt;[board.contentView addSubview:sc];}
+ }[board.contentView setNeedsDisplay:YES];
+}
+-(void)boardAction:(Hit *)hit{
+ for(NSView *view in board.contentView.subviews)if([view isKindOfClass:NSTextField.class]){
+  NSTextField *f=(NSTextField*)view;const char *s=f.stringValue.UTF8String;
+  if(f.tag==100+QUERY)snprintf(planner.query,sizeof(planner.query),"%s",strlen(s)<sizeof(planner.query)?s:"");
+  if(f.tag==100+TITLE_INPUT)snprintf(draft_title,sizeof(draft_title),"%s",strlen(s)<sizeof(draft_title)?s:"");
+  if(f.tag==100+CLOCK_INPUT)snprintf(draft_clock,sizeof(draft_clock),"%s",strlen(s)<sizeof(draft_clock)?s:"");
+ }
+ planner_action(desktop,(int)hit.tag,mask);[self applyAppearance];[self layoutBoard];[self refresh:YES];
+}
+-(void)general:(id)sender{[self openBoard:GENERAL];}
+-(void)openLegacy:(int)action{
+ if(action==CONVERT_BTN){[self openConverter:nil];return;}
+ settings_tab=action==EVENT_BTN;[settings close];settings=nil;[self openSettings:nil];
+}
 -(Sheet *)sheet:(int)page height:(int)height{
  Sheet *s=[[Sheet alloc] initWithFrame:NSMakeRect(0,0,WIDTH,height)];s.controller=self;s.page=page;
  s.wantsLayer=YES;s.layer.cornerRadius=16;s.layer.masksToBounds=YES;return s;
 }
 -(void)paint:(Sheet*)s{
  Canvas canvas={0};Palette p=palette([[s.effectiveAppearance bestMatchFromAppearancesWithNames:@[NSAppearanceNameAqua,NSAppearanceNameDarkAqua]] isEqual:NSAppearanceNameDarkAqua]);
+ if(s.page==5)planner_paint(&canvas,p);
  if(s.page==FEEDS)feed_page(&canvas,p);
  if(s.page==HOVER)hover_page(&canvas,snapshot,p,true);
  if(s.page==SETTINGS)settings_page(&canvas,mask,p);
@@ -107,16 +150,16 @@ static int type(Canvas*c,Box b,const char *s,int size,bool bold,int rgb,int alig
  NSURL *atlasURL=[NSBundle.mainBundle URLForResource:@"type" withExtension:@"bin"];if(atlasURL)load_atlas(fopen(atlasURL.fileSystemRepresentation,"rb"));
  NSUserDefaults *prefs=NSUserDefaults.standardUserDefaults;
  mask=[prefs objectForKey:@"display4"]?((unsigned)[prefs integerForKey:@"display4"]&PREF_MASK):([prefs objectForKey:@"display"]?((unsigned)[prefs integerForKey:@"display"]&255)|1792:ALL_OPTIONS);
- display_preferences(mask);restore_links();
+ restore_plan();[self applyAppearance];display_preferences(mask);restore_links();
  item=[NSStatusBar.systemStatusBar statusItemWithLength:27];
  NSStatusBarButton *button=item.button;
  [button setAccessibilityLabel:@"روزپاد"];
  [button addTrackingArea:[[NSTrackingArea alloc] initWithRect:NSZeroRect options:NSTrackingInVisibleRect|NSTrackingActiveAlways|NSTrackingMouseEnteredAndExited owner:self userInfo:nil]];
  menu=[[NSMenu alloc] initWithTitle:@"روزپاد"];menu.delegate=self;
- for(NSArray *pair in @[@[@"تبدیل تاریخ",@"openConverter:"],@[@"تنظیمات",@"openSettings:"],@[@"رویدادهای امروز",@"openEvents:"],@[@"خروج از روزپاد",@"quit:"]]){
+ for(NSArray *pair in @[@[@"⚙ تنظیمات عمومی",@"general:"],@[@"تبدیل تاریخ",@"openConverter:"],@[@"تنظیمات",@"openSettings:"],@[@"رویدادهای امروز",@"openEvents:"],@[@"خروج از روزپاد",@"quit:"]]){
   NSMenuItem *entry=[menu addItemWithTitle:pair[0] action:NSSelectorFromString(pair[1]) keyEquivalent:@""];entry.target=self;entry.attributedTitle=[[NSAttributedString alloc] initWithString:pair[0] attributes:@{NSFontAttributeName:face(15,NO)}];
  }
- item.menu=menu;
+ button.target=self;button.action=@selector(statusClick:);[button sendActionOn:NSEventMaskLeftMouseUp|NSEventMaskRightMouseUp];
  hover=[[NSPanel alloc] initWithContentRect:NSMakeRect(0,0,WIDTH,100) styleMask:NSWindowStyleMaskBorderless|NSWindowStyleMaskNonactivatingPanel backing:NSBackingStoreBuffered defer:NO];
  hover.level=NSPopUpMenuWindowLevel;hover.opaque=NO;hover.backgroundColor=NSColor.clearColor;
  hover.hasShadow=YES;hover.ignoresMouseEvents=YES;hover.collectionBehavior=NSWindowCollectionBehaviorCanJoinAllSpaces|NSWindowCollectionBehaviorFullScreenAuxiliary;
@@ -127,11 +170,12 @@ static int type(Canvas*c,Box b,const char *s,int size,bool bold,int rgb,int alig
  BOOL dark=[[item.button.effectiveAppearance bestMatchFromAppearancesWithNames:@[NSAppearanceNameAqua,NSAppearanceNameDarkAqua]] isEqual:NSAppearanceNameDarkAqua];
  int j=today();FeedJob *job=begin_feed(mask,j);if(job){
   [settings.contentView setNeedsDisplay:YES];dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY,0),^{fetch_job(job);dispatch_async(dispatch_get_main_queue(),^{finish_feed(job);[self refresh:YES];});});}
- if(!force && lastDay==j && dark==lastDark)return;lastDay=j;lastDark=dark;
+ planner_tick(desktop,mask,time(NULL));static time_t last_minute;time_t minute=time(NULL)/60;
+ if(!force && lastDay==j && dark==lastDark && minute==last_minute)return;last_minute=minute;lastDay=j;lastDark=dark;
  int day=from_day(PERSIAN,j).d ?: 1;
  NSString *file=[NSString stringWithFormat:@"%d-%d",dark,day];NSURL *url=[[NSBundle mainBundle] URLForResource:file withExtension:@"png" subdirectory:@"icons"];
  NSImage *img=[[NSImage alloc] initWithContentsOfURL:url];img.size=NSMakeSize(18,18);item.button.image=img;
- display_preferences(mask);summary(j,mask,snapshot);if(eventText)eventText.string=string(snapshot);
+ display_preferences(mask);day_snapshot(mask,snapshot);if(eventText)eventText.string=string(snapshot);
  for(NSWindow *w in @[hover,settings?:hover,converter?:hover])[w.contentView setNeedsDisplay:YES];
  if(hover.visible)[self showHover];
 }
@@ -209,4 +253,5 @@ static int type(Canvas*c,Box b,const char *s,int size,bool bold,int rgb,int alig
 -(void)controlTextDidChange:(NSNotification*)n{[converter.contentView setNeedsDisplay:YES];}
 -(void)quit:(id)sender{[NSApp terminate:nil];}
 @end
+static void open_legacy(int id){[(RoozPod*)NSApp.delegate openLegacy:id];}
 int main(void){@autoreleasepool{NSApplication *app=[NSApplication sharedApplication];__attribute__((objc_precise_lifetime)) RoozPod *delegate=[RoozPod new];app.delegate=delegate;[app setActivationPolicy:NSApplicationActivationPolicyAccessory];[app run];(void)delegate;}return 0;}

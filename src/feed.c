@@ -8,13 +8,14 @@ int roozpod_feed_timeout(void *deadline){return time(NULL)>*(time_t*)deadline;}
 static void decode(duk_context *ctx,const char *arg,size_t n,double start,double end){
  duk_get_global_string(ctx,"readCalendar");duk_push_lstring(ctx,arg,n);duk_push_number(ctx,start);duk_push_number(ctx,end);
 }
-int feed_titles(const char *ics,size_t n,time_t start,time_t end,char out[RP_TEXT]){
+static int parse_calendar(int detailed,const char *ics,size_t n,time_t start,time_t end,char out[RP_TEXT]){
  if(!ics||!n||n>FEED_LIMIT)return 0;
  time_t deadline=time(NULL)+12;duk_context *ctx=duk_create_heap(NULL,NULL,NULL,&deadline,NULL);if(!ctx)return 0;
  int ok=0;
  if(duk_peval_lstring(ctx,program,sizeof(program)-1)==0){
   duk_pop(ctx);decode(ctx,ics,n,(double)start,(double)end);
-  if(duk_pcall(ctx,3)==0 && duk_is_string(ctx,-1)){
+  duk_push_boolean(ctx,detailed);
+  if(duk_pcall(ctx,4)==0 && duk_is_string(ctx,-1)){
    size_t bytes;const char *s=duk_get_lstring(ctx,-1,&bytes);
    size_t i=0,w=0;
    const unsigned char *u=(const unsigned char*)s;
@@ -53,3 +54,6 @@ void feed_day(time_t *start,time_t *end){
  time_t now=time(NULL);struct tm tm=*localtime(&now);tm.tm_hour=tm.tm_min=tm.tm_sec=0;tm.tm_isdst=-1;*start=mktime(&tm);
  tm.tm_mday++;tm.tm_isdst=-1;*end=mktime(&tm);
 }
+
+int feed_titles(const char *s,size_t n,time_t a,time_t b,char out[RP_TEXT]){return parse_calendar(0,s,n,a,b,out);}
+int feed_records(const char *s,size_t n,time_t a,time_t b,char out[RP_TEXT]){return parse_calendar(1,s,n,a,b,out);}

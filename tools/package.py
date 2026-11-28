@@ -37,7 +37,7 @@ if 'mac' in sys.argv:
     include(resources)
     Image.open(build/'icons/launcher.png').save(resources/'RoozPod.icns')
     with (app/'Contents/Info.plist').open('wb') as f:
-        plistlib.dump(dict(CFBundleExecutable='RoozPod',CFBundleName='RoozPod',CFBundleDisplayName='روزپاد',CFBundleIdentifier='io.github.da3m0nz.RoozPod',CFBundleIconFile='RoozPod.icns',CFBundlePackageType='APPL',CFBundleVersion='4',CFBundleShortVersionString='0.4.0',LSMinimumSystemVersion='12.0',LSUIElement=True,NSHighResolutionCapable=True),f)
+        plistlib.dump(dict(CFBundleExecutable='RoozPod',CFBundleName='RoozPod',CFBundleDisplayName='روزپاد',CFBundleIdentifier='io.github.da3m0nz.RoozPod',CFBundleIconFile='RoozPod.icns',CFBundlePackageType='APPL',CFBundleVersion='5',CFBundleShortVersionString='0.5.0',LSMinimumSystemVersion='12.0',LSUIElement=True,NSHighResolutionCapable=True),f)
     binary=app/'Contents/MacOS/RoozPod'
     binary.parent.mkdir()
     slices=[(build/f'RoozPod-{arch}').read_bytes() for arch in ('x86_64','aarch64')]

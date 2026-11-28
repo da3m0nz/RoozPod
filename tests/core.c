@@ -21,5 +21,11 @@ int main(void){
  display_preferences(DARI);summary(j,7,text);assert(strstr(text,"قوس")&&strstr(text,"نوامبر"));
  display_preferences(ENGLISH_MONTH);summary(j,7,text);assert(strstr(text,"آذر")&&strstr(text,"November"));
  display_preferences(DARI|ENGLISH_MONTH);convert(HIJRI,"۱۴۴۸/۰۶/۱۸",text);assert(strstr(text,"قوس")&&strstr(text,"November"));
+ Reminder *r=&reminders[0];r->day=j;r->repeat=1;memcpy(r->title,"یادآور",sizeof("یادآور"));
+ assert(reminder_matches(r,to_day(PERSIAN,(Date){1405,10,7})));r->repeat=2;
+ assert(!reminder_matches(r,to_day(PERSIAN,(Date){1405,10,7})));
+ assert(reminder_matches(r,to_day(PERSIAN,(Date){1406,9,7})));
+ event_search("یلدا",j,ALL_OPTIONS,text);assert(strstr(text,"یلدا")&&strstr(text,"روز دیگر"));
+ assert(day_holiday(to_day(PERSIAN,(Date){1405,1,1})));
  return 0;
 }

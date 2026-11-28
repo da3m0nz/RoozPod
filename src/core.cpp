@@ -72,7 +72,7 @@ static void append(char *out,const char *s){
  if(take>room){take=room;while(take && ((unsigned char)s[take]&0xc0)==0x80)take--;}
  memcpy(out+n,s,take);out[n+take]=0;
 }
-static void localize(const char *s,char *out,size_t size){
+void persian_text(const char *s,char *out,size_t size){
  size_t n=0;
  for(;*s && n+2<size;s++){
   if(*s>='0' && *s<='9'){out[n++]=(char)0xdb;out[n++]=(char)(0xb0+*s-'0');}
@@ -81,14 +81,14 @@ static void localize(const char *s,char *out,size_t size){
  out[n]=0;
 }
 void day_number(int j,char out[32]){
- char buf[16];snprintf(buf,sizeof(buf),"%d",from_day(PERSIAN,j).d);localize(buf,out,32);
+ char buf[16];snprintf(buf,sizeof(buf),"%d",from_day(PERSIAN,j).d);persian_text(buf,out,32);
 }
 static void date_line(int cal,int j,char *out){
  Date d=from_day(cal,j);
  char buf[512],fa[1024];
  snprintf(buf,sizeof(buf),"%s   %d %s %d%s\n",calnames[cal],d.d,(cal==PERSIAN && (display_mask&DARI)?dari:cal==GREGORIAN && (display_mask&ENGLISH_MONTH)?english:months[cal])[d.m-1],d.y,
   cal==HIJRI && j>=boundary(PERSIAN,1406,1)?" (محاسباتی)":"");
- localize(buf,fa,sizeof(fa));append(out,fa);
+ persian_text(buf,fa,sizeof(fa));append(out,fa);
 }
 static int matches(const Event *e,int j){
  int base=j-e->offset;
@@ -105,16 +105,49 @@ static int matches(const Event *e,int j){
  default:return wd==e->weekday && from_day(e->cal,base+7).m!=d.m;
  }
 }
+Reminder reminders[MAX_REMINDERS]={};
+int reminder_matches(const Reminder *r,int j){
+ if(!r->title[0]||j<r->day)return 0;
+ if(!r->repeat)return j==r->day;
+ Date a=from_day(PERSIAN,r->day),b=from_day(PERSIAN,j);
+ return a.d==b.d && (r->repeat==1||a.m==b.m);
+}
+int day_holiday(int j){
+ int wd=(j+2)%7;
+ int holiday=wd==6;
+ for(const Event& e:events)if(e.holiday && matches(&e,j)){
+  if(e.cal==HIJRI && j>=boundary(PERSIAN,1406,1)){if(!holiday)holiday=2;}else holiday=1;
+ }
+ return holiday;
+}
+void date_label(int cal,int j,int numeric,char *out,size_t size){
+ Date d=from_day(cal,j);out[0]=0;if(!d.y)return;
+ char buf[256];
+ const char *month=(cal==PERSIAN&&(display_mask&DARI)?dari:cal==GREGORIAN&&(display_mask&ENGLISH_MONTH)?english:months[cal])[d.m-1];
+ if(numeric)snprintf(buf,sizeof(buf),"%04d/%02d/%02d",d.y,d.m,d.d);
+ else snprintf(buf,sizeof(buf),"%d %s %d",d.d,month,d.y);
+ persian_text(buf,out,size);
+}
+void event_search(const char *query,int start,unsigned mask,char out[RP_TEXT]){
+ out[0]=0;if(!query||!*query)return;
+ for(int delta=0;delta<=366;delta++){
+  int j=start+delta;if(!from_day(PERSIAN,j).y)break;
+  auto add=[&](const char *title){char date[150],buf[1200],line[1600];date_label(0,j,0,date,sizeof(date));
+   snprintf(buf,sizeof(buf),"%s، %s · %d روز دیگر — %s",week[(j+2)%7],date,delta,title);
+   persian_text(buf,line,sizeof(line));append(out,line);append(out,"\n");};
+  for(const Event& e:events)if((mask&(1u<<group_bits[e.group]))&&strstr(e.title,query)&&matches(&e,j))add(e.title);
+  if(mask&256)for(const Reminder& r:reminders)if(reminder_matches(&r,j)&&strstr(r.title,query))add(r.title);
+  if(strlen(out)>RP_TEXT-1600)break;
+ }
+ if(!*out)append(out,"تا یک سال آینده رویدادی پیدا نشد.");
+}
 void summary(int j,unsigned mask,char out[RP_TEXT]){
  out[0]=0;
  if(!from_day(PERSIAN,j).y){append(out,"تاریخ خارج از بازهٔ پشتیبانی است");return;}
  int wd=(j+2)%7;
  append(out,week[wd]);append(out,"\n");
  for(int c=0;c<3;c++)if(mask&(1u<<c))date_line(c,j,out);
- int holiday=wd==6;
- for(const Event& e:events)if(e.holiday && matches(&e,j)){
-  if(e.cal==HIJRI && j>=boundary(PERSIAN,1406,1)){if(!holiday)holiday=2;}else holiday=1;
- }
+ int holiday=day_holiday(j);
  if(holiday && (mask&128))append(out,holiday==2?"● تعطیلی قمری پیش‌بینی‌شده\n":"● تعطیل رسمی\n");
  if(mask&8)for(int g=0;g<6;g++){
   if(!(mask&(1u<<group_bits[g])))continue;
@@ -123,6 +156,7 @@ void summary(int j,unsigned mask,char out[RP_TEXT]){
    if(!heading){append(out,"# ");append(out,group_names[g]);append(out,"\n");heading=true;}
    append(out,"• ");append(out,title);append(out,"\n");
   };
+  if(g==0)for(const Reminder& r:reminders)if(reminder_matches(&r,j))event_line(r.title);
   if(g==0 && j==personal_day){
    char copy[RP_TEXT];snprintf(copy,sizeof(copy),"%s",private_titles);
    for(char *p=copy;*p;){char *next=strchr(p,'\n');if(next)*next=0;if(*p)event_line(p);if(!next)break;p=next+1;}

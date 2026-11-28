@@ -34,7 +34,7 @@ static void fetch_job(FeedJob *j){
    if(!error && file && [(NSHTTPURLResponse*)response statusCode]==200){
     NSNumber *size=nil;[file getResourceValue:&size forKey:NSURLFileSizeKey error:nil];
     if(size&&size.unsignedLongLongValue<=FEED_LIMIT){
-     NSData *body=[NSData dataWithContentsOfURL:file];if(body)j->ok[i]=feed_titles(body.bytes,body.length,j->from,j->until,j->rows[i]);
+     NSData *body=[NSData dataWithContentsOfURL:file];if(body)j->ok[i]=feed_records(body.bytes,body.length,j->from,j->until,j->rows[i]);
     }
    }dispatch_semaphore_signal(done);
   }];[task resume];dispatch_semaphore_wait(done,DISPATCH_TIME_FOREVER);

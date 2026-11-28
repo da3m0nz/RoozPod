@@ -58,11 +58,17 @@ static int type(Canvas*c,Box b,const char *s,int size,bool bold,int color,int al
  SelectObject(dc,old);return MulDiv(m.bottom-m.top,96,dpi);
 }
 #include "win_feeds.h"
+#include "planner.h"
+#include "planner_actions.h"
+static void refresh(int);
+static void showpanel(int);
+static void put_lines(HWND,const char *);
 static DWORD setting(const wchar_t *path,const wchar_t *key,DWORD fallback){
  DWORD v,size=sizeof(v);
  return RegGetValueW(HKEY_CURRENT_USER,path,key,RRF_RT_REG_DWORD,NULL,&v,&size)==ERROR_SUCCESS?v:fallback;
 }
-static Palette theme(void){return palette(!setting(L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",L"AppsUseLightTheme",1));}
+static Palette theme(void){return palette(planner.appearance?planner.appearance==2:!setting(L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",L"AppsUseLightTheme",1));}
+#include "win_planner.h"
 static void paint_page(Canvas*c,HWND w){
  if(mode==FEEDS&&w==panel)feed_page(c,theme());
  else if(mode==EVENT_LIST&&w==panel){fill(c,box(0,0,WIDTH,445),0,theme().paper);header(c,"رویدادهای امروز",theme());}
@@ -81,8 +87,9 @@ static void put_lines(HWND w,const char *utf8){
 static void refresh(int force){
  int j=today(),dark=!setting(L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",L"SystemUsesLightTheme",1);
  FeedJob *job=begin_feed(mask,j);if(job){HANDLE worker=CreateThread(NULL,0,fetch_job,job,0,NULL);if(worker)CloseHandle(worker);else finish_feed(job);redraw();}
- if(!force && j==lastday && lastdark==dark)return;lastday=j;lastdark=dark;
- display_preferences(mask);summary(j,mask,snapshot);if(panel&&mode==EVENT_LIST&&field)put_lines(field,snapshot);int day=from_day(PERSIAN,j).d;
+ planner_tick(desktop,mask,time(NULL));static time_t last_minute;time_t minute=time(NULL)/60;
+ if(!force && j==lastday && lastdark==dark && minute==last_minute)return;last_minute=minute;lastday=j;lastdark=dark;
+ display_preferences(mask);day_snapshot(mask,snapshot);if(panel&&mode==EVENT_LIST&&field)put_lines(field,snapshot);int day=from_day(PERSIAN,j).d;
  tray.hIcon=LoadIconW(instance,MAKEINTRESOURCEW(100+31*dark+(day?day:1)));
  Shell_NotifyIconW(NIM_MODIFY,&tray);redraw();
 }
@@ -166,7 +173,7 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM wp,LPARAM lp){
    Palette p=theme();RECT r=s->rcItem;int save=SaveDC(c.dc);SetViewportOrgEx(c.dc,r.left,r.top,NULL);
    Box b=box(0,0,MulDiv(r.right-r.left,96,dpi),MulDiv(r.bottom-r.top,96,dpi));
    fill(&c,b,0,(s->itemState&ODS_SELECTED)?p.tint:p.card);b.w-=14;
-   type(&c,b,s->itemID==1?"تنظیمات":s->itemID==2?"تبدیل تاریخ":s->itemID==4?"رویدادهای امروز":"خروج از روزپاد",15,false,p.ink,LEADING,false);
+   type(&c,b,s->itemID==5?"⚙ تنظیمات عمومی":s->itemID==1?"تقویم‌ها و رویدادها":s->itemID==2?"تبدیل تاریخ":s->itemID==4?"رویدادهای امروز":"خروج از روزپاد",15,false,p.ink,LEADING,false);
    RestoreDC(c.dc,save);return TRUE;
   }
   if(w==panel&&s->CtlType==ODT_BUTTON){
@@ -183,10 +190,11 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM wp,LPARAM lp){
  case TRAY:{int e=LOWORD(lp);
   if((e==NIN_POPUPOPEN||e==WM_MOUSEMOVE)&&!IsWindowVisible(pop))popup();
   if(e==NIN_POPUPCLOSE)hidepop();
-  if(e==NIN_SELECT||e==NIN_KEYSELECT||e==WM_CONTEXTMENU){
+  if(e==NIN_SELECT||e==NIN_KEYSELECT){hidepop();open_board(MONTH);return 0;}
+  if(e==WM_CONTEXTMENU){
    hidepop();POINT p;GetCursorPos(&p);SetForegroundWindow(owner);
    int cmd=TrackPopupMenu(menu,TPM_RETURNCMD|TPM_RIGHTALIGN|TPM_RIGHTBUTTON,p.x,p.y,0,owner,NULL);PostMessageW(owner,WM_NULL,0,0);
-   if(cmd==3)DestroyWindow(owner);else if(cmd)showpanel(cmd==4?EVENT_LIST:cmd);
+   if(cmd==3)DestroyWindow(owner);else if(cmd==5)open_board(GENERAL);else if(cmd)showpanel(cmd==4?EVENT_LIST:cmd);
   }return 0;}
  case WM_COMMAND:if(w==panel){
   int id=LOWORD(wp)-100;
@@ -218,16 +226,16 @@ int WINAPI wWinMain(HINSTANCE h,HINSTANCE prev,LPWSTR cmd,int show){
  }
  wchar_t atlaspath[MAX_PATH];GetModuleFileNameW(NULL,atlaspath,MAX_PATH);wchar_t *end=wcsrchr(atlaspath,L'\\');
  if(end&&SUCCEEDED(StringCchCopyW(end+1,MAX_PATH-(end+1-atlaspath),L"type.bin")))load_atlas(_wfopen(atlaspath,L"rb"));
- mask=setting(L"Software\\RoozPod",L"Display4",(setting(L"Software\\RoozPod",L"Display",255)&255)|1792)&PREF_MASK;display_preferences(mask);restore_links();
+ mask=setting(L"Software\\RoozPod",L"Display4",(setting(L"Software\\RoozPod",L"Display",255)&255)|1792)&PREF_MASK;restore_plan();display_preferences(mask);restore_links();
  WNDCLASSW cls={.lpfnWndProc=proc,.hInstance=h,.hCursor=LoadCursor(NULL,IDC_ARROW),.lpszClassName=L"RoozPodWindow",.style=CS_DROPSHADOW};RegisterClassW(&cls);
  cls.lpszClassName=L"RoozPodHover";RegisterClassW(&cls);
  owner=CreateWindowW(L"RoozPodWindow",L"روزپاد",WS_OVERLAPPED,0,0,0,0,NULL,NULL,h,NULL);
  pop=CreateWindowExW(WS_EX_NOACTIVATE|WS_EX_TOOLWINDOW|WS_EX_TRANSPARENT,L"RoozPodHover",L"",WS_POPUP,0,0,0,0,NULL,NULL,h,NULL);
- menu=CreatePopupMenu();AppendMenuW(menu,MF_OWNERDRAW,2,NULL);AppendMenuW(menu,MF_OWNERDRAW,1,NULL);AppendMenuW(menu,MF_OWNERDRAW,4,NULL);AppendMenuW(menu,MF_OWNERDRAW,3,NULL);
+ menu=CreatePopupMenu();AppendMenuW(menu,MF_OWNERDRAW,5,NULL);AppendMenuW(menu,MF_OWNERDRAW,2,NULL);AppendMenuW(menu,MF_OWNERDRAW,1,NULL);AppendMenuW(menu,MF_OWNERDRAW,4,NULL);AppendMenuW(menu,MF_OWNERDRAW,3,NULL);
  tray.cbSize=sizeof(tray);tray.hWnd=owner;tray.uID=1;tray.uFlags=NIF_MESSAGE|NIF_ICON|NIF_TIP;tray.uCallbackMessage=TRAY;
  StringCchCopyW(tray.szTip,128,L"روزپاد");tray.hIcon=LoadIconW(h,MAKEINTRESOURCEW(101));
  recreated=RegisterWindowMessageW(L"TaskbarCreated");trayadd();SetTimer(owner,1,10000,NULL);
- MSG msg;while(GetMessageW(&msg,NULL,0,0)>0){if(panel&&IsDialogMessageW(panel,&msg))continue;TranslateMessage(&msg);DispatchMessageW(&msg);}
+ MSG msg;while(GetMessageW(&msg,NULL,0,0)>0){if(board&&IsWindowVisible(board)&&IsDialogMessageW(board,&msg))continue;if(panel&&IsDialogMessageW(panel,&msg))continue;TranslateMessage(&msg);DispatchMessageW(&msg);}
  DestroyMenu(menu);for(int i=0;i<64;i++)for(int j=0;j<2;j++)if(faces[i][j])DeleteObject(faces[i][j]);
  for(int i=0;i<2;i++)RemoveFontResourceExW(fontpath[i],FR_PRIVATE,NULL);CloseHandle(lock);return 0;
 }

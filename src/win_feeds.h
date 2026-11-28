@@ -31,7 +31,7 @@ static int download_feed(HINTERNET session,FeedJob *j,int i){
    DWORD status=0,count=sizeof(status);WinHttpQueryHeaders(req,WINHTTP_QUERY_STATUS_CODE|WINHTTP_QUERY_FLAG_NUMBER,NULL,&status,&count,NULL);
    if(status==200){bytes=malloc(FEED_LIMIT+1);DWORD n=0,got=0;if(bytes)while(n<=FEED_LIMIT){
     DWORD room=FEED_LIMIT+1-n;if(!WinHttpReadData(req,bytes+n,min(room,16384),&got))break;
-    if(!got){ok=feed_titles(bytes,n,j->from,j->until,j->rows[i]);break;}n+=got;
+    if(!got){ok=feed_records(bytes,n,j->from,j->until,j->rows[i]);break;}n+=got;
    }}
   }WinHttpCloseHandle(req);
  }free(bytes);WinHttpCloseHandle(conn);return ok;
