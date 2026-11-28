@@ -1,11 +1,31 @@
 name: Release
+# Publishes a release when the version in tools/package.py changes on main,
+# or when a v* tag is pushed.
 on:
   push:
+    branches: [main]
     tags: ['v*']
+    paths: ['tools/package.py', '.github/workflows/release.yml']
+  workflow_dispatch:
 permissions:
   contents: write
 jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.v.outputs.tag }}
+      new: ${{ steps.v.outputs.new }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: v
+        env: {GH_TOKEN: '${{ github.token }}'}
+        run: |
+          tag="v$(grep -o "CFBundleShortVersionString='[^']*'" tools/package.py | cut -d"'" -f2)"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          if gh release view "$tag" --repo "${{ github.repository }}" > /dev/null 2>&1; then echo "new=false"; else echo "new=true"; fi >> "$GITHUB_OUTPUT"
   windows:
+    needs: version
+    if: needs.version.outputs.new == 'true'
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -19,6 +39,8 @@ jobs:
       - uses: actions/upload-artifact@v4
         with: {name: windows, path: 'downloads/*.zip'}
   mac:
+    needs: version
+    if: needs.version.outputs.new == 'true'
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
@@ -30,7 +52,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with: {name: mac, path: 'downloads/*.zip'}
   publish:
-    needs: [windows, mac]
+    needs: [version, windows, mac]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -39,6 +61,6 @@ jobs:
       - name: Publish the release
         env: {GH_TOKEN: '${{ github.token }}'}
         run: |
-          gh release create "${{ github.ref_name }}" dist/*.zip --repo "${{ github.repository }}" \
-            --title "روزپاد ${{ github.ref_name }}" --notes-file docs/RELEASE.md || \
-          gh release upload "${{ github.ref_name }}" dist/*.zip --clobber --repo "${{ github.repository }}"
+          tag="${{ needs.version.outputs.tag }}"
+          gh release create "$tag" dist/*.zip --repo "${{ github.repository }}" --target "${{ github.sha }}" \
+            --title "روزپاد ${tag#v}" --notes-file docs/RELEASE.md
