@@ -22,7 +22,7 @@ static DWORD hidden_at;
 static char snapshot[RP_TEXT];
 static HFONT faces[64][3];
 static wchar_t fontpath[3][MAX_PATH];
-static const wchar_t *font_files[3]={L"Vazirmatn-Regular.ttf",L"Vazirmatn-Bold.ttf",L"NotoNaskhArabic-Medium.ttf"};
+static const wchar_t *font_files[3]={L"Vazirmatn-Regular.ttf",L"Vazirmatn-Bold.ttf",L"Doran-Bold.ttf"};
 static Canvas measure_canvas;
 
 static int scale(int n){return MulDiv(n,dpi,96);}
@@ -34,7 +34,7 @@ static HFONT face(int size,int weight){
  if(size<1||size>63)size=BODY;
  if(weight<0||weight>2)weight=0;
  HFONT *f=&faces[size][weight];
- if(!*f)*f=CreateFontW(-scale(size),0,0,0,weight==1?700:weight==2?500:400,0,0,0,DEFAULT_CHARSET,OUT_TT_PRECIS,0,CLEARTYPE_QUALITY,0,weight==2?L"Noto Naskh Arabic":L"Vazirmatn");
+ if(!*f)*f=CreateFontW(-scale(size),0,0,0,weight?700:400,0,0,0,DEFAULT_CHARSET,OUT_TT_PRECIS,0,CLEARTYPE_QUALITY,0,weight==2?L"Doran":L"Vazirmatn");
  return *f;
 }
 
@@ -130,8 +130,31 @@ static void quit_app(void){DestroyWindow(owner);}
 static Platform desktop={save_plan,startup,clipboard_text,notify_user,set_mask,save_feeds,open_url,quit_app};
 
 /* ---------- painting ---------- */
+/* Text fields cannot be translucent, so they paint their background with a
+   brush cut from the board itself (rendered without the pointer light). */
+static HBRUSH field_brush;
+static HBITMAP field_bitmap;
+static bool field_brush_stale=true;
+static void paint_window(HWND w,HDC target);
+static void refresh_field_brush(HDC target){
+ RECT rc;GetClientRect(board,&rc);if(rc.right<=0||rc.bottom<=0)return;
+ BITMAPINFO info={0};info.bmiHeader.biSize=sizeof(BITMAPINFOHEADER);info.bmiHeader.biWidth=rc.right;info.bmiHeader.biHeight=-rc.bottom;
+ info.bmiHeader.biPlanes=1;info.bmiHeader.biBitCount=32;info.bmiHeader.biCompression=BI_RGB;
+ void *bits=NULL;HBITMAP bmp=CreateDIBSection(target,&info,DIB_RGB_COLORS,&bits,NULL,0);if(!bmp)return;
+ HDC dc=CreateCompatibleDC(target);HGDIOBJ old=SelectObject(dc,bmp);
+ Canvas c={dc,{bits,rc.right,rc.bottom}};
+ int mx=planner.mouse_x,my=planner.mouse_y;planner.mouse_x=planner.mouse_y=-1;
+ planner_paint(&c,theme(),-1);
+ planner.mouse_x=mx;planner.mouse_y=my;
+ GdiFlush();SelectObject(dc,old);DeleteDC(dc);
+ HBRUSH brush=CreatePatternBrush(bmp);
+ if(brush){if(field_brush)DeleteObject(field_brush);if(field_bitmap)DeleteObject(field_bitmap);field_brush=brush;field_bitmap=bmp;}
+ else DeleteObject(bmp);
+ field_brush_stale=false;
+}
 static void paint_window(HWND w,HDC target){
  RECT rc;GetClientRect(w,&rc);if(rc.right<=0||rc.bottom<=0)return;
+ if(w==board&&field_brush_stale){refresh_field_brush(target);for(int i=0;i<8;i++)if(fields[i])InvalidateRect(fields[i],NULL,TRUE);}
  BITMAPINFO info={0};info.bmiHeader.biSize=sizeof(BITMAPINFOHEADER);info.bmiHeader.biWidth=rc.right;info.bmiHeader.biHeight=-rc.bottom;
  info.bmiHeader.biPlanes=1;info.bmiHeader.biBitCount=32;info.bmiHeader.biCompression=BI_RGB;
  HDC dc=CreateCompatibleDC(target);void *bits=NULL;HBITMAP bmp=CreateDIBSection(target,&info,DIB_RGB_COLORS,&bits,NULL,0);
@@ -255,7 +278,7 @@ static void place_board(void){
  round_corners(board,width,height);
 }
 static void board_layout(void){
- planner_layout(mask);
+ planner_layout(mask);field_brush_stale=true;
  if(hover_part>=planner.count)hover_part=-1;
  sync_fields();place_board();InvalidateRect(board,NULL,FALSE);
 }
@@ -330,10 +353,16 @@ static LRESULT CALLBACK board_proc(HWND w,UINT msg,WPARAM wp,LPARAM lp){
   }break;
  case WM_COMMAND:
   if(HIWORD(wp)==EN_CHANGE&&!syncing){int slot=LOWORD(wp)-300;
-   if(slot>=0&&slot<5){read_field(slot);if(planner_field_changed(field_ids[slot])){planner_layout(mask);sync_fields();place_board();InvalidateRect(w,NULL,FALSE);}}}
+   if(slot>=0&&slot<5){read_field(slot);InvalidateRect((HWND)lp,NULL,TRUE);
+    if(planner_field_changed(field_ids[slot])){planner_layout(mask);field_brush_stale=true;sync_fields();place_board();InvalidateRect(w,NULL,FALSE);}}}
   return 0;
- case WM_CTLCOLOREDIT:{Palette p=theme();int bg=field_background((HWND)lp);
-  SetTextColor((HDC)wp,rgb(p.ink));SetBkColor((HDC)wp,rgb(bg));SetDCBrushColor((HDC)wp,rgb(bg));return (LRESULT)GetStockObject(DC_BRUSH);}
+ case WM_CTLCOLOREDIT:{Palette p=theme();HDC dc=(HDC)wp;HWND field=(HWND)lp;
+  SetTextColor(dc,rgb(p.ink));
+  if(field_brush){
+   POINT at={0,0};MapWindowPoints(field,board,&at,1);SetBrushOrgEx(dc,-at.x,-at.y,NULL);
+   SetBkMode(dc,TRANSPARENT);return (LRESULT)field_brush;
+  }
+  int bg=field_background(field);SetBkColor(dc,rgb(bg));SetDCBrushColor(dc,rgb(bg));return (LRESULT)GetStockObject(DC_BRUSH);}
  case WM_CLOSE:hide_board();return 0;
  }
  return DefWindowProcW(w,msg,wp,lp);
@@ -352,7 +381,10 @@ static void refresh(int force){
  if(IsWindowVisible(board))board_layout();
  InvalidateRect(pop,NULL,FALSE);
 }
-static DWORD pop_start;
+/* The hover card stays LINGER_MS after the pointer leaves the icon, then fades. */
+enum { LINGER_MS=5000, FADE_IN_MS=150, FADE_OUT_MS=400 };
+static DWORD pop_start,pop_left;
+static bool pop_fading;
 static void popup(void){
  if(IsWindowVisible(board))return;
  update_anchor();
@@ -360,9 +392,9 @@ static void popup(void){
  anchored(width,h,&x,&y,&dx,&dy);
  SetLayeredWindowAttributes(pop,0,0,LWA_ALPHA);
  SetWindowPos(pop,HWND_TOPMOST,x,y,width,h,SWP_NOACTIVATE|SWP_SHOWWINDOW);round_corners(pop,width,h);
- InvalidateRect(pop,NULL,FALSE);pop_start=GetTickCount();SetTimer(owner,3,10,NULL);SetTimer(owner,2,160,NULL);
+ InvalidateRect(pop,NULL,FALSE);pop_start=GetTickCount();pop_left=0;pop_fading=false;SetTimer(owner,3,10,NULL);SetTimer(owner,2,160,NULL);
 }
-static void hidepop(void){ShowWindow(pop,SW_HIDE);KillTimer(owner,2);KillTimer(owner,3);}
+static void hidepop(void){ShowWindow(pop,SW_HIDE);KillTimer(owner,2);KillTimer(owner,3);pop_fading=false;pop_left=0;}
 static void trayadd(void){
  Shell_NotifyIconW(NIM_ADD,&tray);tray.uVersion=NOTIFYICON_VERSION_4;Shell_NotifyIconW(NIM_SETVERSION,&tray);refresh(1);
 }
@@ -386,16 +418,24 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM wp,LPARAM lp){
  case WM_ERASEBKGND:return 1;
  case WM_PAINT:if(w==pop){PAINTSTRUCT ps;HDC dc=BeginPaint(w,&ps);paint_window(w,dc);EndPaint(w,&ps);return 0;}break;
  case WM_NCHITTEST:if(w==pop)return HTTRANSPARENT;break;
- case WM_SETTINGCHANGE:if(w==owner){refresh(1);if(IsWindowVisible(board))InvalidateRect(board,NULL,FALSE);}break;
+ case WM_SETTINGCHANGE:if(w==owner){field_brush_stale=true;refresh(1);if(IsWindowVisible(board))InvalidateRect(board,NULL,FALSE);}break;
  case WM_TIMER:
   if(wp==1)refresh(0);
-  else if(wp==3){float t=(GetTickCount()-pop_start)/150.f;if(t>=1){t=1;KillTimer(owner,3);}SetLayeredWindowAttributes(pop,0,(BYTE)(255*(1-(1-t)*(1-t))),LWA_ALPHA);}
+  else if(wp==3){
+   float t=(GetTickCount()-pop_start)/(float)(pop_fading?FADE_OUT_MS:FADE_IN_MS);if(t>1)t=1;
+   float a=pop_fading?1-t*t:1-(1-t)*(1-t);
+   SetLayeredWindowAttributes(pop,0,(BYTE)(255*a),LWA_ALPHA);
+   if(t>=1){KillTimer(owner,3);if(pop_fading)hidepop();}
+  }
   else{NOTIFYICONIDENTIFIER id={.cbSize=sizeof(id),.hWnd=owner,.uID=1};RECT r;POINT p;GetCursorPos(&p);
-   if(FAILED(Shell_NotifyIconGetRect(&id,&r))||!PtInRect(&r,p))hidepop();}
+   bool over=SUCCEEDED(Shell_NotifyIconGetRect(&id,&r))&&PtInRect(&r,p);DWORD now=GetTickCount();
+   if(over){pop_left=0;if(pop_fading){pop_fading=false;KillTimer(owner,3);SetLayeredWindowAttributes(pop,0,255,LWA_ALPHA);}}
+   else if(!pop_left)pop_left=now;
+   else if(!pop_fading&&now-pop_left>=LINGER_MS){pop_fading=true;pop_start=now;SetTimer(owner,3,10,NULL);}
+  }
   return 0;
  case TRAY:{int e=LOWORD(lp);
   if((e==NIN_POPUPOPEN||e==WM_MOUSEMOVE)&&!IsWindowVisible(pop))popup();
-  if(e==NIN_POPUPCLOSE)hidepop();
   if(e==NIN_SELECT||e==NIN_KEYSELECT){
    hidepop();
    if(IsWindowVisible(board)&&anim_dir>=0)hide_board();

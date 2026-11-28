@@ -8,7 +8,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 ROOT = Path(__file__).resolve().parents[1]
 BUILD = ROOT / 'build'
-FONTS = {'0': str(ROOT/'assets/Vazirmatn-Regular.ttf'), '1': str(ROOT/'assets/Vazirmatn-Bold.ttf'), '2': str(ROOT/'assets/NotoNaskhArabic-Medium.ttf')}
+FONTS = {'0': str(ROOT/'assets/Vazirmatn-Regular.ttf'), '1': str(ROOT/'assets/Vazirmatn-Bold.ttf'), '2': str(ROOT/'assets/Doran-Bold.ttf')}
 
 def compile_tool():
     exe = BUILD/'preview'

@@ -18,7 +18,7 @@ def include(folder):
     for name in ("LICENSE","LICENSE-duktape.txt"):
         shutil.copy2(root/'assets/ical'/name,folder/('ical-'+name))
     shutil.copy2(build/'type.bin',folder/'type.bin')
-    for file in ('Vazirmatn-Regular.ttf','Vazirmatn-Bold.ttf','NotoNaskhArabic-Medium.ttf','OFL.txt','OFL-NotoNaskhArabic.txt','COPYING-events','LICENSE-calendar'):
+    for file in ('Vazirmatn-Regular.ttf','Vazirmatn-Bold.ttf','Doran-Bold.ttf','OFL.txt','COPYING-events','LICENSE-calendar'):
         shutil.copy2(root/'assets'/file,folder/file)
 def archive(name, folder):
     with ZipFile(dist/name,'w',ZIP_DEFLATED,compresslevel=9) as z:

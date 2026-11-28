@@ -9,7 +9,7 @@ static NSString *string(const char *s){return [NSString stringWithUTF8String:s]?
 static NSColor *color(int rgb){return [NSColor colorWithSRGBRed:((rgb>>16)&255)/255.0 green:((rgb>>8)&255)/255.0 blue:(rgb&255)/255.0 alpha:opacity_of(rgb)/255.0];}
 static NSRect frame(Box b){return NSMakeRect(b.x,b.y,b.w,b.h);}
 static NSFont *face(int size,int weight){
- NSString *name=weight==2?@"NotoNaskhArabic-Medium":weight?@"Vazirmatn-Bold":@"Vazirmatn-Regular";
+ NSString *name=weight==2?@"Doran-Bold":weight?@"Vazirmatn-Bold":@"Vazirmatn-Regular";
  return [NSFont fontWithName:name size:size]?:[NSFont systemFontOfSize:size weight:weight==1?NSFontWeightBold:NSFontWeightRegular];
 }
 static void fill(Canvas *c,Box b,int radius,int rgb){
@@ -276,7 +276,7 @@ static void set_mask(unsigned value){
 -(void)menuSettings:(id)s{[self openBoard:GENERAL];}
 -(void)quit:(id)s{[NSApp terminate:nil];}
 -(void)applicationDidFinishLaunching:(NSNotification *)note{
- for(NSString *name in @[@"Vazirmatn-Regular",@"Vazirmatn-Bold",@"NotoNaskhArabic-Medium"]){
+ for(NSString *name in @[@"Vazirmatn-Regular",@"Vazirmatn-Bold",@"Doran-Bold"]){
   NSURL *url=[[NSBundle mainBundle] URLForResource:name withExtension:@"ttf"];
   if(url)CTFontManagerRegisterFontsForURL((__bridge CFURLRef)url,kCTFontManagerScopeProcess,NULL);
  }
@@ -337,9 +337,23 @@ static void set_mask(unsigned value){
  [hover setFrame:NSMakeRect(x,NSMinY(anchor)-h-6,WIDTH,h) display:YES];
  if(!hover.visible){hover.alphaValue=0;[hover orderFrontRegardless];[NSAnimationContext runAnimationGroup:^(NSAnimationContext *ctx){ctx.duration=.15;hover.animator.alphaValue=1;} completionHandler:nil];}
 }
--(void)mouseEntered:(NSEvent *)e{[NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(showHover) object:nil];[self performSelector:@selector(showHover) withObject:nil afterDelay:.35];}
--(void)hideHover{[NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(showHover) object:nil];[hover orderOut:nil];}
--(void)mouseExited:(NSEvent *)e{[self hideHover];}
+-(void)mouseEntered:(NSEvent *)e{
+ [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(fadeHover) object:nil];
+ [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(showHover) object:nil];
+ if(hover.visible){hover.animator.alphaValue=1;return;}
+ [self performSelector:@selector(showHover) withObject:nil afterDelay:.35];
+}
+/* The hover card stays five seconds after the pointer leaves, then fades. */
+-(void)fadeHover{
+ if(!hover.visible)return;
+ [NSAnimationContext runAnimationGroup:^(NSAnimationContext *ctx){ctx.duration=.4;hover.animator.alphaValue=0;}
+  completionHandler:^{if(hover.alphaValue<.01)[hover orderOut:nil];}];
+}
+-(void)hideHover{[NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(showHover) object:nil];[NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(fadeHover) object:nil];[hover orderOut:nil];}
+-(void)mouseExited:(NSEvent *)e{
+ [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(showHover) object:nil];
+ [self performSelector:@selector(fadeHover) withObject:nil afterDelay:5];
+}
 -(void)menuWillOpen:(NSMenu *)m{menuOpen=YES;[self hideHover];}
 -(void)menuDidClose:(NSMenu *)m{menuOpen=NO;}
 -(void)popoverDidClose:(NSNotification *)n{board.hover=-1;}

@@ -1,7 +1,7 @@
 /* Design tokens for RoozPod, shared with the YoRHa Software family.
  *
  * A warm paper base (never pure white or black), soft colour fields painted
- * behind frosted glass panels, a serif face for headings and Vazirmatn for
+ * behind frosted glass panels, Doran for headings and Vazirmatn for
  * everything else. The colour fields and the accent follow the local Solar
  * Hijri season.
  *
@@ -76,7 +76,7 @@ static Palette season_palette(int season,bool dark){
 
 static Palette palette(bool dark){return season_palette(season_of(from_day(PERSIAN,today()).m),dark);}
 
-/* Typography: weights for type(); SERIF is Noto Naskh Arabic Medium. */
+/* Typography: weights for type(). Text is Vazirmatn; SERIF selects Doran Bold for headings. */
 enum { REGULAR=0, BOLD=1, SERIF=2 };
 enum { CAPTION=12, FOOTNOTE=13, BODY=15, HEADLINE=17, TITLE=20, LARGE=24, HERO=44 };
 /* Spacing and shape. */

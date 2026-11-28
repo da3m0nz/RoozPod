@@ -7,9 +7,9 @@ import freetype
 import uharfbuzz as hb
 
 ROOT = Path(__file__).resolve().parents[1]
-# weight 0 regular, 1 bold, 2 serif (Noto Naskh Arabic Medium)
+# weight 0 regular, 1 bold (Vazirmatn), 2 headings (Doran Bold)
 SIZES = [(12,0),(12,1),(13,0),(13,1),(15,0),(15,1),(17,0),(17,1),(20,1),(38,1),(18,2),(20,2),(24,2)]
-FONTS = {0:'Vazirmatn-Regular.ttf',1:'Vazirmatn-Bold.ttf',2:'NotoNaskhArabic-Medium.ttf'}
+FONTS = {0:'Vazirmatn-Regular.ttf',1:'Vazirmatn-Bold.ttf',2:'Doran-Bold.ttf'}
 EVENT_SIZE, EVENT_WIDTH = 15, 286  # keep in sync with src/design.h
 src = ''.join((ROOT/'src'/name).read_text(encoding='utf-8') for name in ('design.h','core.cpp','planner.h','planner_actions.h','feed_state.h','version.h'))
 labels = set(re.findall(r'"([^"\n]*[\u0600-\u06ff][^"\n]*)"',src))

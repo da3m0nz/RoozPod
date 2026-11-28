@@ -135,14 +135,6 @@ static void nav_row(int *y,int id,const char *label){
 }
 
 /* ---------- pages ---------- */
-static void month_subtitle(int first,int last,char *out,size_t n){
- char a[96],b[96];date_label(GREGORIAN,first,0,a,sizeof(a));date_label(GREGORIAN,last,0,b,sizeof(b));
- /* drop the day numbers: "۲۲ نوامبر ۲۰۲۶" -> "نوامبر ۲۰۲۶" */
- const char *ma=strchr(a,' '),*mb=strchr(b,' ');ma=ma?ma+1:a;mb=mb?mb+1:b;
- Date ga=from_day(GREGORIAN,first),gb=from_day(GREGORIAN,last);
- if(ga.y==gb.y){char m[64];snprintf(m,sizeof(m),"%s",ma);char *sp=strrchr(m,' ');if(sp)*sp=0;snprintf(out,n,"%s – %s",m,mb);}
- else snprintf(out,n,"%s – %s",ma,mb);
-}
 static void relative_day(int delta,char *out,size_t n){
  char buf[64];
  if(delta==0)snprintf(buf,sizeof(buf),"امروز");
@@ -160,15 +152,13 @@ static int month_page(unsigned mask,int y){
  Date d=from_day(PERSIAN,v->day);
  int first=v->day-d.d+1,days=0;while(days<31&&from_day(PERSIAN,first+days).m==d.m)days++;
  int offset=(first+2)%7,now=today();
- char title[96],sub[160];
+ char title[96];
  date_label(PERSIAN,first,0,title,sizeof(title));{char *sp=strchr(title,' ');if(sp)memmove(title,sp+1,strlen(sp));}
- month_subtitle(first,first+days-1,sub,sizeof(sub));
  text(box(150,y-4,WIDTH-150-MARGIN,36),title,LARGE,SERIF,INK,LEADING);
- text(box(150,y+30,WIDTH-150-MARGIN,20),sub,CAPTION,REGULAR,MUTED,LEADING);
  icon_button(NEXT_MONTH,box(MARGIN,y+4,32,32),ICON_FORWARD,"ماه بعد");
  button(TODAY_BTN,box(MARGIN+36,y+4,58,32),"امروز",PLAIN);
  icon_button(PREV_MONTH,box(MARGIN+98,y+4,32,32),ICON_BACKWARD,"ماه قبل");
- y+=58;
+ y+=46;
  static const char *wd[]={"ش","ی","د","س","چ","پ","ج"};
  for(int i=0;i<7;i++){int x=MARGIN+(6-i)*CONTENT/7;text(box(x,y,CONTENT/7,18),wd[i],CAPTION,false,i==6?RED:MUTED,CENTER);}
  y+=24;
@@ -325,9 +315,14 @@ static int convert_page(unsigned mask,int y){
   y+=INSET;Part *w=wrapped(MARGIN+INSET,y,CONTENT-2*INSET,out,FOOTNOTE,MUTED);y+=w->bounds.h+INSET;
   planner.parts[ci].bounds.h=y-top;return y;
  }
- int rows=0;for(char *s=out;(s=strstr(s,"   "));s+=3)rows++;
+ int rows=1;for(char *s=out;(s=strstr(s,"   "));s+=3)rows++;
  card(box(MARGIN,y,CONTENT,rows*ROW));
- int k=0;
+ /* The weekday is the same in every calendar, so it is shown once. */
+ char weekday[64]="";{char buf[RP_TEXT];summary(parse_date(v->source,v->date_input),0,buf);sscanf(buf,"%63[^\n]",weekday);}
+ text(box(WIDTH-MARGIN-INSET-80,y,80,ROW),"روز هفته",BODY,REGULAR,MUTED,LEADING);
+ text(box(MARGIN+INSET,y,CONTENT-2*INSET-90,ROW),weekday,HEADLINE,BOLD,ACCENT,TRAILING);
+ y+=ROW;
+ int k=1;
  for(char *line=strtok(out,"\n");line;line=strtok(NULL,"\n")){
   char *val=strstr(line,"   ");if(!val)continue;*val=0;val+=3;
   if(k)rule(y);
