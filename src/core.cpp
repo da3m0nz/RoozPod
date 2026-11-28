@@ -5,6 +5,7 @@
 #include <time.h>
 typedef struct {int cal,group,rule,y,m,d,nth,weekday,offset,holiday; const char *title;} Event;
 #include "tables.h"
+#include "sky.h"
 template<class T, size_t N>
 constexpr int count_of(const T (&)[N]) noexcept { return static_cast<int>(N); }
 const char *group_names[]={"رویدادهای شخصی","رویدادهای تقویم رسمی ایران","رویدادهای ایران باستان","رویدادهای بین‌المللی","رویدادهای شیعی","اصناف و مشاغل"};
@@ -168,8 +169,69 @@ void summary(int j,unsigned mask,char out[RP_TEXT]){
   }
   for(const Event& e:events)if(e.group==g && matches(&e,j))event_line(e.title);
  }
+ /* After the events, so a long day keeps its events and shortens the sky. */
+ if(!(mask&NO_SKY))sky_summary(j,out);
  size_t n=strlen(out);if(n && out[n-1]=='\n')out[n-1]=0;
 }
+/* ---------- sky ---------- */
+static const char *signs[]={"حمل","ثور","جوزا","سرطان","اسد","سنبله","میزان","عقرب","قوس","جدی","دلو","حوت"};
+static const char *animals[]={"موش","گاو","پلنگ","خرگوش","نهنگ","مار","اسب","گوسفند","میمون","مرغ","سگ","خوک"};
+static void clock_text(time_t t,char *out,size_t n){
+ t+=30;struct tm l=*localtime(&t);char raw[16];snprintf(raw,sizeof(raw),"%02d:%02d",l.tm_hour,l.tm_min);persian_text(raw,out,n);
+}
+static void sky_line(char *out,const char *text){
+ char fa[512];persian_text(text,fa,sizeof(fa));append(out,"• ");append(out,fa);append(out,"\n");
+}
+void sky_summary(int j,char out[RP_TEXT]){
+ Date p=from_day(PERSIAN,j),g=from_day(GREGORIAN,j);if(!p.y)return;
+ struct tm civil={};civil.tm_year=g.y-1900;civil.tm_mon=g.m-1;civil.tm_mday=g.d;civil.tm_isdst=-1;
+ time_t from=mktime(&civil);civil.tm_mday++;civil.tm_isdst=-1;time_t until=mktime(&civil);
+ if(from==(time_t)-1||until<=from)return;
+ append(out,"# آسمان\n");
+ char line[512],a[32],b[32];
+ /* Order: the moment-bound facts first, so a full card keeps them. */
+ /* Equinoxes and solstices. */
+ static const char *seasons[]={"لحظهٔ تحویل سال","آغاز تابستان (انقلاب تابستانی)","آغاز پاییز (اعتدال پاییزی)","آغاز زمستان (انقلاب زمستانی)"};
+ for(int q=0;q<4;q++){time_t t=sky::season_start(g.y,q);
+  if(t>=from&&t<until){clock_text(t,a,sizeof(a));
+   if(q==0)snprintf(line,sizeof(line),"%s %d: ساعت %s",seasons[0],p.m==1?p.y:p.y+1,a);
+   else snprintf(line,sizeof(line),"%s: ساعت %s",seasons[q],a);
+   sky_line(out,line);}}
+ /* Moon's sign, its change during the day, and Qamar dar Aqrab. */
+ auto sign_at=[](time_t t){return (int)(sky::moon_longitude(sky::jde(t))/30)%12;};
+ int s0=sign_at(from),s1=sign_at(until-1);time_t change=0;
+ if(s0!=s1)for(time_t t=from;t<until;t+=3600){time_t n=t+3600<until?t+3600:until;
+  if(sign_at(t)!=sign_at(n)){change=sky::crossing(t,n,[&](time_t x){return sign_at(x)==sign_at(t);});break;}}
+ if(change){clock_text(change,a,sizeof(a));snprintf(line,sizeof(line),"ماه در برج %s، از ساعت %s در برج %s",signs[s0],a,signs[s1]);}
+ else snprintf(line,sizeof(line),"ماه در برج %s",signs[s0]);
+ char moon_line[512];snprintf(moon_line,sizeof(moon_line),"%s",line);
+ if(s0==7||s1==7){
+  if(s0==7&&s1==7)snprintf(line,sizeof(line),"قمر در عقرب، تمام روز");
+  else if(s1==7){clock_text(change,a,sizeof(a));snprintf(line,sizeof(line),"قمر در عقرب، از ساعت %s",a);}
+  else{clock_text(change,b,sizeof(b));snprintf(line,sizeof(line),"قمر در عقرب، تا ساعت %s",b);}
+  sky_line(out,line);
+ }
+ /* Moon phase at noon; principal phases that fall in the day. The line starts
+    with \x01 and the elongation in three digits for the phase drawing. */
+ time_t noon=from+(until-from)/2;double e=sky::elongation(noon);
+ static const char *phases[]={"محاق","هلال افزاینده","تربیع اول","کوژ افزاینده","بدر","کوژ کاهنده","تربیع دوم","هلال کاهنده"};
+ const char *named=NULL;time_t when=0;
+ for(int q=0;q<4&&!named;q++){
+  double target=q*90.0;
+  auto before=[&](time_t t){return sky::norm(sky::elongation(t)-target+180)<180;};
+  for(time_t t=from;t<until;t+=3600){time_t n=t+3600<until?t+3600:until;
+   if(before(t)&&!before(n)&&sky::norm(sky::elongation(n)-target)<20){when=sky::crossing(t,n,before);named=q==0?"ماه نو":q==1?"تربیع اول":q==2?"ماه کامل (بدر)":"تربیع دوم";break;}}
+ }
+ int lit=(int)lround((1-cos(sky::rad(e)))*50);
+ if(named){clock_text(when,a,sizeof(a));snprintf(line,sizeof(line),"\x01%03d%s در ساعت %s",(int)e,named,a);}
+ else snprintf(line,sizeof(line),"\x01%03d%s · %d٪ روشن",(int)e,phases[(int)(sky::norm(e+22.5)/45)%8],lit);
+ {char fa[512];persian_text(line+4,fa,sizeof(fa));char head[8];memcpy(head,line,4);head[4]=0;
+  append(out,"• ");append(out,head);append(out,fa);append(out,"\n");}
+ /* Sun's sign follows the Solar Hijri month; the animal year turns at Nowruz. */
+ snprintf(line,sizeof(line),"خورشید در برج %s · سال %s",signs[p.m-1],animals[(p.y+5)%12]);sky_line(out,line);
+ sky_line(out,moon_line);
+}
+
 int parse_date(int cal,const char *input){
  char ascii[64];size_t n=0;
  for(const unsigned char *p=(const unsigned char*)input;*p;p++){

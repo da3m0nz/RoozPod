@@ -75,6 +75,7 @@ int main(int argc,char **argv){
   int pg=MONTH;for(int i=0;i<PAGE_COUNT;i++)if(!strcmp(page,names[i]))pg=i;
   planner.day=start;planner.appearance=0;planner.alert=1;planner.mouse_x=planner.mouse_y=-1;
   if(getenv("RP_CAL"))planner.cal=atoi(getenv("RP_CAL"));
+  if(getenv("RP_DAY"))planner.day=start+atoi(getenv("RP_DAY"));
   if(getenv("RP_MOUSE")){planner.mouse_x=200;planner.mouse_y=atoi(getenv("RP_MOUSE"));}
   open_page(pg);
   if(argc>6)snprintf(planner.query,sizeof(planner.query),"%s",argv[6]);

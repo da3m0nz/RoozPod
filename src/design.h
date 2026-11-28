@@ -84,7 +84,7 @@ static void icon(Canvas *c,int kind,int cx,int cy,int rgb,int background){
 
 static const char *setting_names[]={"شمسی","میلادی","قمری","نمایش رویدادها","رویدادهای تقویم رسمی ایران",
  "رویدادهای ایران باستان","رویدادهای بین‌المللی","نشان دادن تعطیلات رسمی","رویدادهای شخصی","رویدادهای شیعی",
- "اصناف و مشاغل","نام دری ماه‌های شمسی","نام انگلیسی ماه‌های میلادی"};
+ "اصناف و مشاغل","نام دری ماه‌های شمسی","نام انگلیسی ماه‌های میلادی","اطلاعات نجومی"};
 static int is_category(int i){return i==4||i==5||i==6||i==8||i==9||i==10;}
 
 static void numeric_date(int cal,int j,char out[32]){
@@ -95,6 +95,26 @@ static void numeric_date(int cal,int j,char out[32]){
 
 /* The value part of a summary line such as "میلادی   ۲۸ نوامبر ۲۰۲۶". */
 static const char *date_value(const char *line){const char *v=strstr(line,"   ");return v?v+3:NULL;}
+
+/* The Moon as seen from the northern hemisphere for an elongation from the
+   Sun in degrees (0 new, 90 first quarter, 180 full), with an exact terminator. */
+static int pixel_density(Canvas*);
+static void moon_phase(Canvas *c,int cx,int cy,int r,int elongation,Palette p){
+ int d=pixel_density(c)>=2?2:1,n=2*r*d;uint32_t *px=(uint32_t*)calloc((size_t)n*n,4);if(!px)return;
+ int lit=p.dark?0xf1e6cf:0xb89a5c,dark=p.dark?0x4a4540:0xd9d2c4;
+ double ce=cos(elongation*3.14159265358979/180);bool waxing=elongation<180;
+ for(int y=0;y<n;y++)for(int x=0;x<n;x++){
+  int on=0,cover=0;
+  for(int sy=0;sy<4;sy++)for(int sx=0;sx<4;sx++){
+   double u=(x+(sx+.5)/4)/n*2-1,v=(y+(sy+.5)/4)/n*2-1;if(u*u+v*v>1)continue;cover++;
+   double edge=ce*sqrt(1-v*v);if(waxing?u>=edge:-u>=edge)on++;
+  }
+  if(!cover)continue;
+  int col=mix_color(dark,lit,cover?on/(float)cover:0);unsigned a=cover*255/16;
+  px[y*n+x]=(a<<24)|((((col>>16)&255)*a/255)<<16)|((((col>>8)&255)*a/255)<<8)|((col&255)*a/255);
+ }
+ image_pixels(c,box(cx-r,cy-r,2*r,2*r),px,n,n);free(px);
+}
 
 /* Event text column width, shared with tools/type_atlas.py (EVENT_WIDTH). */
 enum { EVENT_WIDTH=286 };
@@ -119,10 +139,14 @@ static int details_block(Canvas *c,int x,int y,int w,const char *text,Palette p,
    y+=24;continue;
   }
   const char *title=!strncmp(line,"• ",4)?line+4:line;
+  int phase=-1;   /* "\x01NNN" marks the Moon line with its elongation */
+  if(title[0]=='\x01'&&title[1]&&title[2]&&title[3]){phase=(title[1]-'0')*100+(title[2]-'0')*10+(title[3]-'0');title+=4;}
   int h=type(c,box(x,0,EVENT_WIDTH,0),title,BODY,REGULAR,p.ink,LEADING,true);
   if(h<22)h=22;
   if(y-top+h+30>limit){hidden++;continue;}
-  if(draw){circle(c,x+w-4,y+11,3,p.accent);type(c,box(x+w-14-EVENT_WIDTH,y,EVENT_WIDTH,h),title,BODY,REGULAR,p.ink,LEADING,true);}
+  if(draw){
+   if(phase>=0)moon_phase(c,x+w-6,y+11,7,phase,p);else circle(c,x+w-4,y+11,3,p.accent);
+   type(c,box(x+w-16-EVENT_WIDTH,y,EVENT_WIDTH,h),title,BODY,REGULAR,p.ink,LEADING,true);}
   y+=h+6;events++;
  }
  if(hidden){

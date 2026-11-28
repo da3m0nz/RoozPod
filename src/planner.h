@@ -198,7 +198,7 @@ static int month_page(unsigned mask,int y){
    size_t n=strlen(others);snprintf(others+n,sizeof(others)-n,"%s%s",k++?" · ":"",val);
   }}
  if(*others){text(box(MARGIN+INSET,y,CONTENT-2*INSET,20),others,FOOTNOTE,REGULAR,MUTED,LEADING);y+=24;}
- int limit=640-y-60;if(limit<120)limit=120;
+ int limit=840-y-60;if(limit<120)limit=120;
  int h=details_block(measure,MARGIN+INSET,y,CONTENT-2*INSET,v->details,season_palette(0,false),false,limit);
  if(h>0){y+=8;rule(y);y+=12;add(DETAILS,0,box(MARGIN+INSET,y,CONTENT-2*INSET,limit));y+=h;}
  else if(mask&8){y+=8;rule(y);y+=10;text(box(MARGIN+INSET,y,CONTENT-2*INSET,22),"رویدادی برای این روز ثبت نشده است.",FOOTNOTE,REGULAR,MUTED,LEADING);y+=24;}
@@ -362,13 +362,14 @@ static int general_page(unsigned mask,int y){
 
 static int calendars_page(unsigned mask,int y){
  static const struct {const char *title;int count;int options[3];} groups[]={
-  {"نمایش تاریخ",3,{0,1,2}},{"نام ماه‌ها",2,{11,12}},{"تعطیلات",1,{7}}};
- for(int g=0;g<3;g++){
+  {"نمایش تاریخ",3,{0,1,2}},{"نام ماه‌ها",2,{11,12}},{"تعطیلات",1,{7}},{"آسمان",1,{13}}};
+ for(int g=0;g<4;g++){
   section(&y,groups[g].title);
   card(box(MARGIN,y,CONTENT,groups[g].count*ROW));
   for(int k=0;k<groups[g].count;k++){
    int i=groups[g].options[k];if(k)rule(y);
-   switch_row(&y,OPTION_FIRST+i,setting_names[i],(mask>>i)&1,true);
+   /* Option 13 is a "hide" bit, so its switch shows the inverse. */
+   switch_row(&y,OPTION_FIRST+i,setting_names[i],i==13?!((mask>>i)&1):(mask>>i)&1,true);
   }
   y+=16;
  }

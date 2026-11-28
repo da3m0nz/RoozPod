@@ -73,7 +73,7 @@ static void planner_action(Platform p,int id,unsigned mask){
   numeric_date(v->source,j?j:v->day,v->date_input);v->fields_dirty=true;
  }
  else if(id==TODAY_INPUT){numeric_date(v->source,today(),v->date_input);v->fields_dirty=true;}
- else if(id>=OPTION_FIRST&&id<OPTION_FIRST+13)p.set_mask(mask^(1u<<(id-OPTION_FIRST)));
+ else if(id>=OPTION_FIRST&&id<OPTION_FIRST+14)p.set_mask(mask^(1u<<(id-OPTION_FIRST)));
 }
 
 /* Default action for the Return key in a field. */

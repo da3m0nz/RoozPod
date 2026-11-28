@@ -32,5 +32,11 @@ int main(void){
   {2026,4,3,"جمعهٔ نیک"},{2026,5,25,"روز یادبود"},{2026,9,7,"روز کارگر"},{2026,7,4,"استقلال آمریکا"},{2026,1,19,"مارتین لوتر کینگ"}};
  for(int i=0;i<9;i++){summary(to_day(GREGORIAN,(Date){us[i].y,us[i].m,us[i].d}),8|64,text);assert(strstr(text,us[i].title));}
  summary(to_day(GREGORIAN,(Date){2026,4,12}),8|64,text);assert(!strstr(text,"عید پاک"));
+ /* Sky: Nowruz moment (TZ=UTC in CI: 2026-03-20 14:46), new moon, Qamar dar Aqrab, animal year, switch. */
+ summary(to_day(GREGORIAN,(Date){2026,3,20}),0,text);assert(strstr(text,"آسمان")&&strstr(text,"تحویل سال ۱۴۰۵")&&strstr(text,"سال مار"));
+ summary(to_day(GREGORIAN,(Date){2026,3,21}),0,text);assert(strstr(text,"سال اسب")&&strstr(text,"برج حمل"));
+ summary(to_day(GREGORIAN,(Date){2026,12,9}),0,text);assert(strstr(text,"ماه نو"));
+ summary(to_day(GREGORIAN,(Date){2026,12,9}),NO_SKY,text);assert(!strstr(text,"آسمان"));
+ int aqrab=0;for(int k=0;k<30;k++){summary(j+k,0,text);if(strstr(text,"قمر در عقرب"))aqrab++;}assert(aqrab>=2&&aqrab<=4);
  return 0;
 }

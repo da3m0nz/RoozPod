@@ -5,7 +5,8 @@
 extern "C" {
 #endif
 enum { PERSIAN, GREGORIAN, HIJRI };
-enum { RP_TEXT = 16384, ALL_OPTIONS = 2047, DARI = 2048, ENGLISH_MONTH = 4096, PREF_MASK = 8191 };
+/* NO_SKY hides the sky section; it is a "hide" bit so saved preferences keep it shown. */
+enum { RP_TEXT = 16384, ALL_OPTIONS = 2047, DARI = 2048, ENGLISH_MONTH = 4096, NO_SKY = 8192, PREF_MASK = 16383 };
 typedef struct {int y,m,d;} Date;
 extern const char *group_names[6];
 void display_preferences(unsigned mask);
@@ -24,6 +25,8 @@ void date_label(int cal,int j,int numeric,char *out,size_t size);
 void event_search(const char *query,int start,unsigned mask,char out[RP_TEXT]);
 void persian_text(const char *s,char *out,size_t n);
 void summary(int j,unsigned mask,char out[RP_TEXT]);
+/* Sky lines for day j ("# آسمان" group), appended to out. */
+void sky_summary(int j,char out[RP_TEXT]);
 int parse_date(int cal,const char *input);
 void convert(int cal,const char *input,char out[RP_TEXT]);
 #ifdef __cplusplus
