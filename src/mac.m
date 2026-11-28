@@ -16,7 +16,20 @@ static void stroke(Canvas*c,int x,int y,int x2,int y2,int rgb,int width){
  NSBezierPath *p=[NSBezierPath new];p.lineWidth=width;p.lineCapStyle=NSLineCapStyleRound;[color(rgb) setStroke];
  [p moveToPoint:NSMakePoint(x,y)];[p lineToPoint:NSMakePoint(x2,y2)];[p stroke];
 }
+static int pixel_density(Canvas*c){return NSGraphicsContext.currentContext.CGContext && CGContextConvertSizeToDeviceSpace(NSGraphicsContext.currentContext.CGContext,CGSizeMake(1,1)).width>1.4?2:1;}
+static void image_pixels(Canvas*c,Box b,const uint32_t *pixels,int w,int h){
+ CGColorSpaceRef space=CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+ CFDataRef data=CFDataCreate(NULL,(const UInt8*)pixels,(size_t)w*h*4);
+ CGDataProviderRef src=CGDataProviderCreateWithCFData(data);CFRelease(data);
+ CGImageRef img=CGImageCreate(w,h,8,32,w*4,space,kCGBitmapByteOrder32Little|kCGImageAlphaPremultipliedFirst,src,NULL,false,kCGRenderingIntentDefault);
+ if(img){CGContextRef ctx=NSGraphicsContext.currentContext.CGContext;CGContextSaveGState(ctx);
+  CGContextTranslateCTM(ctx,b.x,b.y+b.h);CGContextScaleCTM(ctx,1,-1);
+  CGContextDrawImage(ctx,CGRectMake(0,0,b.w,b.h),img);CGContextRestoreGState(ctx);CGImageRelease(img);}
+ CGDataProviderRelease(src);CGColorSpaceRelease(space);
+}
+#include "typography.h"
 static int type(Canvas*c,Box b,const char *s,int size,bool bold,int rgb,int align,bool wrap){
+ int rendered=shared_type(c,b,s,size,bold,rgb,align,wrap);if(rendered>=0)return rendered;
  NSMutableParagraphStyle *p=[NSMutableParagraphStyle new];p.baseWritingDirection=NSWritingDirectionRightToLeft;
  p.alignment=align==CENTER?NSTextAlignmentCenter:align==LEADING?NSTextAlignmentRight:NSTextAlignmentLeft;
  p.lineBreakMode=wrap?NSLineBreakByWordWrapping:NSLineBreakByTruncatingTail;
@@ -27,6 +40,16 @@ static int type(Canvas*c,Box b,const char *s,int size,bool bold,int rgb,int alig
   [str drawWithRect:r options:opts attributes:attrs];}
  return (int)h;
 }
+@interface DateInput : NSTextField
+@end
+@implementation DateInput
+-(BOOL)isFlipped{return YES;}
+-(void)drawRect:(NSRect)r{
+ if(self.currentEditor){[super drawRect:r];return;}
+ BOOL dark=[[self.effectiveAppearance bestMatchFromAppearancesWithNames:@[NSAppearanceNameAqua,NSAppearanceNameDarkAqua]] isEqual:NSAppearanceNameDarkAqua];
+ Canvas canvas={0};type(&canvas,box(0,0,306,32),self.stringValue.UTF8String,21,true,palette(dark).ink,CENTER,false);
+}
+@end
 @class RoozPod;
 @interface Sheet : NSView
 @property(nonatomic,weak) RoozPod *controller;
@@ -55,6 +78,7 @@ static int type(Canvas*c,Box b,const char *s,int size,bool bold,int rgb,int alig
 -(void)paint:(Sheet *)view;
 @end
 @implementation Sheet
+-(BOOL)acceptsFirstResponder{return YES;}
 -(BOOL)isFlipped{return YES;}
 -(void)drawRect:(NSRect)rect{[self.controller paint:self];}
 -(BOOL)mouseDownCanMoveWindow{return YES;}
@@ -77,6 +101,7 @@ static int type(Canvas*c,Box b,const char *s,int size,bool bold,int rgb,int alig
   NSURL *url=[[NSBundle mainBundle] URLForResource:name withExtension:@"ttf"];
   if(url)CTFontManagerRegisterFontsForURL((__bridge CFURLRef)url,kCTFontManagerScopeProcess,NULL);
  }
+ NSURL *atlasURL=[NSBundle.mainBundle URLForResource:@"type" withExtension:@"bin"];if(atlasURL)load_atlas(fopen(atlasURL.fileSystemRepresentation,"rb"));
  NSUserDefaults *prefs=NSUserDefaults.standardUserDefaults;
  [prefs registerDefaults:@{@"display":@255}];mask=(unsigned)[prefs integerForKey:@"display"]&255;
  item=[NSStatusBar.systemStatusBar statusItemWithLength:27];
@@ -148,12 +173,12 @@ static int type(Canvas*c,Box b,const char *s,int size,bool bold,int rgb,int alig
 -(void)openConverter:(id)sender{
  if(!converter){converter=[self window:CONVERTER];
   for(int i=0;i<3;i++)[self add:SOURCE+i to:converter page:CONVERTER title:string(calnames[i])];
-  input=[[NSTextField alloc] initWithFrame:NSMakeRect(37,218,306,33)];input.bordered=NO;input.drawsBackground=NO;
+  input=[[DateInput alloc] initWithFrame:NSMakeRect(37,217,306,32)];input.bordered=NO;input.drawsBackground=NO;
   input.font=face(21,YES);input.alignment=NSTextAlignmentCenter;input.baseWritingDirection=NSWritingDirectionLeftToRight;
   input.focusRingType=NSFocusRingTypeNone;[input setAccessibilityLabel:@"سال / ماه / روز"];
   input.delegate=self;[converter.contentView addSubview:input];[self setSource:PERSIAN];
  }
- [NSApp activateIgnoringOtherApps:YES];[converter makeKeyAndOrderFront:nil];
+ [NSApp activateIgnoringOtherApps:YES];[converter makeKeyAndOrderFront:nil];[converter makeFirstResponder:converter.contentView];
 }
 -(void)controlTextDidChange:(NSNotification*)n{[converter.contentView setNeedsDisplay:YES];}
 -(void)quit:(id)sender{[NSApp terminate:nil];}

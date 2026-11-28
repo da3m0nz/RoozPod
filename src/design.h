@@ -10,30 +10,27 @@ enum { HOVER, SETTINGS, CONVERTER };
 enum { LEADING, CENTER, TRAILING };
 enum { CLOSE=20, SOURCE=10 };
 typedef struct {int x,y,w,h;} Box;
-typedef struct {int paper,card,ink,muted,edge,accent,tint,off,disabled;} Palette;
-static Palette palette(bool dark){
- return dark?(Palette){0x26231f,0x302c26,0xf6f0e5,0xcfc1ac,0x443d33,0xa07040,0x503d2c,0x585147,0xa29888}:
- (Palette){0xf8f5ee,0xfffdf8,0x322c25,0x766852,0xe5ddce,0x895c34,0xf1e3ce,0xc8c1b4,0x8d8375};
-}
 typedef struct Canvas Canvas;
 static void fill(Canvas*,Box,int radius,int rgb);
 static void stroke(Canvas*,int,int,int,int,int rgb,int width);
 static int type(Canvas*,Box,const char*,int size,bool bold,int rgb,int align,bool wrap);
 static Box box(int x,int y,int w,int h){return (Box){x,y,w,h};}
+#include "seasons.h"
 static void divider(Canvas *c,int x,int y,int w,int color){fill(c,box(x,y,w,1),0,color);}
-static void calendar_mark(Canvas *c,int x,int y){
- fill(c,box(x,y+4,32,30),7,0xe9c57e); fill(c,box(x+2,y+6,28,26),5,0x493b2d);
- divider(c,x+2,y+13,28,0xe9c57e);
- fill(c,box(x+8,y,3,9),1,0xe9c57e);fill(c,box(x+21,y,3,9),1,0xe9c57e);
- for(int i=0;i<3;i++)fill(c,box(x+7+7*i,y+20,3,3),1,0xe9c57e);
+static void calendar_mark(Canvas*c,int x,int y,Palette p){
+ int rim=mix_color(p.middle,0xffffff,.65f),face=mix_color(p.start,p.card,.62f);
+ fill(c,box(x+2,y+3,34,34),10,mix_color(p.start,p.mark,.2f));
+ fill(c,box(x,y,34,34),10,rim);fill(c,box(x+1,y+1,32,32),9,face);
+ fill(c,box(x+8,y-1,3,6),2,rim);fill(c,box(x+23,y-1,3,6),2,rim);
+ type(c,box(x+4,y+3,26,27),"۷",17,true,p.mark,CENTER,false);
+ stroke(c,x+25,y+27,x+29,y+23,mix_color(p.start,p.mark,.40f),2);
 }
-static void header(Canvas *c,const char *title){
- fill(c,box(0,0,WIDTH,87),0,0x493b2d);
- calendar_mark(c,WIDTH-58,26);
- type(c,box(62,14,WIDTH-137,23),"روزپاد",13,false,0xead6b5,LEADING,false);
- type(c,box(62,35,WIDTH-137,39),title,25,true,0xffffff,LEADING,false);
- fill(c,box(20,26,32,32),16,0x605143);
- stroke(c,31,37,41,47,0xf4e9d8,2);stroke(c,41,37,31,47,0xf4e9d8,2);
+static void header(Canvas *c,const char *title,Palette p){
+ seasonal_surface(c,box(0,0,WIDTH,87),p);calendar_mark(c,WIDTH-58,25,p);
+ type(c,box(62,14,WIDTH-137,23),"روزپاد",13,false,p.mark,LEADING,false);
+ type(c,box(62,35,WIDTH-137,39),title,25,true,p.ink,LEADING,false);
+ fill(c,box(20,26,32,32),16,mix_color(p.start,p.card,.50f));
+ stroke(c,31,37,41,47,p.ink,2);stroke(c,41,37,31,47,p.ink,2);
 }
 static const int option_y[]={127,169,211,304,346,388,430,504};
 static const char *setting_names[]={"شمسی","میلادی","قمری","نمایش مناسبت‌ها","ایرانی","ایران باستان","جهانی","اعلام تعطیلی رسمی"};
@@ -44,7 +41,7 @@ static Box action_box(int page,int action){
  return box(0,0,0,0);
 }
 static void settings_page(Canvas*c,unsigned mask,Palette p){
- fill(c,box(0,0,WIDTH,SETTINGS_H),0,p.paper);header(c,"تنظیمات");
+ fill(c,box(0,0,WIDTH,SETTINGS_H),0,p.paper);header(c,"تنظیمات",p);
  type(c,box(23,94,334,28),"تقویم‌های نمایشی",14,true,p.muted,LEADING,false);
  type(c,box(23,270,334,28),"مناسبت‌ها",14,true,p.muted,LEADING,false);
  fill(c,box(20,125,340,130),12,p.card);fill(c,box(20,302,340,172),12,p.card);
@@ -69,11 +66,11 @@ static void date_row(Canvas*c,int y,char *line,Palette p){
  type(c,box(37,y,228,39),value,16,true,p.ink,TRAILING,false);
 }
 static void converter_page(Canvas*c,int source,const char *input,Palette p){
- fill(c,box(0,0,WIDTH,CONVERTER_H),0,p.paper);header(c,"تبدیل تاریخ");
+ fill(c,box(0,0,WIDTH,CONVERTER_H),0,p.paper);header(c,"تبدیل تاریخ",p);
  type(c,box(24,96,332,25),"تقویم مبدأ",14,true,p.muted,LEADING,false);
  fill(c,box(20,125,340,42),11,p.edge);
  for(int i=0;i<3;i++){Box b=action_box(CONVERTER,SOURCE+i);if(i==source)fill(c,b,8,p.accent);
-  type(c,b,calnames[i],15,i==source,i==source?0xffffff:p.ink,CENTER,false);}
+  type(c,b,calnames[i],15,i==source,i==source?p.onAccent:p.ink,CENTER,false);}
  type(c,box(24,181,332,25),"سال / ماه / روز",14,true,p.muted,LEADING,false);
  fill(c,box(20,211,340,45),10,p.accent);fill(c,box(22,213,336,41),8,p.card);
  fill(c,box(20,272,340,84),12,p.card);
@@ -96,11 +93,11 @@ static int hover_page(Canvas*c,const char *data,Palette p,bool draw){
  for(int i=0;i<nd;i++)rows[nr++]=dates[i];
  int y=nr?50+nr*30+15:59;
  if(draw){
-  fill(c,box(0,0,WIDTH,y),0,p.card);
+  seasonal_surface(c,box(0,0,WIDTH,y),p);
   type(c,box(102,13,252,32),weekday,20,true,p.ink,LEADING,false);
   char number[32]="";
   if(primary){const char *v=strstr(primary,"   ")+3;size_t n=strcspn(v," ");if(n<sizeof(number)){memcpy(number,v,n);number[n]=0;}}
-  type(c,box(20,18,76,y-33),number,53,false,p.accent,CENTER,false);
+  type(c,box(20,18,76,y-33),number,53,false,p.mark,CENTER,false);
   for(int i=0;i<nr;i++){
    char *v=strstr(rows[i],"   ");*v=0;v+=3;
    int cal=!strcmp(rows[i],calnames[0])?0:!strcmp(rows[i],calnames[1])?1:2;

@@ -37,7 +37,18 @@ static void stroke(Canvas*c,int x,int y,int x2,int y2,int color,int width){
  HPEN p=CreatePen(PS_SOLID,scale(width),rgb(color));HGDIOBJ old=SelectObject(c->dc,p);
  MoveToEx(c->dc,scale(x),scale(y),NULL);LineTo(c->dc,scale(x2),scale(y2));SelectObject(c->dc,old);DeleteObject(p);
 }
+static int pixel_density(Canvas*c){return dpi>=144?2:1;}
+static void image_pixels(Canvas*c,Box b,const uint32_t *pixels,int w,int h){
+ BITMAPINFO info={0};info.bmiHeader.biSize=sizeof(BITMAPINFOHEADER);info.bmiHeader.biWidth=w;info.bmiHeader.biHeight=-h;
+ info.bmiHeader.biPlanes=1;info.bmiHeader.biBitCount=32;info.bmiHeader.biCompression=BI_RGB;
+ HDC dc=CreateCompatibleDC(c->dc);void *bits=NULL;HBITMAP bm=CreateDIBSection(dc,&info,DIB_RGB_COLORS,&bits,NULL,0);
+ if(bm){memcpy(bits,pixels,(size_t)w*h*4);HGDIOBJ old=SelectObject(dc,bm);
+  BLENDFUNCTION blend={AC_SRC_OVER,0,255,AC_SRC_ALPHA};GdiAlphaBlend(c->dc,scale(b.x),scale(b.y),scale(b.w),scale(b.h),dc,0,0,w,h,blend);
+  SelectObject(dc,old);DeleteObject(bm);}DeleteDC(dc);
+}
+#include "typography.h"
 static int type(Canvas*c,Box b,const char *s,int size,bool bold,int color,int align,bool wrap){
+ int rendered=shared_type(c,b,s,size,bold,color,align,wrap);if(rendered>=0)return rendered;
  wchar_t text[2048];wide(s,text,2048);HDC dc=c->dc;HGDIOBJ old=SelectObject(dc,face(size,bold));
  UINT flags=DT_NOPREFIX|DT_RTLREADING|(align==CENTER?DT_CENTER:align==LEADING?DT_RIGHT:DT_LEFT);
  flags|=wrap?DT_WORDBREAK:DT_SINGLELINE;RECT r=rect(b),m=r;DrawTextW(dc,text,-1,&m,flags|DT_CALCRECT);
@@ -87,6 +98,16 @@ static void addbutton(int action,const char *name){
  hit[action]=CreateWindowExW(0,L"BUTTON",label,WS_CHILD|WS_VISIBLE|WS_TABSTOP|BS_OWNERDRAW,scale(b.x),scale(b.y),scale(b.w),scale(b.h),panel,(HMENU)(INT_PTR)(100+action),instance,NULL);
 }
 static void syncbuttons(void){for(int i=4;i<7;i++)EnableWindow(hit[i],(mask&8)!=0);}
+static WNDPROC edit_proc;
+static LRESULT CALLBACK date_edit(HWND w,UINT msg,WPARAM wp,LPARAM lp){
+ if((msg==WM_PAINT||msg==WM_PRINTCLIENT)&&GetFocus()!=w){
+  PAINTSTRUCT ps;HDC dc=msg==WM_PAINT?BeginPaint(w,&ps):(HDC)wp;
+  Canvas c={dc};Palette p=theme();Box b=box(0,0,306,32);fill(&c,b,0,p.card);type(&c,b,input,21,true,p.ink,CENTER,false);
+  if(msg==WM_PAINT)EndPaint(w,&ps);return 0;
+ }
+ LRESULT r=CallWindowProcW(edit_proc,w,msg,wp,lp);
+ if(msg==WM_KILLFOCUS||msg==WM_SETFOCUS)InvalidateRect(w,NULL,FALSE);return r;
+}
 static void showpanel(int kind){
  hidepop();if(panel && mode==kind){SetForegroundWindow(panel);return;}
  if(panel)DestroyWindow(panel);mode=kind;memset(hit,0,sizeof(hit));
@@ -98,6 +119,7 @@ static void showpanel(int kind){
  else{
   for(int i=0;i<3;i++)addbutton(SOURCE+i,calnames[i]);input[0]=0;
   field=CreateWindowExW(0,L"EDIT",L"",WS_CHILD|WS_VISIBLE|WS_TABSTOP|ES_CENTER|ES_AUTOHSCROLL,scale(37),scale(217),scale(306),scale(32),panel,(HMENU)300,instance,NULL);
+  edit_proc=(WNDPROC)SetWindowLongPtrW(field,GWLP_WNDPROC,(LONG_PTR)date_edit);
   SendMessageW(field,WM_SETFONT,(WPARAM)face(21,true),TRUE);SendMessageW(field,EM_SETLIMITTEXT,70,0);set_source(PERSIAN);
  }
  ShowWindow(panel,SW_SHOW);SetForegroundWindow(panel);
@@ -168,6 +190,8 @@ int WINAPI wWinMain(HINSTANCE h,HINSTANCE prev,LPWSTR cmd,int show){
   wchar_t *file=fontpath[i];GetModuleFileNameW(NULL,file,MAX_PATH);wchar_t *end=wcsrchr(file,L'\\');
   if(end&&SUCCEEDED(StringCchCopyW(end+1,MAX_PATH-(end+1-file),i?L"Vazirmatn-Bold.ttf":L"Vazirmatn-Regular.ttf")))AddFontResourceExW(file,FR_PRIVATE,NULL);
  }
+ wchar_t atlaspath[MAX_PATH];GetModuleFileNameW(NULL,atlaspath,MAX_PATH);wchar_t *end=wcsrchr(atlaspath,L'\\');
+ if(end&&SUCCEEDED(StringCchCopyW(end+1,MAX_PATH-(end+1-atlaspath),L"type.bin")))load_atlas(_wfopen(atlaspath,L"rb"));
  mask=setting(L"Software\\RoozPod",L"Display",255)&255;
  WNDCLASSW cls={.lpfnWndProc=proc,.hInstance=h,.hCursor=LoadCursor(NULL,IDC_ARROW),.lpszClassName=L"RoozPodWindow",.style=CS_DROPSHADOW};RegisterClassW(&cls);
  cls.lpszClassName=L"RoozPodHover";RegisterClassW(&cls);

@@ -6,6 +6,7 @@ os.chdir(root)
 def run(*args, cwd=None):subprocess.run(args,cwd=cwd,check=True)
 run(sys.executable,'tools/generate.py')
 run(sys.executable,'tools/icons.py')
+run(sys.executable,'tools/type_atlas.py')
 if sys.platform=='win32':
     zig=os.environ.get('ZIG','zig')
     (root/'build/Windows').mkdir(exist_ok=True)
