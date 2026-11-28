@@ -1,5 +1,6 @@
 """Package binaries compiled from src. Run from any directory."""
 import os
+import re
 import plistlib
 import shutil
 import struct
@@ -17,7 +18,7 @@ def include(folder):
     for name in ("LICENSE","LICENSE-duktape.txt"):
         shutil.copy2(root/'assets/ical'/name,folder/('ical-'+name))
     shutil.copy2(build/'type.bin',folder/'type.bin')
-    for file in ('Vazirmatn-Regular.ttf','Vazirmatn-Bold.ttf','OFL.txt','COPYING-events','LICENSE-calendar'):
+    for file in ('Vazirmatn-Regular.ttf','Vazirmatn-Bold.ttf','NotoNaskhArabic-Medium.ttf','OFL.txt','OFL-NotoNaskhArabic.txt','COPYING-events','LICENSE-calendar'):
         shutil.copy2(root/'assets'/file,folder/file)
 def archive(name, folder):
     with ZipFile(dist/name,'w',ZIP_DEFLATED,compresslevel=9) as z:
@@ -36,8 +37,11 @@ if 'mac' in sys.argv:
     for f in (build/'icons').glob('[01]-*.png'):shutil.copy2(f,icons)
     include(resources)
     Image.open(build/'icons/launcher.png').save(resources/'RoozPod.icns')
+    header=(root/'src/version.h').read_text(encoding='utf-8')
+    define=lambda k:re.search(r'#define '+k+r' "([^"]*)"',header).group(1)
+    version=define('RP_VERSION')
     with (app/'Contents/Info.plist').open('wb') as f:
-        plistlib.dump(dict(CFBundleExecutable='RoozPod',CFBundleName='RoozPod',CFBundleDisplayName='روزپاد',CFBundleIdentifier='io.github.da3m0nz.RoozPod',CFBundleIconFile='RoozPod.icns',CFBundlePackageType='APPL',CFBundleVersion='6',CFBundleShortVersionString='1.0.0',LSMinimumSystemVersion='12.0',LSUIElement=True,NSHighResolutionCapable=True),f)
+        plistlib.dump(dict(CFBundleExecutable='RoozPod',CFBundleName='RoozPod',CFBundleDisplayName='روزپاد',CFBundleIdentifier='io.github.da3m0nz.RoozPod',CFBundleIconFile='RoozPod.icns',CFBundlePackageType='APPL',CFBundleVersion=version,CFBundleShortVersionString=version,NSHumanReadableCopyright=f"{define('RP_PUBLISHER')} © {define('RP_YEAR')}",LSMinimumSystemVersion='12.0',LSUIElement=True,NSHighResolutionCapable=True),f)
     binary=app/'Contents/MacOS/RoozPod'
     binary.parent.mkdir()
     slices=[(build/f'RoozPod-{arch}').read_bytes() for arch in ('x86_64','aarch64')]

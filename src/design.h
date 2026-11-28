@@ -6,7 +6,11 @@
 #include <string.h>
 #include <stdio.h>
 #include <stdbool.h>
+#include <math.h>
+#include <stdint.h>
+#include <stdlib.h>
 #include "theme.h"
+#include "version.h"
 
 enum { WIDTH=360, CONTENT=WIDTH-2*MARGIN };
 enum { LEADING, CENTER, TRAILING };
@@ -14,8 +18,40 @@ typedef struct {int x,y,w,h;} Box;
 typedef struct Canvas Canvas;
 static void fill(Canvas*,Box,int radius,int rgb);
 static void stroke(Canvas*,int,int,int,int,int rgb,int width);
-static int type(Canvas*,Box,const char*,int size,bool bold,int rgb,int align,bool wrap);
+/* A one-point border just inside a rounded rectangle. */
+static void outline(Canvas*,Box,int radius,int rgb);
+/* Soft radial light centred on (cx,cy), clipped to a rounded rectangle; with
+   `ring` only the border of that rectangle is lit. */
+static void glow(Canvas*,Box clip,int radius,int cx,int cy,int reach,int rgb,bool ring);
+static void image_pixels(Canvas*,Box,const uint32_t*,int,int);
+static int type(Canvas*,Box,const char*,int size,int weight,int rgb,int align,bool wrap);
 static Box box(int x,int y,int w,int h){return (Box){x,y,w,h};}
+static bool inside(Box b,int x,int y){return x>=b.x&&y>=b.y&&x<b.x+b.w&&y<b.y+b.h;}
+
+/* Colour fields behind the glass: two large, very soft blobs on the paper. */
+static void backdrop(Canvas *c,Box b,Palette p){
+ static uint32_t *px;static int cw,ch,key=-1;
+ int k=p.season*2+p.dark;
+ if(!px||cw!=b.w||ch!=b.h||key!=k){
+  uint32_t *n=(uint32_t*)realloc(px,(size_t)b.w*b.h*4);if(!n){fill(c,b,0,p.paper);return;}
+  px=n;cw=b.w;ch=b.h;key=k;
+  float r=b.w*1.05f,ax=b.w*.08f,ay=-b.w*.25f,bx=b.w*1.02f,by=b.h+b.w*.12f;
+  for(int y=0;y<b.h;y++)for(int x=0;x<b.w;x++){
+   float d1=((x-ax)*(x-ax)+(y-ay)*(y-ay))/(r*r),d2=((x-bx)*(x-bx)+(y-by)*(y-by))/(r*r);
+   float w1=expf(-2.4f*d1)*p.fieldAlpha/255.f,w2=expf(-2.4f*d2)*p.fieldAlpha/255.f*.85f;
+   int col=mix_color(p.paper,p.field[0],w1);col=mix_color(col,p.field[1],w2);
+   px[y*b.w+x]=0xff000000u|(unsigned)col;
+  }
+ }
+ image_pixels(c,b,px,cw,ch);
+}
+/* Frosted panel: soft shadow, translucent fill and a bright edge. */
+static void glass(Canvas *c,Box b,int radius,Palette p){
+ for(int i=3;i>=1;i--)fill(c,box(b.x-i*2,b.y+i*3,b.w+i*4,b.h+i*2),radius+i*2,with_alpha(p.shade,p.dark?16:7));
+ fill(c,b,radius,p.glass);
+ outline(c,b,radius,p.glassEdge);
+}
+static void glass_thin(Canvas *c,Box b,int radius,Palette p){fill(c,b,radius,p.glassThin);outline(c,b,radius,p.glassEdge);}
 
 static void circle(Canvas *c,int cx,int cy,int r,int rgb){fill(c,box(cx-r,cy-r,2*r,2*r),r,rgb);}
 static void divider(Canvas *c,int x,int y,int w,int rgb){fill(c,box(x,y,w,1),0,rgb);}
@@ -73,29 +109,34 @@ static int details_block(Canvas *c,int x,int y,int w,const char *text,Palette p,
   if(date_value(line))continue;               /* calendar rows are drawn by the caller */
   if(!strncmp(line,"● ",4)){
    if(draw){fill(c,box(x,y,w,30),8,p.redTint);circle(c,x+w-14,y+15,4,p.red);
-    type(c,box(x+10,y,w-34,30),line+4,FOOTNOTE,true,p.red,LEADING,false);}
+    type(c,box(x+10,y,w-34,30),line+4,FOOTNOTE,BOLD,p.red,LEADING,false);}
    y+=38;continue;
   }
   if(!strncmp(line,"# ",2)){
    if(y-top+60>limit){hidden++;continue;}
    if(y>top)y+=6;
-   if(draw)type(c,box(x,y,w,20),line+2,CAPTION,true,p.muted,LEADING,false);
+   if(draw)type(c,box(x,y,w,20),line+2,CAPTION,BOLD,p.muted,LEADING,false);
    y+=24;continue;
   }
   const char *title=!strncmp(line,"• ",4)?line+4:line;
-  int h=type(c,box(x,0,EVENT_WIDTH,0),title,BODY,false,p.ink,LEADING,true);
+  int h=type(c,box(x,0,EVENT_WIDTH,0),title,BODY,REGULAR,p.ink,LEADING,true);
   if(h<22)h=22;
   if(y-top+h+30>limit){hidden++;continue;}
-  if(draw){circle(c,x+w-4,y+11,3,p.accent);type(c,box(x+w-14-EVENT_WIDTH,y,EVENT_WIDTH,h),title,BODY,false,p.ink,LEADING,true);}
+  if(draw){circle(c,x+w-4,y+11,3,p.accent);type(c,box(x+w-14-EVENT_WIDTH,y,EVENT_WIDTH,h),title,BODY,REGULAR,p.ink,LEADING,true);}
   y+=h+6;events++;
  }
  if(hidden){
   char more[96],fa[160];snprintf(more,sizeof(more),"و %d مورد دیگر",hidden);persian_text(more,fa,sizeof(fa));
-  if(draw)type(c,box(x,y,w,22),fa,FOOTNOTE,false,p.muted,LEADING,false);
+  if(draw)type(c,box(x,y,w,22),fa,FOOTNOTE,REGULAR,p.muted,LEADING,false);
   y+=24;
  }
  (void)events;
  return y-top;
+}
+
+/* Day of the Persian month with two digits, as on the tray icon: "۰۷". */
+static void day_two_digits(int j,char out[32]){
+ char buf[8];snprintf(buf,sizeof(buf),"%02d",from_day(PERSIAN,j).d);persian_text(buf,out,32);
 }
 
 /* Floating card shown while the pointer rests on the tray or menu bar icon. */
@@ -107,24 +148,25 @@ static int hover_page(Canvas *c,const char *data,Palette p,bool draw){
   if(!index){snprintf(weekday,sizeof(weekday),"%s",line);continue;}
   if(date_value(line)&&nr<3)rows[nr++]=line;
  }
- if(draw)fill(c,box(0,0,WIDTH,2000),0,p.card);
- char number[32]="";day_number(today(),number);
- if(draw){
-  fill(c,box(MARGIN,16,68,68),16,p.tint);
-  type(c,box(MARGIN,16,68,68),number,HERO,true,p.accent,CENTER,false);
-  type(c,box(100,14,WIDTH-100-MARGIN,28),weekday,TITLE,true,p.ink,LEADING,false);
- }
- int y=44;
+ int y=50;
+ for(int i=0;i<nr;i++)y+=i?20:24;
+ if(y<16+72)y=16+72;
+ int top=y+14;
+ int rest=details_block(c,MARGIN,top+14,CONTENT,data,p,false,420);
+ int height=(rest>0?top+14+rest:y)+12;
+ if(!draw)return height;
+ backdrop(c,box(0,0,WIDTH,height),p);
+ fill(c,box(0,0,WIDTH,height),0,with_alpha(p.paper,p.dark?60:70));
+ char number[32];day_two_digits(today(),number);
+ glass(c,box(MARGIN,16,72,72),20,p);
+ type(c,box(MARGIN,16,72,72),number,HERO-6,BOLD,p.accent,CENTER,false);
+ type(c,box(104,14,WIDTH-104-MARGIN,32),weekday,TITLE,SERIF,p.ink,LEADING,false);
+ int ry=50;
  for(int i=0;i<nr;i++){
-  if(draw)type(c,box(100,y,WIDTH-100-MARGIN,22),date_value(rows[i]),i?FOOTNOTE:BODY,i==0,i?p.muted:p.ink,LEADING,false);
-  y+=i?20:24;
+  type(c,box(104,ry,WIDTH-104-MARGIN,i?20:22),date_value(rows[i]),i?FOOTNOTE:BODY,i==0,i?p.muted:p.ink,LEADING,false);
+  ry+=i?20:24;
  }
- if(y<92)y=92;
- int rest=details_block(c,MARGIN,y+12,CONTENT,data,p,false,420);
- if(rest>0){
-  if(draw){divider(c,MARGIN,y,CONTENT,p.edge);details_block(c,MARGIN,y+12,CONTENT,data,p,true,420);}
-  y+=12+rest;
- }
- return y+6;
+ if(rest>0){divider(c,MARGIN,top,CONTENT,p.edge);details_block(c,MARGIN,top+14,CONTENT,data,p,true,420);}
+ return height;
 }
 #endif

@@ -20,8 +20,9 @@ static unsigned mask=ALL_OPTIONS;
 static int lastday,lastdark=-1,dpi=96,hover_part=-1,pressed_part=-1,field_page=-1;
 static DWORD hidden_at;
 static char snapshot[RP_TEXT];
-static HFONT faces[64][2];
-static wchar_t fontpath[2][MAX_PATH];
+static HFONT faces[64][3];
+static wchar_t fontpath[3][MAX_PATH];
+static const wchar_t *font_files[3]={L"Vazirmatn-Regular.ttf",L"Vazirmatn-Bold.ttf",L"NotoNaskhArabic-Medium.ttf"};
 static Canvas measure_canvas;
 
 static int scale(int n){return MulDiv(n,dpi,96);}
@@ -29,10 +30,11 @@ static int unscale(int n){return MulDiv(n,96,dpi);}
 static float factor(void){return dpi/96.f;}
 static COLORREF rgb(int n){return RGB((n>>16)&255,(n>>8)&255,n&255);}
 static void wide(const char *s,wchar_t *w,int n){if(!MultiByteToWideChar(CP_UTF8,0,s,-1,w,n))w[0]=0;}
-static HFONT face(int size,bool bold){
+static HFONT face(int size,int weight){
  if(size<1||size>63)size=BODY;
- HFONT *f=&faces[size][bold];
- if(!*f)*f=CreateFontW(-scale(size),0,0,0,bold?700:400,0,0,0,DEFAULT_CHARSET,OUT_TT_PRECIS,0,CLEARTYPE_QUALITY,0,L"Vazirmatn");
+ if(weight<0||weight>2)weight=0;
+ HFONT *f=&faces[size][weight];
+ if(!*f)*f=CreateFontW(-scale(size),0,0,0,weight==1?700:weight==2?500:400,0,0,0,DEFAULT_CHARSET,OUT_TT_PRECIS,0,CLEARTYPE_QUALITY,0,weight==2?L"Noto Naskh Arabic":L"Vazirmatn");
  return *f;
 }
 
@@ -45,20 +47,28 @@ static void stroke(Canvas *c,int x,int y,int x2,int y2,int color,int width){
  if(!c||!c->r.px)return;GdiFlush();float s=factor();
  raster_line(&c->r,x*s,y*s,x2*s,y2*s,width*s,color);
 }
+static void outline(Canvas *c,Box b,int radius,int color){
+ if(!c||!c->r.px)return;GdiFlush();float s=factor();
+ raster_outline(&c->r,b.x*s,b.y*s,b.w*s,b.h*s,radius*s,s<1?1:s,color);
+}
+static void glow(Canvas *c,Box b,int radius,int cx,int cy,int reach,int color,bool ring){
+ if(!c||!c->r.px)return;GdiFlush();float s=factor();
+ raster_glow(&c->r,b.x*s,b.y*s,b.w*s,b.h*s,radius*s,cx*s,cy*s,reach*s,color,ring,s<1?1:s);
+}
 static int pixel_density(Canvas *c){(void)c;return dpi>=144?2:1;}
 static void image_pixels(Canvas *c,Box b,const uint32_t *pixels,int w,int h){
  if(!c||!c->r.px)return;GdiFlush();
  raster_image(&c->r,scale(b.x),scale(b.y),scale(b.x+b.w)-scale(b.x),scale(b.y+b.h)-scale(b.y),pixels,w,h);
 }
 #include "typography.h"
-static int type(Canvas *c,Box b,const char *s,int size,bool bold,int color,int align,bool wrap){
+static int type(Canvas *c,Box b,const char *s,int size,int bold,int color,int align,bool wrap){
  if(!c)c=&measure_canvas;
  int rendered=shared_type(c,b,s,size,bold,color,align,wrap);if(rendered>=0)return rendered;
  wchar_t text[2048];wide(s,text,2048);HDC dc=c->dc;HGDIOBJ old=SelectObject(dc,face(size,bold));
  UINT flags=DT_NOPREFIX|DT_RTLREADING|(align==CENTER?DT_CENTER:align==LEADING?DT_RIGHT:DT_LEFT);
  flags|=wrap?DT_WORDBREAK:DT_SINGLELINE;
  RECT r={scale(b.x),scale(b.y),scale(b.x+b.w),scale(b.y+b.h)},m=r;DrawTextW(dc,text,-1,&m,flags|DT_CALCRECT);
- if(b.h&&c->r.px){GdiFlush();SetBkMode(dc,TRANSPARENT);SetTextColor(dc,rgb(color));
+ if(b.h&&c->r.px){GdiFlush();SetBkMode(dc,TRANSPARENT);SetTextColor(dc,rgb(color&0xffffff));
   DrawTextW(dc,text,-1,&r,flags|(wrap?0:DT_VCENTER|DT_END_ELLIPSIS));}
  SelectObject(dc,old);return unscale(m.bottom-m.top);
 }
@@ -186,37 +196,67 @@ static void sync_fields(void){
    wchar_t cue[256];wide(a->text,cue,256);SendMessageW(fields[i],0x1501/*EM_SETCUEBANNER*/,TRUE,(LPARAM)cue);
    size_t cap;const char *value=field_buffer(a->id,&cap);put_text(fields[i],value?value:"");
   }
+  else if(planner.fields_dirty){size_t cap;const char *value=field_buffer(a->id,&cap);put_text(fields[i],value?value:"");}
   SetWindowPos(fields[i],NULL,scale(b.x),scale(b.y),scale(b.w),scale(b.h),SWP_NOZORDER|SWP_NOACTIVATE);
  }
+ planner.fields_dirty=false;
 }
+/* Edit controls cannot be translucent; paint them with the colour the glass
+   has over the paper so they blend into the panel behind them. */
 static int field_background(HWND w){
- Palette p=theme();
- for(int i=0;i<5;i++)if(fields[i]==w)return field_ids[i]==TITLE_FIELD||field_ids[i]==FEEDS_FIELD?p.card:p.well;
- return p.card;
+ Palette p=theme();int panel=mix_color(p.paper,p.glass&0xffffff,opacity_of(p.glass)/255.f);
+ for(int i=0;i<5;i++)if(fields[i]==w&&field_ids[i]!=TITLE_FIELD&&field_ids[i]!=FEEDS_FIELD)
+  return mix_color(p.paper,p.glassThin&0xffffff,opacity_of(p.glassThin)/255.f);
+ return panel;
 }
 
 /* ---------- flyout ---------- */
 static RECT anchor;
+/* Where a window of this size sits next to the notification area: above a
+   bottom taskbar, below a top one, beside a vertical one. `dx,dy` point away
+   from the taskbar, for the opening slide. */
+static void anchored(int width,int height,int *x,int *y,int *dx,int *dy){
+ MONITORINFO mi={.cbSize=sizeof(mi)};GetMonitorInfoW(MonitorFromRect(&anchor,MONITOR_DEFAULTTONEAREST),&mi);
+ RECT work=mi.rcWork,full=mi.rcMonitor;int gap=scale(12);
+ int cx=(anchor.left+anchor.right)/2,cy=(anchor.top+anchor.bottom)/2;
+ *dx=0;*dy=-1;
+ if(work.left>full.left&&cx<work.left){*x=work.left+gap;*y=cy-height/2;*dx=1;*dy=0;}
+ else if(work.right<full.right&&cx>work.right){*x=work.right-width-gap;*y=cy-height/2;*dx=-1;*dy=0;}
+ else if(work.top>full.top&&cy<work.top){*x=cx-width/2;*y=work.top+gap;*dy=1;}
+ else{*x=cx-width/2;*y=work.bottom-height-gap;}
+ if(*x>work.right-width-gap)*x=work.right-width-gap;
+ if(*x<work.left+gap)*x=work.left+gap;
+ if(*y>work.bottom-height-gap)*y=work.bottom-height-gap;
+ if(*y<work.top+gap)*y=work.top+gap;
+}
+static void update_anchor(void){
+ NOTIFYICONIDENTIFIER id={.cbSize=sizeof(id),.hWnd=owner,.uID=1};
+ if(FAILED(Shell_NotifyIconGetRect(&id,&anchor))){POINT p;GetCursorPos(&p);anchor=(RECT){p.x,p.y,p.x+1,p.y+1};}
+}
+
+/* Opening and closing: a short fade with a slide away from the taskbar. */
+enum { OPEN_MS=200, CLOSE_MS=140, SLIDE=14 };
+static int anim_dir;          /* 1 opening, -1 closing, 0 idle */
+static DWORD anim_start;
+static int board_x,board_y,slide_x,slide_y;
 static void place_board(void){
  int width=scale(WIDTH),height=scale(planner.height);
- MONITORINFO mi={.cbSize=sizeof(mi)};GetMonitorInfoW(MonitorFromRect(&anchor,MONITOR_DEFAULTTONEAREST),&mi);
- RECT work=mi.rcWork,full=mi.rcMonitor;int gap=scale(12),x,y;
- int cx=(anchor.left+anchor.right)/2,cy=(anchor.top+anchor.bottom)/2;
- if(work.left>full.left&&cx<work.left){x=work.left+gap;y=cy-height/2;}            /* taskbar on the left */
- else if(work.right<full.right&&cx>work.right){x=work.right-width-gap;y=cy-height/2;}
- else if(work.top>full.top&&cy<work.top){x=cx-width/2;y=work.top+gap;}
- else{x=cx-width/2;y=work.bottom-height-gap;}
- if(x>work.right-width-gap)x=work.right-width-gap;
- if(x<work.left+gap)x=work.left+gap;
- if(y>work.bottom-height-gap)y=work.bottom-height-gap;
- if(y<work.top+gap)y=work.top+gap;
- SetWindowPos(board,HWND_TOPMOST,x,y,width,height,SWP_NOACTIVATE);
+ anchored(width,height,&board_x,&board_y,&slide_x,&slide_y);
+ float t=1;
+ if(anim_dir){t=(GetTickCount()-anim_start)/(float)(anim_dir>0?OPEN_MS:CLOSE_MS);if(t>1)t=1;if(anim_dir<0)t=1-t;}
+ float ease=1-(1-t)*(1-t)*(1-t);
+ int off=(int)((1-ease)*scale(SLIDE));
+ SetWindowPos(board,HWND_TOPMOST,board_x-slide_x*off,board_y-slide_y*off,width,height,SWP_NOACTIVATE);
+ SetLayeredWindowAttributes(board,0,(BYTE)(255*ease),LWA_ALPHA);
  round_corners(board,width,height);
 }
 static void board_layout(void){
  planner_layout(mask);
  if(hover_part>=planner.count)hover_part=-1;
  sync_fields();place_board();InvalidateRect(board,NULL,FALSE);
+}
+static void animate(int dir){
+ anim_dir=dir;anim_start=GetTickCount();SetTimer(board,1,10,NULL);place_board();
 }
 static void perform(int id){
  for(int i=0;i<5;i++)read_field(i);
@@ -229,29 +269,47 @@ static void perform(int id){
   SetFocus(board);
  }
 }
+static void hidepop(void);
 static void open_board(int page){
- if(!IsWindowVisible(board)||page!=planner.page)open_page(page);
+ bool visible=IsWindowVisible(board)&&anim_dir>=0;
+ if(!visible||page!=planner.page)open_page(page);
  if(page==MONTH)planner.day=planner.day?planner.day:today();
- NOTIFYICONIDENTIFIER id={.cbSize=sizeof(id),.hWnd=owner,.uID=1};
- if(FAILED(Shell_NotifyIconGetRect(&id,&anchor))){POINT p;GetCursorPos(&p);anchor=(RECT){p.x,p.y,p.x+1,p.y+1};}
+ update_anchor();hidepop();
+ planner.mouse_x=planner.mouse_y=-1;
+ if(!visible)anim_dir=1,anim_start=GetTickCount();
  board_layout();ShowWindow(board,SW_SHOW);SetForegroundWindow(board);
+ if(!visible)SetTimer(board,1,10,NULL);
  for(int i=0;i<5;i++)if(fields[i]){SetFocus(fields[i]);return;}
  SetFocus(board);
 }
-static void hide_board(void){if(IsWindowVisible(board)){ShowWindow(board,SW_HIDE);hidden_at=GetTickCount();}}
+static void hide_board(void){
+ if(IsWindowVisible(board)&&anim_dir>=0){hidden_at=GetTickCount();animate(-1);}
+}
 
+static void track_mouse(HWND w,LPARAM lp){
+ planner.mouse_x=unscale(GET_X_LPARAM(lp));planner.mouse_y=unscale(GET_Y_LPARAM(lp));
+}
 static LRESULT CALLBACK board_proc(HWND w,UINT msg,WPARAM wp,LPARAM lp){
  switch(msg){
  case WM_ERASEBKGND:return 1;
  case WM_PAINT:{PAINTSTRUCT ps;HDC dc=BeginPaint(w,&ps);paint_window(w,dc);EndPaint(w,&ps);return 0;}
  case WM_ACTIVATE:if(LOWORD(wp)==WA_INACTIVE)hide_board();return 0;
+ case WM_TIMER:
+  if(wp==1){
+   DWORD length=anim_dir>0?OPEN_MS:CLOSE_MS;bool done=GetTickCount()-anim_start>=length;
+   if(done&&anim_dir<0){KillTimer(w,1);anim_dir=0;ShowWindow(w,SW_HIDE);SetLayeredWindowAttributes(w,0,255,LWA_ALPHA);return 0;}
+   place_board();
+   if(done){KillTimer(w,1);anim_dir=0;place_board();}
+  }
+  return 0;
  case WM_MOUSEMOVE:{
-  int hit=planner_hit(unscale(GET_X_LPARAM(lp)),unscale(GET_Y_LPARAM(lp)));
-  if(hit!=hover_part){hover_part=hit;InvalidateRect(w,NULL,FALSE);}
+  track_mouse(w,lp);
+  int hit=planner_hit(planner.mouse_x,planner.mouse_y);
+  hover_part=hit;InvalidateRect(w,NULL,FALSE);
   TRACKMOUSEEVENT t={sizeof(t),TME_LEAVE,w,0};TrackMouseEvent(&t);
   SetCursor(LoadCursor(NULL,hit>=0?IDC_HAND:IDC_ARROW));return 0;}
  case WM_SETCURSOR:if(LOWORD(lp)==HTCLIENT&&(HWND)wp==w)return TRUE;break;
- case WM_MOUSELEAVE:hover_part=-1;InvalidateRect(w,NULL,FALSE);return 0;
+ case WM_MOUSELEAVE:hover_part=-1;planner.mouse_x=planner.mouse_y=-1;InvalidateRect(w,NULL,FALSE);return 0;
  case WM_LBUTTONDOWN:pressed_part=planner_hit(unscale(GET_X_LPARAM(lp)),unscale(GET_Y_LPARAM(lp)));SetFocus(w);return 0;
  case WM_LBUTTONUP:{
   int hit=planner_hit(unscale(GET_X_LPARAM(lp)),unscale(GET_Y_LPARAM(lp)));
@@ -290,16 +348,17 @@ static void refresh(int force){
  if(IsWindowVisible(board))board_layout();
  InvalidateRect(pop,NULL,FALSE);
 }
+static DWORD pop_start;
 static void popup(void){
  if(IsWindowVisible(board))return;
- POINT p;GetCursorPos(&p);MONITORINFO mi={.cbSize=sizeof(mi)};GetMonitorInfoW(MonitorFromPoint(p,MONITOR_DEFAULTTONEAREST),&mi);
- int h=scale(hover_page(&measure_canvas,snapshot,theme(),false));
- int width=scale(WIDTH),x=max(mi.rcWork.left,min(p.x-width/2,mi.rcWork.right-width));
- int y=p.y-h-scale(12);if(y<mi.rcWork.top)y=min(mi.rcWork.bottom-h,p.y+scale(18));
+ update_anchor();
+ int h=scale(hover_page(&measure_canvas,snapshot,theme(),false)),width=scale(WIDTH),x,y,dx,dy;
+ anchored(width,h,&x,&y,&dx,&dy);
+ SetLayeredWindowAttributes(pop,0,0,LWA_ALPHA);
  SetWindowPos(pop,HWND_TOPMOST,x,y,width,h,SWP_NOACTIVATE|SWP_SHOWWINDOW);round_corners(pop,width,h);
- InvalidateRect(pop,NULL,FALSE);SetTimer(owner,2,160,NULL);
+ InvalidateRect(pop,NULL,FALSE);pop_start=GetTickCount();SetTimer(owner,3,10,NULL);SetTimer(owner,2,160,NULL);
 }
-static void hidepop(void){ShowWindow(pop,SW_HIDE);KillTimer(owner,2);}
+static void hidepop(void){ShowWindow(pop,SW_HIDE);KillTimer(owner,2);KillTimer(owner,3);}
 static void trayadd(void){
  Shell_NotifyIconW(NIM_ADD,&tray);tray.uVersion=NOTIFYICON_VERSION_4;Shell_NotifyIconW(NIM_SETVERSION,&tray);refresh(1);
 }
@@ -326,6 +385,7 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM wp,LPARAM lp){
  case WM_SETTINGCHANGE:if(w==owner){refresh(1);if(IsWindowVisible(board))InvalidateRect(board,NULL,FALSE);}break;
  case WM_TIMER:
   if(wp==1)refresh(0);
+  else if(wp==3){float t=(GetTickCount()-pop_start)/150.f;if(t>=1){t=1;KillTimer(owner,3);}SetLayeredWindowAttributes(pop,0,(BYTE)(255*(1-(1-t)*(1-t))),LWA_ALPHA);}
   else{NOTIFYICONIDENTIFIER id={.cbSize=sizeof(id),.hWnd=owner,.uID=1};RECT r;POINT p;GetCursorPos(&p);
    if(FAILED(Shell_NotifyIconGetRect(&id,&r))||!PtInRect(&r,p))hidepop();}
   return 0;
@@ -334,7 +394,7 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM wp,LPARAM lp){
   if(e==NIN_POPUPCLOSE)hidepop();
   if(e==NIN_SELECT||e==NIN_KEYSELECT){
    hidepop();
-   if(IsWindowVisible(board))hide_board();
+   if(IsWindowVisible(board)&&anim_dir>=0)hide_board();
    else if(GetTickCount()-hidden_at>300)open_board(MONTH);
    return 0;}
   if(e==WM_CONTEXTMENU){hidepop();hide_board();context_menu();}
@@ -352,21 +412,21 @@ int WINAPI wWinMain(HINSTANCE h,HINSTANCE prev,LPWSTR cmd,int show){
  (void)prev;(void)show;instance=h;SetProcessDPIAware();
  HDC screen=GetDC(NULL);dpi=GetDeviceCaps(screen,LOGPIXELSY);ReleaseDC(NULL,screen);
  HANDLE lock=CreateMutexW(NULL,TRUE,L"Local\\RoozPod.Tray");if(!lock||GetLastError()==ERROR_ALREADY_EXISTS)return 0;
- for(int i=0;i<2;i++){
+ for(int i=0;i<3;i++){
   wchar_t *file=fontpath[i];GetModuleFileNameW(NULL,file,MAX_PATH);wchar_t *end=wcsrchr(file,L'\\');
-  if(end&&SUCCEEDED(StringCchCopyW(end+1,MAX_PATH-(end+1-file),i?L"Vazirmatn-Bold.ttf":L"Vazirmatn-Regular.ttf")))AddFontResourceExW(file,FR_PRIVATE,NULL);
+  if(end&&SUCCEEDED(StringCchCopyW(end+1,MAX_PATH-(end+1-file),font_files[i])))AddFontResourceExW(file,FR_PRIVATE,NULL);
  }
  wchar_t atlaspath[MAX_PATH];GetModuleFileNameW(NULL,atlaspath,MAX_PATH);wchar_t *end=wcsrchr(atlaspath,L'\\');
  if(end&&SUCCEEDED(StringCchCopyW(end+1,MAX_PATH-(end+1-atlaspath),L"type.bin")))load_atlas(_wfopen(atlaspath,L"rb"));
- measure_canvas.dc=CreateCompatibleDC(NULL);measure=&measure_canvas;
+ measure_canvas.dc=CreateCompatibleDC(NULL);measure=&measure_canvas;planner.mouse_x=planner.mouse_y=-1;
  mask=setting(feed_key,L"Display4",(setting(feed_key,L"Display",255)&255)|1792)&PREF_MASK;
  restore_plan();display_preferences(mask);restore_links();
  WNDCLASSW cls={.lpfnWndProc=proc,.hInstance=h,.hCursor=LoadCursor(NULL,IDC_ARROW),.lpszClassName=L"RoozPodWindow",.style=CS_DROPSHADOW};
  RegisterClassW(&cls);cls.lpszClassName=L"RoozPodHover";RegisterClassW(&cls);
  cls.lpfnWndProc=board_proc;cls.lpszClassName=L"RoozPodBoard";RegisterClassW(&cls);
  owner=CreateWindowW(L"RoozPodWindow",L"روزپاد",WS_OVERLAPPED,0,0,0,0,NULL,NULL,h,NULL);
- pop=CreateWindowExW(WS_EX_NOACTIVATE|WS_EX_TOOLWINDOW|WS_EX_TRANSPARENT,L"RoozPodHover",L"",WS_POPUP,0,0,0,0,NULL,NULL,h,NULL);
- board=CreateWindowExW(WS_EX_TOOLWINDOW|WS_EX_TOPMOST,L"RoozPodBoard",L"روزپاد",WS_POPUP|WS_CLIPCHILDREN,0,0,0,0,owner,NULL,h,NULL);
+ pop=CreateWindowExW(WS_EX_NOACTIVATE|WS_EX_TOOLWINDOW|WS_EX_TRANSPARENT|WS_EX_LAYERED,L"RoozPodHover",L"",WS_POPUP,0,0,0,0,NULL,NULL,h,NULL);
+ board=CreateWindowExW(WS_EX_TOOLWINDOW|WS_EX_TOPMOST|WS_EX_LAYERED,L"RoozPodBoard",L"روزپاد",WS_POPUP|WS_CLIPCHILDREN,0,0,0,0,owner,NULL,h,NULL);
  tray.cbSize=sizeof(tray);tray.hWnd=owner;tray.uID=1;tray.uFlags=NIF_MESSAGE|NIF_ICON|NIF_TIP;tray.uCallbackMessage=TRAY;
  StringCchCopyW(tray.szTip,128,L"روزپاد");tray.hIcon=LoadIconW(h,MAKEINTRESOURCEW(101));
  recreated=RegisterWindowMessageW(L"TaskbarCreated");trayadd();SetTimer(owner,1,10000,NULL);
@@ -375,7 +435,7 @@ int WINAPI wWinMain(HINSTANCE h,HINSTANCE prev,LPWSTR cmd,int show){
  if(flag){int page=page_named(flag+7);if(page>=0)open_board(page);}
  MSG msg;
  while(GetMessageW(&msg,NULL,0,0)>0){TranslateMessage(&msg);DispatchMessageW(&msg);}
- for(int i=0;i<64;i++)for(int j=0;j<2;j++)if(faces[i][j])DeleteObject(faces[i][j]);
- for(int i=0;i<2;i++)RemoveFontResourceExW(fontpath[i],FR_PRIVATE,NULL);
+ for(int i=0;i<64;i++)for(int j=0;j<3;j++)if(faces[i][j])DeleteObject(faces[i][j]);
+ for(int i=0;i<3;i++)RemoveFontResourceExW(fontpath[i],FR_PRIVATE,NULL);
  CloseHandle(lock);return 0;
 }

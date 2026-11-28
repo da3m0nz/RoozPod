@@ -16,6 +16,7 @@ static const char sources_url[]="https://github.com/da3m0nz/RoozPod/blob/main/SO
 static void open_page(int page){
  set_page(page);
  if(page==CONVERT&&!planner.date_input[0])numeric_date(planner.source,planner.day,planner.date_input);
+ planner.fields_dirty=true;
  if(page==FEEDS){
   draft_feeds[0]=0;
   for(int i=0;i<saved_feeds.n;i++){size_t n=strlen(draft_feeds);snprintf(draft_feeds+n,sizeof(draft_feeds)-n,"%s%s",i?"\n":"",saved_feeds.url[i]);}
@@ -44,7 +45,7 @@ static void planner_action(Platform p,int id,unsigned mask){
   Reminder backup[MAX_REMINDERS];memcpy(backup,reminders,sizeof(backup));
   feedback(add_reminder(draft_title,draft_clock));
   if(!memcmp(backup,reminders,sizeof(backup)))return;
-  if(p.save())draft_title[0]=0;
+  if(p.save()){draft_title[0]=0;v->fields_dirty=true;}
   else{memcpy(reminders,backup,sizeof(backup));feedback("ذخیره انجام نشد.");}
  }
  else if(id==MORE_NOTES)v->note_page++;
@@ -69,9 +70,9 @@ static void planner_action(Platform p,int id,unsigned mask){
  else if(id==QUIT_APP)p.quit();
  else if(id>=SOURCE_FIRST&&id<SOURCE_FIRST+3){
   int j=parse_date(v->source,v->date_input);v->source=id-SOURCE_FIRST;
-  numeric_date(v->source,j?j:v->day,v->date_input);
+  numeric_date(v->source,j?j:v->day,v->date_input);v->fields_dirty=true;
  }
- else if(id==TODAY_INPUT)numeric_date(v->source,today(),v->date_input);
+ else if(id==TODAY_INPUT){numeric_date(v->source,today(),v->date_input);v->fields_dirty=true;}
  else if(id>=OPTION_FIRST&&id<OPTION_FIRST+13)p.set_mask(mask^(1u<<(id-OPTION_FIRST)));
 }
 

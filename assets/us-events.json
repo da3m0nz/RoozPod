@@ -1,0 +1,33 @@
+{
+ "about": "United States and Christian observances. weekday: 0 Saturday ... 6 Friday. rule: simple, nth weekday of month, last weekday of month, easter (offset in days from Western Easter).",
+ "source": "https://www.opm.gov/policy-data-oversight/pay-leave/federal-holidays/ and https://www.timeanddate.com/holidays/us/",
+ "data": [
+  {"rule":"simple","month":1,"day":7,"title":"کریسمس ارتدکس"},
+  {"rule":"nth weekday of month","month":1,"nth":3,"weekday":2,"title":"روز مارتین لوتر کینگ (آمریکا)"},
+  {"rule":"simple","month":2,"day":2,"title":"روز گراندهاگ (آمریکا)"},
+  {"rule":"nth weekday of month","month":2,"nth":3,"weekday":2,"title":"روز رئیس‌جمهور (آمریکا)"},
+  {"rule":"simple","month":3,"day":17,"title":"روز سنت پاتریک"},
+  {"rule":"easter","offset":-46,"title":"چهارشنبهٔ خاکستر"},
+  {"rule":"easter","offset":-7,"title":"یکشنبهٔ نخل"},
+  {"rule":"easter","offset":-2,"title":"جمعهٔ نیک (جمعهٔ مقدس)"},
+  {"rule":"easter","offset":0,"title":"عید پاک"},
+  {"rule":"easter","offset":1,"title":"دوشنبهٔ عید پاک"},
+  {"rule":"simple","month":4,"day":15,"title":"مهلت اظهارنامهٔ مالیاتی (آمریکا)"},
+  {"rule":"nth weekday of month","month":5,"nth":2,"weekday":1,"title":"روز مادر (آمریکا)"},
+  {"rule":"last weekday of month","month":5,"weekday":2,"title":"روز یادبود (آمریکا)"},
+  {"rule":"simple","month":6,"day":14,"title":"روز پرچم (آمریکا)"},
+  {"rule":"nth weekday of month","month":6,"nth":3,"weekday":1,"title":"روز پدر (آمریکا)"},
+  {"rule":"simple","month":6,"day":19,"title":"جونتینث، روز آزادی بردگان (آمریکا)"},
+  {"rule":"simple","month":7,"day":4,"title":"روز استقلال آمریکا"},
+  {"rule":"nth weekday of month","month":9,"nth":1,"weekday":2,"title":"روز کارگر (آمریکا)"},
+  {"rule":"simple","month":9,"day":11,"title":"روز میهن‌پرستان، یادبود ۱۱ سپتامبر (آمریکا)"},
+  {"rule":"nth weekday of month","month":10,"nth":2,"weekday":2,"title":"روز کلمب و روز مردمان بومی (آمریکا)"},
+  {"rule":"simple","month":11,"day":11,"title":"روز کهنه‌سربازان (آمریکا)"},
+  {"rule":"nth weekday of month","month":11,"nth":4,"weekday":5,"title":"روز شکرگزاری (آمریکا)"},
+  {"rule":"nth weekday of month","month":11,"nth":4,"weekday":5,"offset":1,"title":"جمعهٔ سیاه (بلک فرایدی)"},
+  {"rule":"nth weekday of month","month":11,"nth":4,"weekday":5,"offset":4,"title":"دوشنبهٔ سایبری"},
+  {"rule":"simple","month":12,"day":24,"title":"شب کریسمس"},
+  {"rule":"simple","month":12,"day":26,"title":"آغاز کوانزا (آمریکا)"},
+  {"rule":"simple","month":12,"day":31,"title":"شب سال نو میلادی"}
+ ]
+}

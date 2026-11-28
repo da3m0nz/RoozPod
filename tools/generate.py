@@ -17,15 +17,18 @@ for name, first, lengths in [
     for days in lengths:
         starts.append(starts[-1] + days)
     tables.append("static const int " + name + "[] = {" + ",".join(map(str, starts)) + "};")
-rules = ["simple", "single event", "end of month", "nth weekday of month", "last weekday of month", "nth day from"]
+rules = ["simple", "single event", "end of month", "nth weekday of month", "last weekday of month", "nth day from", "easter"]
 # Category is independent of the official holiday flag.
 job_titles = ("پزشک","پرستار","مهندسی","مشاغل","خبرنگار","معلم","کارمند","داروساز","روان‌شناس","کارشناس","آزمایشگاهیان","معمار","کارگر","صنعت ","بهورز","بهوَرز","رانندگان","مشاور املاک","اصناف","نقشه‌برداری","عینک‌سازی","روز خیاط","خلبان","کفاش","محیط‌بان","حسابدار","آرایشگر","قناد","ویراستار","بازاریاب","خادمان آرامستان","دفاتر اسناد رسمی","آتش‌نشانی","دندان","کتابدار","ماما")
 shia_titles = ("حضرت امام","حضرت علی ","حضرت فاطمه","حضرت زهرا","حضرت زینب","حضرت ابوالفضل","حضرت معصومه","حضرت امیر","حضرت قائم","تاسوعا","عاشورا","اربعین حسینی","شب قدر","حضرت ولی عصر","نقی الهادی","غدیر","دههٔ امامت","مباهله","حضرت ام‌البنین","صحیفهٔ سجادیه","نهج‌البلاغه","حضرت عبدالعظیم","شاهچراغ","امامزاده")
 cultural = json.loads((assets/"cultural-events.json").read_text(encoding='utf-8'))
-aliases = {"آغاز سال میلادی","ولادت حضرت عیسی مسیح (ع)","جشن هالووین"}
+# Replaced by entries in cultural-events.json or us-events.json (Black Friday follows Thanksgiving).
+aliases = {"آغاز سال میلادی","ولادت حضرت عیسی مسیح (ع)","جشن هالووین","جمعهٔ سیاه یا بلک فرایدی (آخرین جمعهٔ نوامبر)"}
 events = []
 catalog = json.loads((assets / "events.json").read_text(encoding='utf-8'))["data"]
 catalog += [dict(type="International",calendar="Gregorian",rule="simple",month=m,day=d,title=t,holiday=False) for m,d,t,url in cultural]
+american = json.loads((assets/"us-events.json").read_text(encoding='utf-8'))["data"]
+catalog += [dict(e,type="International",calendar="Gregorian",holiday=False) for e in american]
 for e in catalog:
     if e["type"] not in ("Iran", "AncientIran", "International"):
         continue

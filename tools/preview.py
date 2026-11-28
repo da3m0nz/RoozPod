@@ -8,7 +8,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 ROOT = Path(__file__).resolve().parents[1]
 BUILD = ROOT / 'build'
-FONTS = {False: str(ROOT/'assets/Vazirmatn-Regular.ttf'), True: str(ROOT/'assets/Vazirmatn-Bold.ttf')}
+FONTS = {'0': str(ROOT/'assets/Vazirmatn-Regular.ttf'), '1': str(ROOT/'assets/Vazirmatn-Bold.ttf'), '2': str(ROOT/'assets/NotoNaskhArabic-Medium.ttf')}
 
 def compile_tool():
     exe = BUILD/'preview'
@@ -26,8 +26,8 @@ def render(exe, page, dark, season, query=''):
         for row in Path(prefix+'.txt').read_text(encoding='utf-8').splitlines():
             x, y, w, h, size, bold, color, align, wrap, text = row.split('\t', 9)
             x, y, w, h, size = (int(v)*2 for v in (x, y, w, h, size))
-            font = ImageFont.truetype(FONTS[bold == '1'], size)
-            fill = '#'+color
+            font = ImageFont.truetype(FONTS[bold], size)
+            fill = '#'+color[2:]
             lines = [text]
             if wrap == '1':
                 lines, line = [], ''

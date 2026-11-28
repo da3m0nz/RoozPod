@@ -1,31 +1,36 @@
-/* Design tokens for RoozPod.
+/* Design tokens for RoozPod, shared with the YoRHa Software family.
  *
- * Colours follow Apple's semantic system colours (grouped backgrounds, labels,
- * separators, fills). The only seasonal element is the accent colour, which
- * follows the local Solar Hijri season: green in spring, amber in summer,
- * orange in autumn and blue in winter. */
+ * A warm paper base (never pure white or black), soft colour fields painted
+ * behind frosted glass panels, a serif face for headings and Vazirmatn for
+ * everything else. The colour fields and the accent follow the local Solar
+ * Hijri season.
+ *
+ * Colours are 0xRRGGBB, or 0xAARRGGBB with AA as opacity (AA = 0 is opaque). */
 #ifndef ROOZPOD_THEME_H
 #define ROOZPOD_THEME_H
 #include <stdbool.h>
 #include "core.h"
 
+static int with_alpha(int rgb,int a){if(a<=0)a=1;if(a>=255)return rgb&0xffffff;return (int)(((unsigned)a<<24)|((unsigned)rgb&0xffffff));}
+static int opacity_of(int color){unsigned a=((unsigned)color>>24)&255;return a?(int)a:255;}
+
 typedef struct {
- int paper;     /* window background (systemGroupedBackground) */
- int card;      /* grouped cell background */
- int ink;       /* label */
- int muted;     /* secondaryLabel */
- int faint;     /* tertiaryLabel */
- int edge;      /* separator */
- int well;      /* control fill: segmented track, plain buttons, fields */
- int raised;    /* selected segment */
- int off;       /* switch track when off */
- int accent;    /* seasonal tint */
- int tint;      /* accent at low opacity over card */
- int onAccent;  /* text drawn on the accent colour */
- int red;       /* holidays and destructive actions */
- int redTint;   /* red at low opacity over card */
- int knob;      /* switch knob */
- int season;    /* 0 spring, 1 summer, 2 autumn, 3 winter */
+ int paper;      /* window base */
+ int ink;        /* primary text */
+ int muted;      /* secondary text */
+ int faint;      /* tertiary text */
+ int glass;      /* frosted panel fill (translucent) */
+ int glassEdge;  /* panel border highlight (translucent) */
+ int glassThin;  /* controls, fields (translucent) */
+ int raised;     /* selected segment (translucent) */
+ int edge;       /* separators (translucent) */
+ int shade;      /* panel shadow colour */
+ int spot;       /* light under the pointer (translucent) */
+ int off;        /* switch track when off (translucent) */
+ int accent,tint,onAccent,red,redTint,knob;
+ int field[2];   /* backdrop colour fields */
+ int fieldAlpha;
+ int season;     /* 0 spring, 1 summer, 2 autumn, 3 winter */
  bool dark;
 } Palette;
 
@@ -43,34 +48,37 @@ static int mix_color(int a,int b,float t){
 static int season_of(int month){return month>=1&&month<=12?(month-1)/3:0;}
 
 static Palette season_palette(int season,bool dark){
- /* Accessible accent variants in light mode, vivid variants in dark mode. */
- static const int light_accent[]={0x248a3d,0xa05a00,0xc93400,0x0066cc};
- static const int dark_accent[]={0x30d158,0xffd60a,0xff9f0a,0x0a84ff};
+ /* spring: sage and blossom; summer: wheat and sun; autumn: terracotta and
+    peach (YoRHa's own); winter: slate blue and frost. */
+ static const int light_accent[]={0x3d7f55,0x9a6a12,0xc4623f,0x3f6ea6};
+ static const int dark_accent[]={0x86cf9f,0xe7bb5a,0xe0896a,0x93b9ec};
+ static const int fields[4][2]={{0x8fd3a4,0xf2c6d8},{0xf6cf72,0xf3a76b},{0xf09a6c,0xf5cf8e},{0x93bdf0,0xc6b9ee}};
  Palette p;
- p.season=season&3;
- p.dark=dark;
+ p.season=season&3;p.dark=dark;
+ p.field[0]=fields[p.season][0];p.field[1]=fields[p.season][1];
  if(dark){
-  p.paper=0x1c1c1e;p.card=0x2c2c2e;p.ink=0xf5f5f7;p.muted=0x98989d;p.faint=0x6c6c70;
-  p.edge=0x3d3d41;p.well=0x3a3a3c;p.raised=0x636366;p.off=0x48484a;
-  p.red=0xff453a;p.knob=0xffffff;
-  p.accent=dark_accent[p.season];
-  p.onAccent=p.season==3?0xffffff:0x1c1c1e;
+  p.paper=0x1f1e1c;p.ink=0xede9e1;p.muted=0xa39d94;p.faint=0x6f6a63;
+  p.glass=with_alpha(0x302e2b,140);p.glassEdge=with_alpha(0xffffff,26);p.glassThin=with_alpha(0xffffff,18);
+  p.raised=with_alpha(0xffffff,36);p.edge=with_alpha(0xffffff,22);p.shade=0x000000;p.spot=with_alpha(0xffffff,30);
+  p.off=with_alpha(0xffffff,40);p.red=0xef8070;p.knob=0xf4f1ea;p.fieldAlpha=80;
+  p.accent=dark_accent[p.season];p.onAccent=0x1f1e1c;
  }else{
-  p.paper=0xf2f2f7;p.card=0xffffff;p.ink=0x1d1d1f;p.muted=0x6e6e73;p.faint=0xaeaeb2;
-  p.edge=0xe3e3e8;p.well=0xe9e9ee;p.raised=0xffffff;p.off=0xe5e5ea;
-  p.red=0xd70015;p.knob=0xffffff;
-  p.accent=light_accent[p.season];
-  p.onAccent=0xffffff;
+  p.paper=0xf4f1ea;p.ink=0x2b2824;p.muted=0x7a7369;p.faint=0xafa89e;
+  p.glass=with_alpha(0xffffff,133);p.glassEdge=with_alpha(0xffffff,190);p.glassThin=with_alpha(0xffffff,105);
+  p.raised=with_alpha(0xffffff,215);p.edge=with_alpha(0x2b2824,24);p.shade=0x46321e;p.spot=with_alpha(0xffffff,150);
+  p.off=with_alpha(0x2b2824,36);p.red=0xc0432f;p.knob=0xfffdf8;p.fieldAlpha=125;
+  p.accent=light_accent[p.season];p.onAccent=0xfffdf8;
  }
- p.tint=mix_color(p.card,p.accent,dark?.24f:.13f);
- p.redTint=mix_color(p.card,p.red,dark?.22f:.10f);
+ p.tint=with_alpha(p.accent,dark?60:40);
+ p.redTint=with_alpha(p.red,dark?50:30);
  return p;
 }
 
 static Palette palette(bool dark){return season_palette(season_of(from_day(PERSIAN,today()).m),dark);}
 
-/* Typography scale, in logical points. Vazirmatn is used for every role. */
-enum { CAPTION=12, FOOTNOTE=13, BODY=15, HEADLINE=17, TITLE=20, LARGE=22, HERO=44 };
-/* Spacing and shape scale. */
-enum { MARGIN=16, INSET=14, RADIUS_CARD=12, RADIUS_CONTROL=9, ROW=44 };
+/* Typography: weights for type(); SERIF is Noto Naskh Arabic Medium. */
+enum { REGULAR=0, BOLD=1, SERIF=2 };
+enum { CAPTION=12, FOOTNOTE=13, BODY=15, HEADLINE=17, TITLE=20, LARGE=24, HERO=44 };
+/* Spacing and shape. */
+enum { MARGIN=16, INSET=14, RADIUS_CARD=18, RADIUS_CONTROL=11, ROW=44 };
 #endif

@@ -17,8 +17,11 @@ static const int pages[]={MONTH,SEARCH,NOTES,CONVERT,GENERAL,EVENTS};
 static const char *names[]={"month","search","notes","convert","general","events"};
 static void CALLBACK capture(HWND w,UINT m,UINT_PTR id,DWORD ticks){
  static int step=-1;
- if(step>=0){char name[64];snprintf(name,sizeof(name),"win-%s-%s.bmp",names[step%6],step>=6?"dark":"light");take(board,name);}
- step++;if(step==12)exit(0);
+ if(step>=0&&step<12){char name[64];snprintf(name,sizeof(name),"win-%s-%s.bmp",names[step%6],step>=6?"dark":"light");take(board,name);}
+ step++;
+ if(step==12){planner.appearance=1;hide_board();return;}
+ if(step==13){popup();return;}
+ if(step==14){take(pop,"win-hover-light.bmp");exit(0);}
  planner.appearance=step>=6?2:1;
  if(pages[step%6]==SEARCH)snprintf(planner.query,sizeof(planner.query),"یلدا");
  open_board(pages[step%6]);

@@ -1,11 +1,11 @@
 name: Release
-# Publishes a release when the version in tools/package.py changes on main,
+# Publishes a release when RP_VERSION in src/version.h changes on main,
 # or when a v* tag is pushed.
 on:
   push:
     branches: [main]
     tags: ['v*']
-    paths: ['tools/package.py', '.github/workflows/release.yml']
+    paths: ['src/version.h', '.github/workflows/release.yml']
   workflow_dispatch:
 permissions:
   contents: write
@@ -20,7 +20,7 @@ jobs:
       - id: v
         env: {GH_TOKEN: '${{ github.token }}'}
         run: |
-          tag="v$(grep -o "CFBundleShortVersionString='[^']*'" tools/package.py | cut -d"'" -f2)"
+          tag="v$(sed -n 's/#define RP_VERSION "\(.*\)"/\1/p' src/version.h)"
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           if gh release view "$tag" --repo "${{ github.repository }}" > /dev/null 2>&1; then echo "new=false"; else echo "new=true"; fi >> "$GITHUB_OUTPUT"
   windows:

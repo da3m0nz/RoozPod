@@ -9,7 +9,9 @@ typedef struct {uint32_t *px;int w,h;} Raster;
 
 static inline float raster_clamp(float v){return v<0?0:v>1?1:v;}
 
+/* rgb may carry an opacity in its top byte (0 = opaque). */
 static inline void raster_blend(Raster *r,int x,int y,int rgb,float a){
+ unsigned op=((unsigned)rgb>>24)&255;if(op)a*=op/255.f;
  if(a<=0||x<0||y<0||x>=r->w||y>=r->h)return;
  uint32_t *d=&r->px[(size_t)y*r->w+x];
  if(a>=1){*d=(uint32_t)rgb&0xffffff;return;}
@@ -45,6 +47,44 @@ static void raster_round_rect(Raster *r,float x,float y,float w,float h,float ra
   float a=raster_clamp(.5f-d);
   a*=raster_clamp(fminf(px+1.f,x+w)-fmaxf((float)px,x))*raster_clamp(fminf(py+1.f,y+h)-fmaxf((float)py,y));
   raster_blend(r,px,py,rgb,a);
+ }
+}
+
+/* A border of the given width just inside a rounded rectangle. */
+static void raster_outline(Raster *r,float x,float y,float w,float h,float rad,float width,int rgb){
+ if(w<=0||h<=0)return;
+ if(rad*2>w)rad=w/2;
+ if(rad*2>h)rad=h/2;
+ int x0=(int)floorf(x),y0=(int)floorf(y),x1=(int)ceilf(x+w),y1=(int)ceilf(y+h);
+ if(x0<0)x0=0;
+ if(y0<0)y0=0;
+ if(x1>r->w)x1=r->w;
+ if(y1>r->h)y1=r->h;
+ float cx=x+w/2,cy=y+h/2;
+ for(int py=y0;py<y1;py++)for(int px=x0;px<x1;px++){
+  float d=raster_rr_distance(px+.5f,py+.5f,cx,cy,w/2,h/2,rad);
+  if(d<-width-1||d>1)continue;
+  raster_blend(r,px,py,rgb,raster_clamp(fminf(.5f-d,d+width+.5f)));
+ }
+}
+
+/* Radial light around (lx,ly), clipped to a rounded rectangle or its border. */
+static void raster_glow(Raster *r,float x,float y,float w,float h,float rad,float lx,float ly,float reach,int rgb,int ring,float width){
+ if(w<=0||h<=0||reach<=0)return;
+ if(rad*2>w)rad=w/2;
+ if(rad*2>h)rad=h/2;
+ int x0=(int)floorf(fmaxf(x,lx-reach)),y0=(int)floorf(fmaxf(y,ly-reach)),x1=(int)ceilf(fminf(x+w,lx+reach)),y1=(int)ceilf(fminf(y+h,ly+reach));
+ if(x0<0)x0=0;
+ if(y0<0)y0=0;
+ if(x1>r->w)x1=r->w;
+ if(y1>r->h)y1=r->h;
+ float cx=x+w/2,cy=y+h/2;
+ for(int py=y0;py<y1;py++)for(int px=x0;px<x1;px++){
+  float dx=px+.5f-lx,dy=py+.5f-ly,t=1-sqrtf(dx*dx+dy*dy)/reach;
+  if(t<=0)continue;
+  float d=raster_rr_distance(px+.5f,py+.5f,cx,cy,w/2,h/2,rad);
+  float cov=ring?raster_clamp(fminf(.5f-d,d+width+.5f)):raster_clamp(.5f-d);
+  raster_blend(r,px,py,rgb,cov*t*t);
  }
 }
 
