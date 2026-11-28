@@ -179,7 +179,10 @@ static LRESULT CALLBACK field_proc(HWND w,UINT msg,WPARAM wp,LPARAM lp){
  }
  return CallWindowProcW(edit_proc,w,msg,wp,lp);
 }
+/* True while the program itself writes into fields, so EN_CHANGE is ignored. */
+static bool syncing;
 static void sync_fields(void){
+ syncing=true;
  if(field_page!=planner.page){for(int i=0;i<5;i++)if(fields[i]){DestroyWindow(fields[i]);fields[i]=NULL;}field_page=planner.page;}
  for(int i=0;i<5;i++){
   const Part *a=field_part(field_ids[i]);
@@ -200,6 +203,7 @@ static void sync_fields(void){
   SetWindowPos(fields[i],NULL,scale(b.x),scale(b.y),scale(b.w),scale(b.h),SWP_NOZORDER|SWP_NOACTIVATE);
  }
  planner.fields_dirty=false;
+ syncing=false;
 }
 /* Edit controls cannot be translucent; paint them with the colour the glass
    has over the paper so they blend into the panel behind them. */
@@ -325,7 +329,7 @@ static LRESULT CALLBACK board_proc(HWND w,UINT msg,WPARAM wp,LPARAM lp){
    if(wp==VK_HOME){perform(TODAY_BTN);return 0;}
   }break;
  case WM_COMMAND:
-  if(HIWORD(wp)==EN_CHANGE){int slot=LOWORD(wp)-300;
+  if(HIWORD(wp)==EN_CHANGE&&!syncing){int slot=LOWORD(wp)-300;
    if(slot>=0&&slot<5){read_field(slot);if(planner_field_changed(field_ids[slot])){planner_layout(mask);sync_fields();place_board();InvalidateRect(w,NULL,FALSE);}}}
   return 0;
  case WM_CTLCOLOREDIT:{Palette p=theme();int bg=field_background((HWND)lp);

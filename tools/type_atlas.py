@@ -45,7 +45,7 @@ for size,bold in SIZES:
         return glyph_map[code]
     def shape(text):
         buf=hb.Buffer();buf.add_str(text);buf.guess_segment_properties()
-        if re.fullmatch(r"[۰-۹0-9/()٫:-]+",text):buf.direction="ltr"
+        if re.fullmatch(r"[۰-۹0-9/()٫:.-]+",text):buf.direction="ltr"
         hb.shape(font,buf)
         run=[];x=0
         for info,pos in zip(buf.glyph_infos,buf.glyph_positions):
