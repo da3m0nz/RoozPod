@@ -181,11 +181,19 @@ static void prayer_rows(const int **ids,const char *const **names){
  bool s=prayer_methods[planner.method%METHOD_COUNT].shia;*ids=s?shia:sunni;*names=s?shia_names:sunni_names;
 }
 /* A "# اوقات شرعی" group: a grid of all six times, or only the next one. */
-static void prayer_block(int j,bool next_only,char *out,size_t n){
+static void prayer_block(int j,int mode,char *out,size_t n){   /* mode: 0 grid, 1 next time, 2 one line */
+ bool next_only=mode==1;
  out[0]=0;if(planner.prayer_off)return;
  const int *ids;const char *const *names;prayer_rows(&ids,&names);
  time_t t[PRAYER_TIMES];day_prayers(j,t);
  size_t w=(size_t)snprintf(out,n,"# اوقات شرعی · %s%s\n",current_city()->fa,city_clock_differs()?"، به وقت محلی":"");
+ if(mode==2){   /* the three main times on one line, for small screens */
+  int pick[3]={0,2,4};char line[400]="";
+  for(int k=0;k<3;k++){char a[32];city_clock_fa(t[ids[pick[k]]],a,sizeof(a));size_t l=strlen(line);
+   const char *name=names[pick[k]];if(!strncmp(name,"اذان ",strlen("اذان ")))name+=strlen("اذان ");
+   snprintf(line+l,sizeof(line)-l,"%s%s %s",k?" · ":"",name,a);}
+  snprintf(out+w,n-w,"• %s\n",line);return;
+ }
  if(!next_only){
   /* "\x02label\tvalue\tlabel\tvalue" is drawn as two columns. */
   for(int r=0;r<3&&w<n;r++){char a[32],b[32];city_clock_fa(t[ids[2*r]],a,sizeof(a));city_clock_fa(t[ids[2*r+1]],b,sizeof(b));
@@ -244,7 +252,7 @@ static int month_page(unsigned mask,int y){
 
  /* Selected day */
  if(v->day==now)day_snapshot_core(mask,v->details);else summary(v->day,mask,v->details);
- {char block[1200];prayer_block(v->day,false,block,sizeof(block));insert_before_sky(v->details,block);}
+ {char block[1200];prayer_block(v->day,0,block,sizeof(block));insert_before_sky(v->details,block);}
  char heading[200],date[128],weekday[64]="";
  sscanf(v->details,"%63[^\n]",weekday);
  date_label(v->cal,v->day,0,date,sizeof(date));snprintf(heading,sizeof(heading),"%s %s",weekday,date);
@@ -263,6 +271,11 @@ static int month_page(unsigned mask,int y){
  if(*others){text(box(MARGIN+INSET,y,CONTENT-2*INSET,20),others,FOOTNOTE,REGULAR,MUTED,LEADING);y+=24;}
  int room=planner.max_height>0?planner.max_height:900;
  int limit=room-y-60;if(limit<120)limit=120;
+ /* Small screens: one line of prayer times instead of the grid. */
+ if(details_block(measure,MARGIN+INSET,y,CONTENT-2*INSET,v->details,season_palette(0,false),false,100000)>limit){
+  if(v->day==now)day_snapshot_core(mask,v->details);else summary(v->day,mask,v->details);
+  char block[1200];prayer_block(v->day,2,block,sizeof(block));insert_before_sky(v->details,block);
+ }
  int h=details_block(measure,MARGIN+INSET,y,CONTENT-2*INSET,v->details,season_palette(0,false),false,limit);
  if(h>0){y+=8;rule(y);y+=12;add(DETAILS,0,box(MARGIN+INSET,y,CONTENT-2*INSET,limit));y+=h;}
  else if(mask&8){y+=8;rule(y);y+=10;text(box(MARGIN+INSET,y,CONTENT-2*INSET,22),"رویدادی برای این روز ثبت نشده است.",FOOTNOTE,REGULAR,MUTED,LEADING);y+=24;}

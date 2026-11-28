@@ -150,5 +150,5 @@ static void day_snapshot_core(unsigned mask,char out[RP_TEXT]){
 /* Today for the hover card: also the next prayer time. */
 static void day_snapshot(unsigned mask,char out[RP_TEXT]){
  day_snapshot_core(mask,out);
- char block[600];prayer_block(today(),true,block,sizeof(block));insert_before_sky(out,block);
+ char block[600];prayer_block(today(),1,block,sizeof(block));insert_before_sky(out,block);
 }

@@ -153,7 +153,7 @@ enum { EVENT_WIDTH=286 };
  * Returns the height used; stops at `limit` and reports what was left out. */
 static int details_block(Canvas *c,int x,int y,int w,const char *text,Palette p,bool draw,int limit){
  char buf[RP_TEXT];snprintf(buf,sizeof(buf),"%s",text);
- int top=y,events=0,hidden=0;bool first=true;
+ int top=y,events=0,hidden=0;bool first=true,skip_group=false;
  for(char *line=strtok(buf,"\n");line;line=strtok(NULL,"\n")){
   if(first){first=false;continue;}            /* weekday */
   if(date_value(line))continue;               /* calendar rows are drawn by the caller */
@@ -163,11 +163,13 @@ static int details_block(Canvas *c,int x,int y,int w,const char *text,Palette p,
    y+=38;continue;
   }
   if(!strncmp(line,"# ",2)){
-   if(y-top+60>limit){hidden++;continue;}
+   skip_group=y-top+60>limit;   /* no room for the heading: leave out its lines too */
+   if(skip_group)continue;
    if(y>top)y+=6;
    if(draw)type(c,box(x,y,w,20),line+2,CAPTION,BOLD,p.muted,LEADING,false);
    y+=24;continue;
   }
+  if(skip_group){hidden++;continue;}
   const char *title=!strncmp(line,"• ",4)?line+4:line;
   if(title[0]=='\x02'){   /* "\x02label\tvalue\tlabel\tvalue": two columns */
    if(y-top+28+30>limit){hidden++;continue;}
