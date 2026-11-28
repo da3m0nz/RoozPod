@@ -156,7 +156,16 @@ static void day_snapshot_core(unsigned mask,char out[RP_TEXT]);
 
 /* ---------- prayer times ---------- */
 static const City *current_city(void){int i=planner.city;return &cities[i>=0&&i<CITY_COUNT?i:0];}
-static void clock_fa(time_t t,char *out,size_t n){struct tm l=*localtime(&t);char raw[16];snprintf(raw,sizeof(raw),"%02d:%02d",l.tm_hour,l.tm_min);persian_text(raw,out,n);}
+/* A prayer time on the chosen city's own clock. */
+static void city_clock_fa(time_t t,char *out,size_t n){
+ const City *c=current_city();time_t local=t+city_offset(c,t)*60;struct tm l=*gmtime(&local);
+ char raw[16];snprintf(raw,sizeof(raw),"%02d:%02d",l.tm_hour,l.tm_min);persian_text(raw,out,n);
+}
+/* Whether this device's clock currently differs from the chosen city's. */
+static bool city_clock_differs(void){
+ time_t now=time(NULL);struct tm g=*gmtime(&now);g.tm_isdst=-1;long device=(long)(now-mktime(&g))/60+(localtime(&now)->tm_isdst>0?60:0);
+ return device!=city_offset(current_city(),now);
+}
 static void day_prayers(int j,time_t out[PRAYER_TIMES]){
  Date g=from_day(GREGORIAN,j);const City *c=current_city();
  prayer_times(g.y,g.m,g.d,c->lat,c->lon,planner.method,planner.asr?2:1,out);
@@ -173,19 +182,19 @@ static void prayer_block(int j,bool next_only,char *out,size_t n){
  out[0]=0;if(planner.prayer_off)return;
  const int *ids;const char *const *names;prayer_rows(&ids,&names);
  time_t t[PRAYER_TIMES];day_prayers(j,t);
- size_t w=(size_t)snprintf(out,n,"# اوقات شرعی · %s\n",current_city()->fa);
+ size_t w=(size_t)snprintf(out,n,"# اوقات شرعی · %s%s\n",current_city()->fa,city_clock_differs()?"، به وقت محلی":"");
  if(!next_only){
   /* "\x02label\tvalue\tlabel\tvalue" is drawn as two columns. */
-  for(int r=0;r<3&&w<n;r++){char a[32],b[32];clock_fa(t[ids[2*r]],a,sizeof(a));clock_fa(t[ids[2*r+1]],b,sizeof(b));
+  for(int r=0;r<3&&w<n;r++){char a[32],b[32];city_clock_fa(t[ids[2*r]],a,sizeof(a));city_clock_fa(t[ids[2*r+1]],b,sizeof(b));
    w+=(size_t)snprintf(out+w,n-w,"• \x02%s\t%s\t%s\t%s\n",names[2*r],a,names[2*r+1],b);}
   return;
  }
  time_t now=time(NULL);
  for(int k=0;k<6;k++){if(ids[k]==SUNRISE||ids[k]==SUNSET||ids[k]==MIDNIGHT)continue;
-  if(t[ids[k]]>now){char a[32],raw[160],fa[260];clock_fa(t[ids[k]],a,sizeof(a));
+  if(t[ids[k]]>now){char a[32],raw[160],fa[260];city_clock_fa(t[ids[k]],a,sizeof(a));
    snprintf(raw,sizeof(raw),"%s · ساعت %s · %ld دقیقهٔ دیگر",names[k],a,(long)((t[ids[k]]-now+59)/60));persian_text(raw,fa,sizeof(fa));
    snprintf(out+w,n-w,"• %s\n",fa);return;}}
- time_t tomorrow[PRAYER_TIMES];day_prayers(j+1,tomorrow);char a[32];clock_fa(tomorrow[FAJR],a,sizeof(a));
+ time_t tomorrow[PRAYER_TIMES];day_prayers(j+1,tomorrow);char a[32];city_clock_fa(tomorrow[FAJR],a,sizeof(a));
  snprintf(out+w,n-w,"• %s فردا · ساعت %s\n",names[0],a);
 }
 /* Insert a block before the sky section (or at the end). */
@@ -474,13 +483,7 @@ static int prayer_page(unsigned mask,int y){
   segmented(box(MARGIN,y,CONTENT,32),ASR_FIRST,2,asr,v->asr);
   y+=48;
  }
- /* Times follow this device's clock; warn when it is far from the city's zone. */
- {time_t now=time(NULL);struct tm g=*gmtime(&now);g.tm_isdst=-1;double offset=(now-mktime(&g))/3600.0+(localtime(&now)->tm_isdst>0?1:0);
-  if(fabs(offset-current_city()->lon/15)>2.5){
-   card(box(MARGIN,y,CONTENT,0));int ci=planner.count-1;
-   Part *warn=wrapped(MARGIN+INSET,y+10,CONTENT-2*INSET,"ساعت این دستگاه با منطقهٔ زمانی شهر انتخاب‌شده هم‌خوان نیست؛ اوقات به وقت این دستگاه نمایش داده می‌شوند، نه به وقت آن شهر.",FOOTNOTE,RED);
-   planner.parts[ci].bounds.h=warn->bounds.h+20;y+=warn->bounds.h+32;}}
- Part *w=wrapped(MARGIN,y,CONTENT,"اوقات به وقت ساعت همین دستگاه نمایش داده می‌شوند. روش‌های شیعه اذان صبح، ظهر و مغرب و نیمه‌شب شرعی را نشان می‌دهند و روش‌های اهل سنت پنج وقت نماز را.",CAPTION,MUTED);
+ Part *w=wrapped(MARGIN,y,CONTENT,"اوقات به وقت محلی همان شهر و با در نظر گرفتن ساعت تابستانی نمایش داده می‌شوند. روش‌های شیعه اذان صبح، ظهر و مغرب و نیمه‌شب شرعی را نشان می‌دهند و روش‌های اهل سنت پنج وقت نماز را.",CAPTION,MUTED);
  return y+w->bounds.h+8;
 }
 static int cities_page(unsigned mask,int y){

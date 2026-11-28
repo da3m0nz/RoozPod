@@ -15,7 +15,8 @@ jobs:
       - name: Calendar engine and iCalendar reader
         run: |
           cc -O2 src/core.cpp tests/core.c -o check -lstdc++ -lm && ./check > /dev/null && TZ=Asia/Tehran ./check > /dev/null
-          g++ -O2 tests/prayer.cpp -o prayer && ./prayer
+          g++ -O2 -I src src/core.cpp tests/prayer.cpp -o prayer && ./prayer
+          g++ -O2 -I src src/core.cpp tests/timezones.cpp -o timezones && ./timezones
           python tools/feed_build.py
           gcc -O1 -c build/ical/duktape.c -o duk.o
           gcc -O1 -c src/feed.c -I build/ical -o feed.o

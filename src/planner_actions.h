@@ -110,7 +110,7 @@ static void planner_tick(Platform p,unsigned mask,time_t now){
   const int *ids;const char *const *names;prayer_rows(&ids,&names);time_t t[PRAYER_TIMES];day_prayers(j,t);
   for(int k=0;k<6;k++){int id=ids[k];if(id==SUNRISE||id==SUNSET||id==MIDNIGHT)continue;
    if(t[id]&&now>=t[id]&&now-t[id]<120&&announced!=t[id]){announced=t[id];
-    char a[32],raw[200],detail[300];clock_fa(t[id],a,sizeof(a));snprintf(raw,sizeof(raw),"%s · ساعت %s",current_city()->fa,a);persian_text(raw,detail,sizeof(detail));
+    char a[32],raw[200],detail[300];city_clock_fa(t[id],a,sizeof(a));snprintf(raw,sizeof(raw),"%s · ساعت %s",current_city()->fa,a);persian_text(raw,detail,sizeof(detail));
     char title[96];snprintf(title,sizeof(title),"وقت %s",names[k]);p.notify("اوقات شرعی",title,detail,0);}}
  }
 }
