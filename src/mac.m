@@ -21,7 +21,7 @@ static void stroke(Canvas *c,int x,int y,int x2,int y2,int rgb,int width){
  NSBezierPath *p=[NSBezierPath new];p.lineWidth=width;p.lineCapStyle=NSLineCapStyleRound;[color(rgb) setStroke];
  [p moveToPoint:NSMakePoint(x,y)];[p lineToPoint:NSMakePoint(x2,y2)];[p stroke];
 }
-static void outline(Canvas *c,Box b,int radius,int rgb){
+static void rim(Canvas *c,Box b,int radius,int rgb){
  (void)c;if(!NSGraphicsContext.currentContext)return;
  NSBezierPath *p=[NSBezierPath bezierPathWithRoundedRect:NSInsetRect(frame(b),.5,.5) xRadius:radius-.5 yRadius:radius-.5];
  p.lineWidth=1;[color(rgb) setStroke];[p stroke];

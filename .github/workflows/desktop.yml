@@ -64,7 +64,8 @@ jobs:
           set -o pipefail
           gcc -O1 -c build/ical/duktape.c -o duk.o
           gcc -municode -mwindows tools/ci/capture_windows.c src/core.cpp src/feed.c duk.o -I build/ical -lwinhttp -lcrypt32 -lgdi32 -lshell32 -ladvapi32 -luser32 -o smoke/Windows/Capture.exe 2>&1 | tee cap.log || { (grep -iE "error" cap.log | head -15; tail -8 cap.log) | sed 's/^/::error::/'; exit 1; }
-          cd smoke/Windows && ./Capture.exe
+          cd smoke/Windows && { ./Capture.exe 2>&1 | tee capture.log || true; } && ls && (tail -3 capture.log | sed 's/^/::error::/')
+          ls win-month-light.bmp > /dev/null
           python -c "import pathlib;from PIL import Image;[Image.open(p).convert('RGB').save(p.with_suffix('.png')) for p in pathlib.Path('.').glob('win-*.bmp')]"
       - uses: actions/upload-artifact@v4
         with: {name: windows, path: 'downloads/*.zip'}

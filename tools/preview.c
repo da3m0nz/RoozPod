@@ -15,7 +15,7 @@ static void fill(Canvas *c,Box b,int radius,int rgb){
 static void stroke(Canvas *c,int x,int y,int x2,int y2,int rgb,int width){
  int s=c->scale;raster_line(&c->r,(float)x*s,(float)y*s,(float)x2*s,(float)y2*s,(float)width*s,rgb);
 }
-static void outline(Canvas *c,Box b,int radius,int rgb){
+static void rim(Canvas *c,Box b,int radius,int rgb){
  int s=c->scale;raster_outline(&c->r,(float)b.x*s,(float)b.y*s,(float)b.w*s,(float)b.h*s,(float)radius*s,(float)s,rgb);
 }
 static void glow(Canvas *c,Box b,int radius,int cx,int cy,int reach,int rgb,bool ring){

@@ -47,7 +47,7 @@ static void stroke(Canvas *c,int x,int y,int x2,int y2,int color,int width){
  if(!c||!c->r.px)return;GdiFlush();float s=factor();
  raster_line(&c->r,x*s,y*s,x2*s,y2*s,width*s,color);
 }
-static void outline(Canvas *c,Box b,int radius,int color){
+static void rim(Canvas *c,Box b,int radius,int color){
  if(!c||!c->r.px)return;GdiFlush();float s=factor();
  raster_outline(&c->r,b.x*s,b.y*s,b.w*s,b.h*s,radius*s,s<1?1:s,color);
 }

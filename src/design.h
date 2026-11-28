@@ -19,7 +19,7 @@ typedef struct Canvas Canvas;
 static void fill(Canvas*,Box,int radius,int rgb);
 static void stroke(Canvas*,int,int,int,int,int rgb,int width);
 /* A one-point border just inside a rounded rectangle. */
-static void outline(Canvas*,Box,int radius,int rgb);
+static void rim(Canvas*,Box,int radius,int rgb);
 /* Soft radial light centred on (cx,cy), clipped to a rounded rectangle; with
    `ring` only the border of that rectangle is lit. */
 static void glow(Canvas*,Box clip,int radius,int cx,int cy,int reach,int rgb,bool ring);
@@ -49,9 +49,9 @@ static void backdrop(Canvas *c,Box b,Palette p){
 static void glass(Canvas *c,Box b,int radius,Palette p){
  for(int i=3;i>=1;i--)fill(c,box(b.x-i*2,b.y+i*3,b.w+i*4,b.h+i*2),radius+i*2,with_alpha(p.shade,p.dark?16:7));
  fill(c,b,radius,p.glass);
- outline(c,b,radius,p.glassEdge);
+ rim(c,b,radius,p.glassEdge);
 }
-static void glass_thin(Canvas *c,Box b,int radius,Palette p){fill(c,b,radius,p.glassThin);outline(c,b,radius,p.glassEdge);}
+static void glass_thin(Canvas *c,Box b,int radius,Palette p){fill(c,b,radius,p.glassThin);rim(c,b,radius,p.glassEdge);}
 
 static void circle(Canvas *c,int cx,int cy,int r,int rgb){fill(c,box(cx-r,cy-r,2*r,2*r),r,rgb);}
 static void divider(Canvas *c,int x,int y,int w,int rgb){fill(c,box(x,y,w,1),0,rgb);}

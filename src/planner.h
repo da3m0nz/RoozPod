@@ -484,7 +484,7 @@ static void paint_part(Canvas *c,Palette p,const Part *a,int hover){
    case LINK:fg=hover?mix_color(p.accent,p.ink,.3f):p.accent;break;
    case DANGER:glass(c,b,RADIUS_CONTROL,p);if(hover)fill(c,b,RADIUS_CONTROL,p.redTint);fg=p.red;break;
    case SEGMENT:
-    if(a->on){fill(c,box(b.x,b.y+1,b.w,b.h),8,with_alpha(p.shade,p.dark?60:18));fill(c,b,8,p.raised);outline(c,b,8,p.glassEdge);}
+    if(a->on){fill(c,box(b.x,b.y+1,b.w,b.h),8,with_alpha(p.shade,p.dark?60:18));fill(c,b,8,p.raised);rim(c,b,8,p.glassEdge);}
     else if(hover)fill(c,b,8,p.glassThin);
     fg=a->on?p.ink:p.muted;break;
    case NAV_ROW:if(hover)fill(c,b,RADIUS_CARD,p.glassThin);break;

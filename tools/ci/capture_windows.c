@@ -17,6 +17,7 @@ static const int pages[]={MONTH,SEARCH,NOTES,CONVERT,GENERAL,EVENTS};
 static const char *names[]={"month","search","notes","convert","general","events"};
 static void CALLBACK capture(HWND w,UINT m,UINT_PTR id,DWORD ticks){
  static int step=-1;
+ printf("capture step %d\n",step+1);fflush(stdout);
  if(step>=0&&step<12){char name[64];snprintf(name,sizeof(name),"win-%s-%s.bmp",names[step%6],step>=6?"dark":"light");take(board,name);}
  step++;
  if(step==12){planner.appearance=1;hide_board();return;}
