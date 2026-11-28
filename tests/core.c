@@ -27,5 +27,10 @@ int main(void){
  assert(reminder_matches(r,to_day(PERSIAN,(Date){1406,9,7})));
  event_search("یلدا",j,ALL_OPTIONS,text);assert(strstr(text,"یلدا")&&strstr(text,"روز دیگر"));
  assert(day_holiday(to_day(PERSIAN,(Date){1405,1,1})));
+ /* United States and Christian observances, including Easter's computus. */
+ const struct {int y,m,d;const char *title;} us[]={{2026,11,26,"شکرگزاری"},{2029,11,23,"جمعهٔ سیاه"},{2026,4,5,"عید پاک"},{2027,3,28,"عید پاک"},
+  {2026,4,3,"جمعهٔ نیک"},{2026,5,25,"روز یادبود"},{2026,9,7,"روز کارگر"},{2026,7,4,"استقلال آمریکا"},{2026,1,19,"مارتین لوتر کینگ"}};
+ for(int i=0;i<9;i++){summary(to_day(GREGORIAN,(Date){us[i].y,us[i].m,us[i].d}),8|64,text);assert(strstr(text,us[i].title));}
+ summary(to_day(GREGORIAN,(Date){2026,4,12}),8|64,text);assert(!strstr(text,"عید پاک"));
  return 0;
 }

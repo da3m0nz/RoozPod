@@ -21,7 +21,7 @@ static int load_atlas(FILE *f){
  atlas.storage=data;atlas.runs=runs;atlas.glyphs=glyphs;atlas.points=points;atlas.keys=keys;atlas.coverage=(unsigned char*)keys+h[4];atlas.count=h[1];return 1;
  bad:free(data);return 0;
 }
-static const TextRun *lookup_run(const char *text,int size,bool bold){
+static const TextRun *lookup_run(const char *text,int size,int bold){
  uint32_t hash=2166136261u;hash=(hash^(unsigned)size)*16777619u;hash=(hash^(unsigned)bold)*16777619u;
  for(const unsigned char *s=(const unsigned char*)text;*s;s++)hash=(hash^*s)*16777619u;
  uint32_t lo=0,hi=atlas.count;while(lo<hi){uint32_t mid=lo+(hi-lo)/2;if(atlas.runs[mid].hash<hash)lo=mid+1;else hi=mid;}
@@ -32,7 +32,7 @@ typedef struct {const TextRun *item[160];int n,w,h;} LineRuns;
 static bool put_run(LineRuns *line,const TextRun *r){
  if(!r||line->n>=160)return false;line->item[line->n++]=r;line->w+=r->width;if(line->h<r->height)line->h=r->height;return true;
 }
-static bool build_line(const char *s,int size,bool bold,LineRuns *l){
+static bool build_line(const char *s,int size,int bold,LineRuns *l){
  const TextRun *complete=lookup_run(s,size,bold);if(complete)return put_run(l,complete);
  char buf[512];if(strlen(s)>=sizeof(buf)||strchr(s,'\n'))return false;memcpy(buf,s,strlen(s)+1);
  char *parts[32];int n=0;char *p=buf;
@@ -58,7 +58,7 @@ static bool build_line(const char *s,int size,bool bold,LineRuns *l){
 }
 static void image_pixels(Canvas*,Box,const uint32_t*,int,int);
 static int pixel_density(Canvas*);
-static int shared_type(Canvas*c,Box b,const char*s,int size,bool bold,int color,int align,bool wrap){
+static int shared_type(Canvas*c,Box b,const char*s,int size,int bold,int color,int align,bool wrap){
  LineRuns l={0};if(!build_line(s,size,bold,&l))return -1;
  int h=(l.h+1)/2,width=(l.w+1)/2;
  /* Text wider than its box is wrapped or truncated by the native renderer. */

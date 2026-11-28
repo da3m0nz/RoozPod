@@ -28,7 +28,8 @@ enum { DAY_TODAY=1, DAY_SELECTED=2, DAY_HOLIDAY=4, DAY_EVENTS=8, DAY_REMINDER=16
 typedef struct {
  Box bounds;
  int id,kind,style,size,role,align,flags,glyph;
- bool bold,wrap,on,enabled;
+ int bold;          /* REGULAR, BOLD or SERIF */
+ bool wrap,on,enabled;
  char text[512];
 } Part;
 
@@ -36,6 +37,8 @@ enum { MAX_PARTS=180 };
 typedef struct {
  Part parts[MAX_PARTS];
  int count,page,day,cal,repeat,note_page,appearance,login,alert,source,height;
+ int mouse_x,mouse_y;     /* pointer in logical points, -1 when outside */
+ bool fields_dirty;       /* an action rewrote a field buffer; backends refresh their controls */
  char feedback[256],query[256],date_input[64],result[RP_TEXT],details[RP_TEXT];
 } Planner;
 static Planner planner;
@@ -77,12 +80,12 @@ static Part *add(int kind,int id,Box b){
  memset(p,0,sizeof(*p));p->kind=kind;p->id=id;p->bounds=b;p->enabled=true;p->align=LEADING;p->size=BODY;
  return p;
 }
-static Part *text(Box b,const char *s,int size,bool bold,int role,int align){
+static Part *text(Box b,const char *s,int size,int bold,int role,int align){
  Part *p=add(TEXT,0,b);snprintf(p->text,sizeof(p->text),"%s",s);
  p->size=size;p->bold=bold;p->role=role;p->align=align;return p;
 }
 static Part *wrapped(int x,int y,int w,const char *s,int size,int role){
- int h=type(measure,box(x,0,w,0),s,size,false,0,LEADING,true);
+ int h=type(measure,box(x,0,w,0),s,size,REGULAR,0,LEADING,true);
  Part *p=text(box(x,y,w,h),s,size,false,role,LEADING);p->wrap=true;return p;
 }
 static Part *button(int id,Box b,const char *s,int style){
@@ -95,7 +98,7 @@ static Part *icon_button(int id,Box b,int glyph,const char *label){
 static void card(Box b){add(CARD,0,b);}
 static void rule(int y){add(RULE,0,box(MARGIN+INSET,y,CONTENT-INSET,1));}
 static void section(int *y,const char *title){
- text(box(MARGIN+INSET,*y,CONTENT-2*INSET,20),title,CAPTION,true,MUTED,LEADING);*y+=24;
+ text(box(MARGIN+INSET,*y,CONTENT-2*INSET,20),title,CAPTION,BOLD,MUTED,LEADING);*y+=24;
 }
 /* A segmented control whose segments are ids first..first+n-1, right to left. */
 static void segmented(Box b,int first,int n,const char *const *labels,int selected){
@@ -116,7 +119,7 @@ static void toolbar(void){
   int parent=parent_page(v->page);
   Part *back=button(GO_BACK,box(WIDTH-MARGIN-116,12,116,32),page_titles[parent],LINK);
   back->glyph=ICON_BACKWARD;back->align=LEADING;back->size=BODY;
-  text(box(100,12,WIDTH-200,32),page_titles[v->page],HEADLINE,true,INK,CENTER);
+  text(box(100,10,WIDTH-200,34),page_titles[v->page],HEADLINE+1,SERIF,INK,CENTER);
  }
 }
 /* A settings row with a label on the leading side and a control on the trailing side. */
@@ -160,8 +163,8 @@ static int month_page(unsigned mask,int y){
  char title[96],sub[160];
  date_label(PERSIAN,first,0,title,sizeof(title));{char *sp=strchr(title,' ');if(sp)memmove(title,sp+1,strlen(sp));}
  month_subtitle(first,first+days-1,sub,sizeof(sub));
- text(box(150,y,WIDTH-150-MARGIN,30),title,LARGE,true,INK,LEADING);
- text(box(150,y+30,WIDTH-150-MARGIN,20),sub,CAPTION,false,MUTED,LEADING);
+ text(box(150,y-4,WIDTH-150-MARGIN,36),title,LARGE,SERIF,INK,LEADING);
+ text(box(150,y+30,WIDTH-150-MARGIN,20),sub,CAPTION,REGULAR,MUTED,LEADING);
  icon_button(NEXT_MONTH,box(MARGIN,y+4,32,32),ICON_FORWARD,"ماه بعد");
  button(TODAY_BTN,box(MARGIN+36,y+4,58,32),"امروز",PLAIN);
  icon_button(PREV_MONTH,box(MARGIN+98,y+4,32,32),ICON_BACKWARD,"ماه قبل");
@@ -170,41 +173,44 @@ static int month_page(unsigned mask,int y){
  for(int i=0;i<7;i++){int x=MARGIN+(6-i)*CONTENT/7;text(box(x,y,CONTENT/7,18),wd[i],CAPTION,false,i==6?RED:MUTED,CENTER);}
  y+=24;
  int rows=(offset+days+6)/7;
+ const int CELL=v->cal==PERSIAN?42:50;
  for(int n=0;n<days;n++){
   int j=first+n,pos=offset+n,col=pos%7,row=pos/7;
   int x=MARGIN+(6-col)*CONTENT/7;
   char num[32];day_number(j,num);
-  Part *p=add(DAY,DAY_FIRST+n+1,box(x,y+row*42,CONTENT/7,42));
+  Part *p=add(DAY,DAY_FIRST+n+1,box(x,y+row*CELL,CONTENT/7,CELL));
   snprintf(p->text,sizeof(p->text),"%s",num);
+  /* The chosen calendar's day number goes after the terminator, drawn small. */
+  if(v->cal!=PERSIAN){char raw[8];size_t at=strlen(p->text)+1;snprintf(raw,sizeof(raw),"%d",from_day(v->cal,j).d);persian_text(raw,p->text+at,sizeof(p->text)-at);p->glyph=1;}
   if(j==now)p->flags|=DAY_TODAY;
   if(j==v->day)p->flags|=DAY_SELECTED;
   if((mask&128)&&day_holiday(j))p->flags|=DAY_HOLIDAY;
   if(day_has_reminder(j))p->flags|=DAY_REMINDER;
  }
- y+=rows*42+12;
+ y+=rows*CELL+12;
 
  /* Selected day */
  if(v->day==now)day_snapshot(mask,v->details);else summary(v->day,mask,v->details);
  char heading[200],date[128],weekday[64]="";
  sscanf(v->details,"%63[^\n]",weekday);
- date_label(PERSIAN,v->day,0,date,sizeof(date));snprintf(heading,sizeof(heading),"%s %s",weekday,date);
+ date_label(v->cal,v->day,0,date,sizeof(date));snprintf(heading,sizeof(heading),"%s %s",weekday,date);
  int top=y;card(box(MARGIN,y,CONTENT,0));int card_index=v->count-1;y+=INSET;
  char rel[64];relative_day(v->day-now,rel,sizeof(rel));
- text(box(MARGIN+INSET+80,y,CONTENT-2*INSET-80,26),heading,HEADLINE,true,INK,LEADING);
- if(v->day==now){Part *b=text(box(MARGIN+INSET,y+2,56,22),rel,CAPTION,true,ACCENT,CENTER);b->kind=GLYPH;b->style=TINTED;}
- else text(box(MARGIN+INSET,y,80,26),rel,CAPTION,false,MUTED,TRAILING);
+ text(box(MARGIN+INSET+80,y-2,CONTENT-2*INSET-80,30),heading,HEADLINE+1,SERIF,INK,LEADING);
+ if(v->day==now){Part *b=text(box(MARGIN+INSET,y+2,56,22),rel,CAPTION,BOLD,ACCENT,CENTER);b->kind=GLYPH;b->style=TINTED;}
+ else text(box(MARGIN+INSET,y,80,26),rel,CAPTION,REGULAR,MUTED,TRAILING);
  y+=28;
  char others[300]="";
  {char buf[RP_TEXT];snprintf(buf,sizeof(buf),"%s",v->details);int k=0;
   for(char *line=strtok(buf,"\n");line;line=strtok(NULL,"\n")){
-   const char *val=date_value(line);if(!val||!strncmp(line,calnames[PERSIAN],strlen(calnames[PERSIAN])))continue;
+   const char *val=date_value(line);if(!val||!strncmp(line,calnames[v->cal],strlen(calnames[v->cal])))continue;
    size_t n=strlen(others);snprintf(others+n,sizeof(others)-n,"%s%s",k++?" · ":"",val);
   }}
- if(*others){text(box(MARGIN+INSET,y,CONTENT-2*INSET,20),others,FOOTNOTE,false,MUTED,LEADING);y+=24;}
+ if(*others){text(box(MARGIN+INSET,y,CONTENT-2*INSET,20),others,FOOTNOTE,REGULAR,MUTED,LEADING);y+=24;}
  int limit=640-y-60;if(limit<120)limit=120;
  int h=details_block(measure,MARGIN+INSET,y,CONTENT-2*INSET,v->details,season_palette(0,false),false,limit);
  if(h>0){y+=8;rule(y);y+=12;add(DETAILS,0,box(MARGIN+INSET,y,CONTENT-2*INSET,limit));y+=h;}
- else if(mask&8){y+=8;rule(y);y+=10;text(box(MARGIN+INSET,y,CONTENT-2*INSET,22),"رویدادی برای این روز ثبت نشده است.",FOOTNOTE,false,MUTED,LEADING);y+=24;}
+ else if(mask&8){y+=8;rule(y);y+=10;text(box(MARGIN+INSET,y,CONTENT-2*INSET,22),"رویدادی برای این روز ثبت نشده است.",FOOTNOTE,REGULAR,MUTED,LEADING);y+=24;}
  y+=INSET-4;
  v->parts[card_index].bounds.h=y-top;
  y+=12;
@@ -222,13 +228,13 @@ static int search_page(unsigned mask,int y){
  y+=48;
  if(!v->query[0]){
   y+=24;
-  text(box(MARGIN,y,CONTENT,24),"رویدادهای یک سال آینده را پیدا کنید",HEADLINE,true,INK,CENTER);y+=28;
-  text(box(MARGIN,y,CONTENT,20),"مثلاً یلدا، نوروز یا روز پزشک",FOOTNOTE,false,MUTED,CENTER);y+=20;
+  text(box(MARGIN,y,CONTENT,30),"رویدادهای یک سال آینده را پیدا کنید",TITLE,SERIF,INK,CENTER);y+=28;
+  text(box(MARGIN,y,CONTENT,20),"مثلاً یلدا، نوروز یا روز پزشک",FOOTNOTE,REGULAR,MUTED,CENTER);y+=20;
   return y+24;
  }
  event_search(v->query,today(),mask,v->result);
  if(!strstr(v->result," — ")){
-  y+=16;text(box(MARGIN,y,CONTENT,22),v->result,BODY,false,MUTED,CENTER);return y+40;
+  y+=16;text(box(MARGIN,y,CONTENT,22),v->result,BODY,REGULAR,MUTED,CENTER);return y+40;
  }
  char buf[RP_TEXT];snprintf(buf,sizeof(buf),"%s",v->result);
  int shown=0,total=0,top=y;
@@ -239,15 +245,15 @@ static int search_page(unsigned mask,int y){
   *title=0;title+=strlen(" — ");
   char *rel=strstr(line," · ");if(rel){*rel=0;rel+=strlen(" · ");}
   if(shown)rule(y);
-  text(box(MARGIN+INSET+86,y+6,CONTENT-2*INSET-86,24),title,BODY,true,INK,LEADING);
-  text(box(MARGIN+INSET+86,y+30,CONTENT-2*INSET-86,18),line,CAPTION,false,MUTED,LEADING);
-  if(rel)text(box(MARGIN+INSET,y,82,56),rel,CAPTION,false,ACCENT,TRAILING);
+  text(box(MARGIN+INSET+86,y+6,CONTENT-2*INSET-86,24),title,BODY,BOLD,INK,LEADING);
+  text(box(MARGIN+INSET+86,y+30,CONTENT-2*INSET-86,18),line,CAPTION,REGULAR,MUTED,LEADING);
+  if(rel)text(box(MARGIN+INSET,y,82,56),rel,CAPTION,REGULAR,ACCENT,TRAILING);
   y+=56;shown++;
  }
  v->parts[card_index].bounds.h=y-top;(void)c;
  if(total>shown){
   char more[128],fa[200];snprintf(more,sizeof(more),"%d نتیجهٔ دیگر؛ عبارت دقیق‌تری بنویسید",total-shown);persian_text(more,fa,sizeof(fa));
-  text(box(MARGIN,y+8,CONTENT,20),fa,CAPTION,false,MUTED,CENTER);y+=28;
+  text(box(MARGIN,y+8,CONTENT,20),fa,CAPTION,REGULAR,MUTED,CENTER);y+=28;
  }
  return y;
 }
@@ -255,19 +261,19 @@ static int search_page(unsigned mask,int y){
 static int notes_page(unsigned mask,int y){
  Planner *v=&planner;(void)mask;
  char date[128],line[256];date_label(PERSIAN,v->day,0,date,sizeof(date));
- text(box(MARGIN,y,CONTENT,26),"یادآور تازه",HEADLINE,true,INK,LEADING);
+ text(box(MARGIN,y-2,CONTENT,30),"یادآور تازه",TITLE,SERIF,INK,LEADING);
  snprintf(line,sizeof(line),"برای %s · روز را از تقویم تغییر دهید",date);
- text(box(MARGIN,y+26,CONTENT,20),line,CAPTION,false,MUTED,LEADING);
+ text(box(MARGIN,y+26,CONTENT,20),line,CAPTION,REGULAR,MUTED,LEADING);
  y+=56;
  int top=y;card(box(MARGIN,y,CONTENT,3*ROW));
- text(box(WIDTH-MARGIN-INSET-60,y,60,ROW),"عنوان",BODY,false,INK,LEADING);
+ text(box(WIDTH-MARGIN-INSET-60,y,60,ROW),"عنوان",BODY,REGULAR,INK,LEADING);
  Part *f=add(EDIT,TITLE_FIELD,box(MARGIN+INSET,y+10,CONTENT-2*INSET-70,24));snprintf(f->text,sizeof(f->text),"مثلاً تمدید بیمه");
  y+=ROW;rule(y);
- text(box(WIDTH-MARGIN-INSET-60,y,60,ROW),"ساعت",BODY,false,INK,LEADING);
+ text(box(WIDTH-MARGIN-INSET-60,y,60,ROW),"ساعت",BODY,REGULAR,INK,LEADING);
  add(TRACK,0,box(MARGIN+INSET,y+7,86,30));
  f=add(EDIT,CLOCK_FIELD,box(MARGIN+INSET+8,y+10,70,24));f->align=CENTER;
  y+=ROW;rule(y);
- text(box(WIDTH-MARGIN-INSET-60,y,60,ROW),"تکرار",BODY,false,INK,LEADING);
+ text(box(WIDTH-MARGIN-INSET-60,y,60,ROW),"تکرار",BODY,REGULAR,INK,LEADING);
  segmented(box(MARGIN+INSET,y+7,190,30),REPEAT_FIRST,3,repeats,v->repeat);
  y=top+3*ROW+12;
  button(SAVE_NOTE,box(MARGIN,y,CONTENT,40),"افزودن یادآور",PROMINENT);
@@ -277,7 +283,7 @@ static int notes_page(unsigned mask,int y){
  section(&y,"یادآورهای ذخیره‌شده");
  if(!n){
   card(box(MARGIN,y,CONTENT,ROW));
-  text(box(MARGIN+INSET,y,CONTENT-2*INSET,ROW),"هنوز یادآوری ندارید.",FOOTNOTE,false,MUTED,LEADING);
+  text(box(MARGIN+INSET,y,CONTENT-2*INSET,ROW),"هنوز یادآوری ندارید.",FOOTNOTE,REGULAR,MUTED,LEADING);
   return y+ROW;
  }
  enum { PER_PAGE=4 };
@@ -289,8 +295,8 @@ static int notes_page(unsigned mask,int y){
   if(k>from)rule(y);
   char when[300],raw[300];date_label(PERSIAN,r->day,0,date,sizeof(date));
   snprintf(raw,sizeof(raw),"%s · %02d:%02d · %s",date,r->minute/60,r->minute%60,repeats[r->repeat]);persian_text(raw,when,sizeof(when));
-  text(box(MARGIN+INSET+44,y+6,CONTENT-2*INSET-44,24),r->title,BODY,true,INK,LEADING);
-  text(box(MARGIN+INSET+44,y+30,CONTENT-2*INSET-44,18),when,CAPTION,false,MUTED,LEADING);
+  text(box(MARGIN+INSET+44,y+6,CONTENT-2*INSET-44,24),r->title,BODY,BOLD,INK,LEADING);
+  text(box(MARGIN+INSET+44,y+30,CONTENT-2*INSET-44,18),when,CAPTION,REGULAR,MUTED,LEADING);
   Part *del=icon_button(DELETE_FIRST+ids[k],box(MARGIN+8,y+11,32,32),ICON_TRASH,"حذف یادآور");del->role=RED;
   y+=54;
  }
@@ -307,7 +313,7 @@ static int convert_page(unsigned mask,int y){
  static const char *cals[]={"شمسی","میلادی","قمری"};
  segmented(box(MARGIN,y,CONTENT,32),SOURCE_FIRST,3,cals,v->source);
  y+=44;
- text(box(MARGIN+INSET+70,y,CONTENT-2*INSET-70,20),"تاریخ به شکل سال/ماه/روز",CAPTION,true,MUTED,LEADING);
+ text(box(MARGIN+INSET+70,y,CONTENT-2*INSET-70,20),"تاریخ به شکل سال/ماه/روز",CAPTION,BOLD,MUTED,LEADING);
  button(TODAY_INPUT,box(MARGIN,y-4,70,26),"امروز",LINK);
  y+=24;
  add(TRACK,0,box(MARGIN,y,CONTENT,48));
@@ -325,8 +331,8 @@ static int convert_page(unsigned mask,int y){
  for(char *line=strtok(out,"\n");line;line=strtok(NULL,"\n")){
   char *val=strstr(line,"   ");if(!val)continue;*val=0;val+=3;
   if(k)rule(y);
-  text(box(WIDTH-MARGIN-INSET-80,y,80,ROW),line,BODY,false,MUTED,LEADING);
-  text(box(MARGIN+INSET,y,CONTENT-2*INSET-90,ROW),val,HEADLINE,true,INK,TRAILING);
+  text(box(WIDTH-MARGIN-INSET-80,y,80,ROW),line,BODY,REGULAR,MUTED,LEADING);
+  text(box(MARGIN+INSET,y,CONTENT-2*INSET-90,ROW),val,HEADLINE,BOLD,INK,TRAILING);
   y+=ROW;k++;
  }
  return y;
@@ -336,7 +342,7 @@ static int general_page(unsigned mask,int y){
  Planner *v=&planner;(void)mask;
  section(&y,"ظاهر");
  card(box(MARGIN,y,CONTENT,ROW+4));
- text(box(WIDTH-MARGIN-INSET-110,y,110,ROW+4),"حالت نمایش",BODY,false,INK,LEADING);
+ text(box(WIDTH-MARGIN-INSET-110,y,110,ROW+4),"حالت نمایش",BODY,REGULAR,INK,LEADING);
  segmented(box(MARGIN+INSET-6,y+8,180,30),THEME_FIRST,3,appearances,v->appearance);
  y+=ROW+4+16;
  section(&y,"سیستم");
@@ -352,8 +358,10 @@ static int general_page(unsigned mask,int y){
  button(QUIT_APP,box(MARGIN,y,CONTENT,40),"خروج از روزپاد",DANGER);
  y+=48;
  button(OPEN_SOURCES,box(MARGIN,y,CONTENT,22),"منابع داده و مجوزها",LINK);
- text(box(MARGIN,y+22,CONTENT,20),"روزپاد ۱٫۰",CAPTION,false,FAINT,CENTER);
- return y+44;
+ text(box(MARGIN,y+26,CONTENT,20),"روزپاد · نسخهٔ " RP_VERSION_FA,CAPTION,BOLD,MUTED,CENTER);
+ text(box(MARGIN,y+46,CONTENT,20),RP_COPYRIGHT,CAPTION,REGULAR,MUTED,CENTER);
+ text(box(MARGIN,y+66,CONTENT,20),"این نرم‌افزار آزاد است و تحت مجوز GPL نسخهٔ ۲ منتشر می‌شود.",CAPTION,REGULAR,FAINT,CENTER);
+ return y+88;
 }
 
 static int calendars_page(unsigned mask,int y){
@@ -384,7 +392,7 @@ static int events_page(unsigned mask,int y){
  section(&y,"تقویم شخصی");
  card(box(MARGIN,y,CONTENT,ROW));
  nav_row(&y,OPEN_FEEDS,"اتصال Google Calendar یا iCal");
- text(box(MARGIN+INSET,y+6,CONTENT-2*INSET,20),feed_status(),CAPTION,false,MUTED,LEADING);
+ text(box(MARGIN+INSET,y+6,CONTENT-2*INSET,20),feed_status(),CAPTION,REGULAR,MUTED,LEADING);
  return y+28;
 }
 
@@ -395,11 +403,11 @@ static int feeds_page(unsigned mask,int y){
  card(box(MARGIN,y,CONTENT,124));
  Part *f=add(EDIT,FEEDS_FIELD,box(MARGIN+10,y+10,CONTENT-20,104));f->flags=1;f->align=TRAILING;f->size=FOOTNOTE;
  y+=132;
- text(box(MARGIN,y,CONTENT,20),"تا پنج نشانی. برای قطع اتصال، سطر آن را پاک کنید.",CAPTION,false,MUTED,LEADING);
+ text(box(MARGIN,y,CONTENT,20),"تا پنج نشانی. برای قطع اتصال، سطر آن را پاک کنید.",CAPTION,REGULAR,MUTED,LEADING);
  y+=30;
  button(SAVE_FEEDS,box(MARGIN,y,CONTENT,40),"ذخیره و همگام‌سازی",PROMINENT);
  y+=48;
- text(box(MARGIN,y,CONTENT,20),feed_status(),CAPTION,false,MUTED,CENTER);
+ text(box(MARGIN,y,CONTENT,20),feed_status(),CAPTION,REGULAR,MUTED,CENTER);
  return y+22;
 }
 
@@ -418,7 +426,7 @@ static void planner_layout(unsigned mask){
   case FEEDS:end=feeds_page(mask,y);break;
   default:end=general_page(mask,y);break;
  }
- if(v->feedback[0]){text(box(MARGIN,end+8,CONTENT,20),v->feedback,CAPTION,false,MUTED,CENTER);end+=28;}
+ if(v->feedback[0]){text(box(MARGIN,end+8,CONTENT,20),v->feedback,CAPTION,REGULAR,MUTED,CENTER);end+=28;}
  v->height=end+MARGIN;
  if(v->height<220)v->height=220;
 }
@@ -430,62 +438,74 @@ static int role_color(Palette p,int role){
 static void paint_part(Canvas *c,Palette p,const Part *a,int hover){
  Box b=a->bounds;
  switch(a->kind){
- case CARD:fill(c,b,RADIUS_CARD,p.card);break;
+ case CARD:glass(c,b,RADIUS_CARD,p);
+  if(inside(b,planner.mouse_x,planner.mouse_y)){
+   glow(c,b,RADIUS_CARD,planner.mouse_x,planner.mouse_y,220,p.spot,false);
+   glow(c,b,RADIUS_CARD,planner.mouse_x,planner.mouse_y,140,with_alpha(mix_color(p.accent,0xffffff,.3f),p.dark?150:190),true);
+  }
+  break;
  case RULE:fill(c,b,0,p.edge);break;
  case TRACK:
-  fill(c,b,RADIUS_CONTROL,p.well);
-  if(a->glyph)icon(c,a->glyph,b.x+b.w-18,b.y+b.h/2,p.muted,p.well);
+  glass_thin(c,b,RADIUS_CONTROL,p);
+  if(a->glyph)icon(c,a->glyph,b.x+b.w-18,b.y+b.h/2,p.muted,mix_color(p.paper,0xffffff,p.dark?.06f:.6f));
   break;
  case TEXT:type(c,b,a->text,a->size,a->bold,role_color(p,a->role),a->align,a->wrap);break;
  case GLYPH:fill(c,b,b.h/2,p.tint);type(c,b,a->text,a->size,a->bold,p.accent,CENTER,false);break;
  case DETAILS:details_block(c,b.x,b.y,b.w,planner.details,p,true,b.h);break;
  case SWITCH:{
-  int track=a->on?p.accent:p.off;if(!a->enabled)track=mix_color(track,p.card,.55f);
+  int track=a->on?p.accent:p.off;if(!a->enabled)track=with_alpha(track&0xffffff,70);
   fill(c,b,b.h/2,track);
-  int kx=a->on?b.x+b.w-b.h+2:b.x+2;
-  if(!p.dark)fill(c,box(kx,b.y+3,b.h-4,b.h-4),(b.h-4)/2,mix_color(p.off,0x000000,.08f));
-  fill(c,box(kx,b.y+2,b.h-4,b.h-4),(b.h-4)/2,a->enabled?p.knob:mix_color(p.knob,p.card,.3f));
+  int kx=a->on?b.x+b.w-b.h+2:b.x+2,k=b.h-4;
+  fill(c,box(kx,b.y+3,k,k),k/2,with_alpha(0x000000,p.dark?60:28));
+  fill(c,box(kx,b.y+2,k,k),k/2,a->enabled?p.knob:with_alpha(p.knob,150));
   break;}
  case DAY:{
-  int cx=b.x+b.w/2,cy=b.y+18,f=a->flags;
-  int color=f&DAY_HOLIDAY?p.red:p.ink;bool bold=false;
+  bool second=a->glyph!=0;
+  int cx=b.x+b.w/2,cy=b.y+(second?19:18),f=a->flags;
+  int color=f&DAY_HOLIDAY?p.red:p.ink,sub=p.muted,weight=REGULAR;
   if(f&DAY_SELECTED){
-   circle(c,cx,cy,16,f&DAY_TODAY?p.accent:(p.dark?p.raised:p.ink));
-   color=f&DAY_TODAY?p.onAccent:(p.dark?p.ink:p.card);bold=true;
-  }else if(f&DAY_TODAY){color=p.accent;bold=true;circle(c,cx,cy,16,p.tint);}
-  else if(hover)circle(c,cx,cy,16,p.well);
-  type(c,box(cx-16,cy-16,32,32),a->text,BODY,bold,color,CENTER,false);
-  if(f&DAY_REMINDER)circle(c,cx,b.y+38,2,p.accent);
+   circle(c,cx,cy,second?18:16,f&DAY_TODAY?p.accent:p.ink);
+   color=sub=f&DAY_TODAY?p.onAccent:p.paper;weight=BOLD;
+  }else if(f&DAY_TODAY){color=p.accent;weight=BOLD;circle(c,cx,cy,second?18:16,p.tint);}
+  else if(hover)circle(c,cx,cy,second?18:16,p.glassThin);
+  if(second){
+   type(c,box(cx-18,cy-15,36,22),a->text,BODY,weight,color,CENTER,false);
+   type(c,box(cx-18,cy+3,36,16),a->text+strlen(a->text)+1,CAPTION,REGULAR,sub,CENTER,false);
+  }else type(c,box(cx-16,cy-16,32,32),a->text,BODY,weight,color,CENTER,false);
+  if(f&DAY_REMINDER)circle(c,cx,b.y+b.h-5,2,p.accent);
   break;}
  case BUTTON:{
-  int fg=p.ink,bg=-1;
+  int fg=p.ink;
   switch(a->style){
-   case PROMINENT:bg=p.accent;fg=p.onAccent;if(hover)bg=mix_color(bg,p.dark?0xffffff:0x000000,.1f);break;
-   case TINTED:bg=p.tint;fg=p.accent;break;
-   case LINK:fg=p.accent;if(hover)fg=mix_color(fg,p.ink,.3f);break;
-   case DANGER:bg=hover?p.redTint:p.card;fg=p.red;break;
-   case SEGMENT:if(a->on){if(!p.dark)fill(c,box(b.x,b.y+1,b.w,b.h),7,mix_color(p.well,0x000000,.07f));bg=p.raised;}
-    else if(hover)bg=mix_color(p.well,p.ink,.06f);break;
-   case NAV_ROW:if(hover)fill(c,b,RADIUS_CARD,mix_color(p.card,p.ink,.04f));break;
-   case ICON_BUTTON:bg=hover?mix_color(p.well,p.ink,.08f):p.well;fg=a->role==RED?p.red:p.muted;break;
-   default:bg=hover?mix_color(p.well,p.ink,.08f):p.well;break;
+   case PROMINENT:{int bg=hover?mix_color(p.accent,p.dark?0xffffff:0x000000,.1f):p.accent;
+    for(int i=2;i>=1;i--)fill(c,box(b.x,b.y+i*2,b.w,b.h),RADIUS_CONTROL,with_alpha(p.accent,p.dark?30:40));
+    fill(c,b,RADIUS_CONTROL,bg);fg=p.onAccent;break;}
+   case TINTED:fill(c,b,RADIUS_CONTROL,p.tint);fg=p.accent;break;
+   case LINK:fg=hover?mix_color(p.accent,p.ink,.3f):p.accent;break;
+   case DANGER:glass(c,b,RADIUS_CONTROL,p);if(hover)fill(c,b,RADIUS_CONTROL,p.redTint);fg=p.red;break;
+   case SEGMENT:
+    if(a->on){fill(c,box(b.x,b.y+1,b.w,b.h),8,with_alpha(p.shade,p.dark?60:18));fill(c,b,8,p.raised);rim(c,b,8,p.glassEdge);}
+    else if(hover)fill(c,b,8,p.glassThin);
+    fg=a->on?p.ink:p.muted;break;
+   case NAV_ROW:if(hover)fill(c,b,RADIUS_CARD,p.glassThin);break;
+   case ICON_BUTTON:glass_thin(c,b,b.h/2,p);if(hover)fill(c,b,b.h/2,p.glassThin);fg=a->role==RED?p.red:p.muted;break;
+   default:glass_thin(c,b,RADIUS_CONTROL,p);if(hover)fill(c,b,RADIUS_CONTROL,p.glassThin);break;
   }
-  if(bg>=0)fill(c,b,a->style==SEGMENT?7:a->style==ICON_BUTTON?b.h/2:RADIUS_CONTROL,bg);
-  if(a->style==ICON_BUTTON){icon(c,a->glyph,b.x+b.w/2,b.y+b.h/2,fg,bg);break;}
+  if(a->style==ICON_BUTTON){icon(c,a->glyph,b.x+b.w/2,b.y+b.h/2,fg,mix_color(p.paper,0xffffff,p.dark?.08f:.7f));break;}
   if(a->style==NAV_ROW){
    chevron(c,b.x+INSET+4,b.y+b.h/2,-1,p.faint);
-   type(c,box(b.x+INSET+20,b.y,b.w-2*INSET-20,b.h),a->text,a->size,false,p.ink,LEADING,false);break;
+   type(c,box(b.x+INSET+20,b.y,b.w-2*INSET-20,b.h),a->text,a->size,REGULAR,p.ink,LEADING,false);break;
   }
   if(a->style==LINK&&a->glyph){
    chevron(c,b.x+b.w-6,b.y+b.h/2,1,fg);
-   type(c,box(b.x,b.y,b.w-18,b.h),a->text,a->size,false,fg,LEADING,false);break;
+   type(c,box(b.x,b.y,b.w-18,b.h),a->text,a->size,REGULAR,fg,LEADING,false);break;
   }
   type(c,b,a->text,a->size,a->bold,fg,a->align,false);
   break;}
  }
 }
 static void planner_paint(Canvas *c,Palette p,int hover){
- fill(c,box(0,0,WIDTH,planner.height+400),0,p.paper);
+ backdrop(c,box(0,0,WIDTH,planner.height),p);
  for(int i=0;i<planner.count;i++){const Part *a=&planner.parts[i];if(a->kind!=EDIT)paint_part(c,p,a,i==hover);}
 }
 static int planner_hit(int x,int y){

@@ -95,6 +95,11 @@ static int matches(const Event *e,int j){
  Date d=from_day(e->cal,base);
  if(!d.y)return 0;
  if(e->rule==5)return base==greg(Date{d.y,e->m,e->d})+e->nth-1;
+ if(e->rule==6){ /* Western Easter (anonymous Gregorian computus) */
+  Date g=from_day(GREGORIAN,base);int y=g.y,a=y%19,b=y/100,c=y%100,dd=b/4,ee=b%4,f=(b+8)/25,gg=(b-f+1)/3;
+  int h=(19*a+b-dd-gg+15)%30,i=c/4,k=c%4,l=(32+2*ee+2*i-h-k)%7,m=(a+11*h+22*l)/451;
+  return base==greg(Date{y,(h+l-7*m+114)/31,(h+l-7*m+114)%31+1});
+ }
  if(d.m!=e->m)return 0;
  int wd=(base+2)%7;
  switch(e->rule){

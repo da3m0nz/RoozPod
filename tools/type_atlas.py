@@ -7,9 +7,11 @@ import freetype
 import uharfbuzz as hb
 
 ROOT = Path(__file__).resolve().parents[1]
-SIZES = [(12,0),(12,1),(13,0),(13,1),(15,0),(15,1),(17,0),(17,1),(20,0),(20,1),(22,1),(44,1)]
+# weight 0 regular, 1 bold, 2 serif (Noto Naskh Arabic Medium)
+SIZES = [(12,0),(12,1),(13,0),(13,1),(15,0),(15,1),(17,0),(17,1),(20,1),(38,1),(18,2),(20,2),(24,2)]
+FONTS = {0:'Vazirmatn-Regular.ttf',1:'Vazirmatn-Bold.ttf',2:'NotoNaskhArabic-Medium.ttf'}
 EVENT_SIZE, EVENT_WIDTH = 15, 286  # keep in sync with src/design.h
-src = ''.join((ROOT/'src'/name).read_text(encoding='utf-8') for name in ('design.h','core.cpp','planner.h','planner_actions.h','feed_state.h'))
+src = ''.join((ROOT/'src'/name).read_text(encoding='utf-8') for name in ('design.h','core.cpp','planner.h','planner_actions.h','feed_state.h','version.h'))
 labels = set(re.findall(r'"([^"\n]*[\u0600-\u06ff][^"\n]*)"',src))
 labels |= set('January February March April May June July August September October November December'.split())
 labels |= {'تبدیل تاریخ','تنظیمات','خروج از روزپاد','بهار','تابستان','پاییز','زمستان','● تعطیل رسمی','تعطیل رسمی','تعطیلی قمری پیش‌بینی‌شده','(محاسباتی)','تاریخ معتبر وارد کنید، مانند ۱۴۰۵/۰۹/۰۷','بازهٔ تبدیل از ۱۳۰۴ تا ۱۴۹۸ شمسی است.'}
@@ -17,6 +19,8 @@ labels |= {'تبدیل تاریخ','تنظیمات','خروج از روزپاد'
 words = {w for s in labels for w in s.split()} | set('۰۱۲۳۴۵۶۷۸۹/()-') | {' '}
 events = json.loads((ROOT/'assets/events.json').read_text(encoding='utf-8'))['data']
 titles = [e['title'] for e in events if e['type'] in ('Iran','AncientIran','International')]
+titles += [t for m,d,t,url in json.loads((ROOT/'assets/cultural-events.json').read_text(encoding='utf-8'))]
+titles += [e['title'] for e in json.loads((ROOT/'assets/us-events.json').read_text(encoding='utf-8'))['data']]
 # Mixed-direction event lines are rasterized with RAQM by Pillow as a fallback below.
 entries=[]; glyphs=[]; glyphdata=bytearray(); positions=[]
 keys=bytearray()
@@ -27,7 +31,7 @@ def hash_key(size,bold,text):
     for b in bytes([size,bold])+text.encode():h=((h^b)*16777619)&0xffffffff
     return h
 for size,bold in SIZES:
-    path=ROOT/'assets'/('Vazirmatn-Bold.ttf' if bold else 'Vazirmatn-Regular.ttf')
+    path=ROOT/'assets'/FONTS[bold]
     face=freetype.Face(str(path)); face.set_pixel_sizes(0,size*2)
     font=hb.Font(hb.Face(path.read_bytes()));font.scale=(size*128,size*128)
     glyph_map={}
@@ -41,7 +45,7 @@ for size,bold in SIZES:
         return glyph_map[code]
     def shape(text):
         buf=hb.Buffer();buf.add_str(text);buf.guess_segment_properties()
-        if re.fullmatch(r"[۰-۹0-9/()٫:-]+",text):buf.direction="ltr"
+        if re.fullmatch(r"[۰-۹0-9/()٫:.-]+",text):buf.direction="ltr"
         hb.shape(font,buf)
         run=[];x=0
         for info,pos in zip(buf.glyph_infos,buf.glyph_positions):

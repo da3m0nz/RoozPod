@@ -15,12 +15,18 @@ static void fill(Canvas *c,Box b,int radius,int rgb){
 static void stroke(Canvas *c,int x,int y,int x2,int y2,int rgb,int width){
  int s=c->scale;raster_line(&c->r,(float)x*s,(float)y*s,(float)x2*s,(float)y2*s,(float)width*s,rgb);
 }
+static void rim(Canvas *c,Box b,int radius,int rgb){
+ int s=c->scale;raster_outline(&c->r,(float)b.x*s,(float)b.y*s,(float)b.w*s,(float)b.h*s,(float)radius*s,(float)s,rgb);
+}
+static void glow(Canvas *c,Box b,int radius,int cx,int cy,int reach,int rgb,bool ring){
+ int s=c->scale;raster_glow(&c->r,(float)b.x*s,(float)b.y*s,(float)b.w*s,(float)b.h*s,(float)radius*s,(float)cx*s,(float)cy*s,(float)reach*s,rgb,ring,(float)s);
+}
 static int pixel_density(Canvas *c){return c&&c->scale>=2?2:1;}
 static void image_pixels(Canvas *c,Box b,const uint32_t *px,int w,int h){
  int s=c->scale;raster_image(&c->r,b.x*s,b.y*s,b.w*s,b.h*s,px,w,h);
 }
 #include "../src/typography.h"
-static int type(Canvas *c,Box b,const char *s,int size,bool bold,int rgb,int align,bool wrap){
+static int type(Canvas *c,Box b,const char *s,int size,int bold,int rgb,int align,bool wrap){
  if(!c)c=current;
  int done=shared_type(c,b,s,size,bold,rgb,align,wrap);if(done>=0)return done;
  /* Approximate metrics for the fallback renderer. */
@@ -28,7 +34,7 @@ static int type(Canvas *c,Box b,const char *s,int size,bool bold,int rgb,int ali
  int line=size*16/10,width=chars*size*52/100,lines=wrap&&b.w>0?(width+b.w-1)/b.w:1;if(lines<1)lines=1;
  int h=lines*line;
  if(b.h&&c->log){
-  fprintf(c->log,"%d\t%d\t%d\t%d\t%d\t%d\t%06x\t%d\t%d\t",b.x,b.y,b.w,b.h,size,bold,rgb,align,wrap);
+  fprintf(c->log,"%d\t%d\t%d\t%d\t%d\t%d\t%08x\t%d\t%d\t",b.x,b.y,b.w,b.h,size,bold,rgb,align,wrap);
   for(const char *q=s;*q;q++)fputc(*q=='\n'||*q=='\t'?' ':*q,c->log);fputc('\n',c->log);
  }
  return h;
@@ -61,7 +67,9 @@ int main(int argc,char **argv){
  }else{
   static const char *names[]={"month","search","notes","convert","general","calendars","events","feeds"};
   int pg=MONTH;for(int i=0;i<PAGE_COUNT;i++)if(!strcmp(page,names[i]))pg=i;
-  planner.day=start;planner.appearance=0;planner.alert=1;
+  planner.day=start;planner.appearance=0;planner.alert=1;planner.mouse_x=planner.mouse_y=-1;
+  if(getenv("RP_CAL"))planner.cal=atoi(getenv("RP_CAL"));
+  if(getenv("RP_MOUSE")){planner.mouse_x=200;planner.mouse_y=atoi(getenv("RP_MOUSE"));}
   open_page(pg);
   if(argc>6)snprintf(planner.query,sizeof(planner.query),"%s",argv[6]);
   if(pg==NOTES)snprintf(draft_title,sizeof(draft_title),"قرار دندان‌پزشکی");
@@ -71,7 +79,7 @@ int main(int argc,char **argv){
   for(int i=0;i<planner.count;i++){Part *a=&planner.parts[i];if(a->kind!=EDIT)continue;
    size_t cap;char *val=field_buffer(a->id,&cap);bool empty=!val||!*val;
    Box b=a->bounds;
-   fprintf(c.log,"%d\t%d\t%d\t%d\t%d\t%d\t%06x\t%d\t%d\t%s\n",b.x+6,b.y,b.w-12,b.h,a->size==TITLE?TITLE:BODY,a->bold,empty?p.faint:p.ink,a->align==CENTER?CENTER:LEADING,0,empty?a->text:val);
+   fprintf(c.log,"%d\t%d\t%d\t%d\t%d\t%d\t%08x\t%d\t%d\t%s\n",b.x+6,b.y,b.w-12,b.h,a->size==TITLE?TITLE:BODY,a->bold,empty?p.faint:p.ink,a->align==CENTER?CENTER:LEADING,0,empty?a->text:val);
   }
  }
  fclose(c.log);

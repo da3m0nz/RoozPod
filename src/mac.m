@@ -6,10 +6,11 @@
 #include "design.h"
 struct Canvas {int unused;};
 static NSString *string(const char *s){return [NSString stringWithUTF8String:s]?:@"";}
-static NSColor *color(int rgb){return [NSColor colorWithSRGBRed:((rgb>>16)&255)/255.0 green:((rgb>>8)&255)/255.0 blue:(rgb&255)/255.0 alpha:1];}
+static NSColor *color(int rgb){return [NSColor colorWithSRGBRed:((rgb>>16)&255)/255.0 green:((rgb>>8)&255)/255.0 blue:(rgb&255)/255.0 alpha:opacity_of(rgb)/255.0];}
 static NSRect frame(Box b){return NSMakeRect(b.x,b.y,b.w,b.h);}
-static NSFont *face(int size,BOOL bold){
- return [NSFont fontWithName:bold?@"Vazirmatn-Bold":@"Vazirmatn-Regular" size:size]?:[NSFont systemFontOfSize:size weight:bold?NSFontWeightBold:NSFontWeightRegular];
+static NSFont *face(int size,int weight){
+ NSString *name=weight==2?@"NotoNaskhArabic-Medium":weight?@"Vazirmatn-Bold":@"Vazirmatn-Regular";
+ return [NSFont fontWithName:name size:size]?:[NSFont systemFontOfSize:size weight:weight==1?NSFontWeightBold:NSFontWeightRegular];
 }
 static void fill(Canvas *c,Box b,int radius,int rgb){
  (void)c;if(!NSGraphicsContext.currentContext)return;
@@ -19,6 +20,25 @@ static void stroke(Canvas *c,int x,int y,int x2,int y2,int rgb,int width){
  (void)c;if(!NSGraphicsContext.currentContext)return;
  NSBezierPath *p=[NSBezierPath new];p.lineWidth=width;p.lineCapStyle=NSLineCapStyleRound;[color(rgb) setStroke];
  [p moveToPoint:NSMakePoint(x,y)];[p lineToPoint:NSMakePoint(x2,y2)];[p stroke];
+}
+static void rim(Canvas *c,Box b,int radius,int rgb){
+ (void)c;if(!NSGraphicsContext.currentContext)return;
+ NSBezierPath *p=[NSBezierPath bezierPathWithRoundedRect:NSInsetRect(frame(b),.5,.5) xRadius:radius-.5 yRadius:radius-.5];
+ p.lineWidth=1;[color(rgb) setStroke];[p stroke];
+}
+static void glow(Canvas *c,Box b,int radius,int cx,int cy,int reach,int rgb,bool ring){
+ (void)c;CGContextRef ctx=NSGraphicsContext.currentContext.CGContext;if(!ctx)return;
+ CGContextSaveGState(ctx);
+ NSBezierPath *path=[NSBezierPath bezierPathWithRoundedRect:frame(b) xRadius:radius yRadius:radius];
+ if(ring){
+  NSBezierPath *inner=[NSBezierPath bezierPathWithRoundedRect:NSInsetRect(frame(b),1,1) xRadius:radius-1 yRadius:radius-1];
+  [path appendBezierPath:inner];path.windingRule=NSWindingRuleEvenOdd;
+ }
+ [path addClip];
+ NSColor *on=color(rgb),*off=[on colorWithAlphaComponent:0];
+ NSGradient *g=[[NSGradient alloc] initWithColorsAndLocations:on,0.0,[on colorWithAlphaComponent:on.alphaComponent*.25],0.5,off,1.0,nil];
+ [g drawFromCenter:NSMakePoint(cx,cy) radius:0 toCenter:NSMakePoint(cx,cy) radius:reach options:0];
+ CGContextRestoreGState(ctx);
 }
 static int pixel_density(Canvas *c){
  (void)c;CGContextRef ctx=NSGraphicsContext.currentContext.CGContext;
@@ -35,7 +55,7 @@ static void image_pixels(Canvas *c,Box b,const uint32_t *pixels,int w,int h){
  CGDataProviderRelease(src);CGColorSpaceRelease(space);
 }
 #include "typography.h"
-static int type(Canvas *c,Box b,const char *s,int size,bool bold,int rgb,int align,bool wrap){
+static int type(Canvas *c,Box b,const char *s,int size,int bold,int rgb,int align,bool wrap){
  int rendered=shared_type(c,b,s,size,bold,rgb,align,wrap);if(rendered>=0)return rendered;
  NSMutableParagraphStyle *p=[NSMutableParagraphStyle new];p.baseWritingDirection=NSWritingDirectionRightToLeft;
  p.alignment=align==CENTER?NSTextAlignmentCenter:align==LEADING?NSTextAlignmentRight:NSTextAlignmentLeft;
@@ -127,9 +147,10 @@ static const int field_ids[]={QUERY_FIELD,TITLE_FIELD,CLOCK_FIELD,DATE_FIELD,FEE
  [super updateTrackingAreas];
 }
 -(int)hitAt:(NSEvent*)e{NSPoint p=[self convertPoint:e.locationInWindow fromView:nil];return planner_hit((int)p.x,(int)p.y);}
--(void)mouseMoved:(NSEvent*)e{int h=[self hitAt:e];if(h!=self.hover){self.hover=h;self.needsDisplay=YES;}
+-(void)mouseMoved:(NSEvent*)e{NSPoint p=[self convertPoint:e.locationInWindow fromView:nil];planner.mouse_x=(int)p.x;planner.mouse_y=(int)p.y;
+ int h=[self hitAt:e];self.hover=h;self.needsDisplay=YES;
  [(h>=0?NSCursor.pointingHandCursor:NSCursor.arrowCursor) set];}
--(void)mouseExited:(NSEvent*)e{self.hover=-1;self.needsDisplay=YES;[NSCursor.arrowCursor set];}
+-(void)mouseExited:(NSEvent*)e{self.hover=-1;planner.mouse_x=planner.mouse_y=-1;self.needsDisplay=YES;[NSCursor.arrowCursor set];}
 -(void)mouseDown:(NSEvent*)e{self.pressed=[self hitAt:e];[self.window makeFirstResponder:self];}
 -(void)mouseUp:(NSEvent*)e{int h=[self hitAt:e];if(h>=0&&h==self.pressed)[self.controller perform:planner.parts[h].id];self.pressed=-1;}
 -(void)scrollWheel:(NSEvent*)e{
@@ -207,10 +228,15 @@ static void set_mask(unsigned value){
    }
    [board addSubview:fields[i]];
   }
+  else if(planner.fields_dirty){
+   if([fields[i] isKindOfClass:NSTextField.class])((NSTextField*)fields[i]).stringValue=string(value?value:"");
+   else ((NSTextView*)((NSScrollView*)fields[i]).documentView).string=string(value?value:"");
+  }
   fields[i].frame=frame(a->bounds);
   if([fields[i] isKindOfClass:NSTextField.class])((NSTextField*)fields[i]).textColor=color(p.ink);
   else ((NSTextView*)((NSScrollView*)fields[i]).documentView).textColor=color(p.ink);
  }
+ planner.fields_dirty=false;
 }
 -(void)layoutBoard{
  planner_layout(mask);
@@ -250,12 +276,12 @@ static void set_mask(unsigned value){
 -(void)menuSettings:(id)s{[self openBoard:GENERAL];}
 -(void)quit:(id)s{[NSApp terminate:nil];}
 -(void)applicationDidFinishLaunching:(NSNotification *)note{
- for(NSString *name in @[@"Vazirmatn-Regular",@"Vazirmatn-Bold"]){
+ for(NSString *name in @[@"Vazirmatn-Regular",@"Vazirmatn-Bold",@"NotoNaskhArabic-Medium"]){
   NSURL *url=[[NSBundle mainBundle] URLForResource:name withExtension:@"ttf"];
   if(url)CTFontManagerRegisterFontsForURL((__bridge CFURLRef)url,kCTFontManagerScopeProcess,NULL);
  }
  NSURL *atlasURL=[NSBundle.mainBundle URLForResource:@"type" withExtension:@"bin"];if(atlasURL)load_atlas(fopen(atlasURL.fileSystemRepresentation,"rb"));
- measure=&measure_canvas;
+ measure=&measure_canvas;planner.mouse_x=planner.mouse_y=-1;
  NSUserDefaults *prefs=NSUserDefaults.standardUserDefaults;
  mask=[prefs objectForKey:@"display4"]?((unsigned)[prefs integerForKey:@"display4"]&PREF_MASK):([prefs objectForKey:@"display"]?((unsigned)[prefs integerForKey:@"display"]&255)|1792:ALL_OPTIONS);
  restore_plan();display_preferences(mask);restore_links();
@@ -278,7 +304,7 @@ static void set_mask(unsigned value){
  hover=[[NSPanel alloc] initWithContentRect:NSMakeRect(0,0,WIDTH,100) styleMask:NSWindowStyleMaskBorderless|NSWindowStyleMaskNonactivatingPanel backing:NSBackingStoreBuffered defer:NO];
  hover.level=NSPopUpMenuWindowLevel;hover.opaque=NO;hover.backgroundColor=NSColor.clearColor;
  hover.hasShadow=YES;hover.ignoresMouseEvents=YES;hover.collectionBehavior=NSWindowCollectionBehaviorCanJoinAllSpaces|NSWindowCollectionBehaviorFullScreenAuxiliary;
- HoverCard *card=[[HoverCard alloc] initWithFrame:NSMakeRect(0,0,WIDTH,100)];card.wantsLayer=YES;card.layer.cornerRadius=12;card.layer.masksToBounds=YES;hover.contentView=card;
+ HoverCard *card=[[HoverCard alloc] initWithFrame:NSMakeRect(0,0,WIDTH,100)];card.wantsLayer=YES;card.layer.cornerRadius=16;card.layer.masksToBounds=YES;hover.contentView=card;
 
  [self refresh:YES];[NSTimer scheduledTimerWithTimeInterval:8 repeats:YES block:^(NSTimer *t){[self refresh:NO];}];
  /* "RoozPod --show month" opens a page at launch, for screenshots and checks. */
@@ -298,7 +324,7 @@ static void set_mask(unsigned value){
  last_minute=minute;lastDay=j;lastDark=dark;
  int day=from_day(PERSIAN,j).d?:1;
  NSURL *url=[[NSBundle mainBundle] URLForResource:[NSString stringWithFormat:@"%d-%d",dark,day] withExtension:@"png" subdirectory:@"icons"];
- NSImage *img=[[NSImage alloc] initWithContentsOfURL:url];img.size=NSMakeSize(18,18);item.button.image=img;
+ NSImage *img=[[NSImage alloc] initWithContentsOfURL:url];img.size=NSMakeSize(20,20);item.button.image=img;
  display_preferences(mask);day_snapshot(mask,snapshot);
  if(popover.shown)[self layoutBoard];
  hover.contentView.needsDisplay=YES;if(hover.visible)[self showHover];
@@ -308,7 +334,8 @@ static void set_mask(unsigned value){
  Canvas c={0};int h=hover_page(&c,snapshot,palette(lastDark),false);
  NSStatusBarButton *b=item.button;NSRect anchor=[b.window convertRectToScreen:[b convertRect:b.bounds toView:nil]];
  NSRect screen=b.window.screen.frame;CGFloat x=MIN(MAX(NSMidX(anchor)-WIDTH/2,NSMinX(screen)+4),NSMaxX(screen)-WIDTH-4);
- [hover setFrame:NSMakeRect(x,NSMinY(anchor)-h-6,WIDTH,h) display:YES];[hover orderFrontRegardless];
+ [hover setFrame:NSMakeRect(x,NSMinY(anchor)-h-6,WIDTH,h) display:YES];
+ if(!hover.visible){hover.alphaValue=0;[hover orderFrontRegardless];[NSAnimationContext runAnimationGroup:^(NSAnimationContext *ctx){ctx.duration=.15;hover.animator.alphaValue=1;} completionHandler:nil];}
 }
 -(void)mouseEntered:(NSEvent *)e{[NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(showHover) object:nil];[self performSelector:@selector(showHover) withObject:nil afterDelay:.35];}
 -(void)hideHover{[NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(showHover) object:nil];[hover orderOut:nil];}
