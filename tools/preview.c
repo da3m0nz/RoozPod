@@ -57,6 +57,8 @@ int main(int argc,char **argv){
  if(!load_atlas(fopen(argv[1],"rb")))return 3;
  bool dark=atoi(argv[4]);int season=atoi(argv[5]);
  unsigned mask=ALL_OPTIONS;display_preferences(mask);
+ if(getenv("RP_FUN")){FILE *f=fopen(getenv("RP_FUN"),"rb");static char buf[1<<20];size_t n=f?fread(buf,1,sizeof(buf)-1,f):0;if(f)fclose(f);
+  buf[n]=0;if(entertainment_load(buf,n)>=0){mask|=FUN_ALL;planner.fun_time=(long long)time(NULL);}}
  Palette p=season_palette(season,dark);
  int start=to_day(GREGORIAN,(Date){2026,11,28});
  /* Sample reminders. */
@@ -75,7 +77,7 @@ int main(int argc,char **argv){
   FILE *log=c.log;c.log=NULL;h=hover_page(&c,snap,p,false);c.log=log;
   c.r.w=WIDTH*2;c.r.h=h*2;c.r.px=calloc((size_t)c.r.w*c.r.h,4);hover_page(&c,snap,p,true);
  }else{
-  static const char *names[]={"month","search","notes","convert","general","calendars","events","feeds","prayer","cities"};
+  static const char *names[]={"month","search","notes","convert","general","calendars","events","feeds","prayer","cities","fun"};
   int pg=MONTH;for(int i=0;i<PAGE_COUNT;i++)if(!strcmp(page,names[i]))pg=i;
   planner.day=start;planner.max_height=getenv("RP_HEIGHT")?atoi(getenv("RP_HEIGHT")):1000;planner.appearance=0;planner.alert=1;planner.mouse_x=planner.mouse_y=-1;
   if(getenv("RP_CAL"))planner.cal=atoi(getenv("RP_CAL"));

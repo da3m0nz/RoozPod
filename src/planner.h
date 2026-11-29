@@ -10,7 +10,7 @@
 #include "prayer.h"
 #include "cities.h"
 
-enum { MONTH, SEARCH, NOTES, CONVERT, GENERAL, CALENDARS, EVENTS, FEEDS, PRAYER, CITIES, PAGE_COUNT };
+enum { MONTH, SEARCH, NOTES, CONVERT, GENERAL, CALENDARS, EVENTS, FEEDS, PRAYER, CITIES, FUN, PAGE_COUNT };
 enum { TEXT, BUTTON, EDIT, CARD, RULE, DAY, SWITCH, TRACK, DETAILS, GLYPH, WHEEL };
 enum { PLAIN, PROMINENT, TINTED, LINK, DANGER, SEGMENT, NAV_ROW, ICON_BUTTON };
 enum { INK, MUTED, ACCENT, RED, FAINT };
@@ -23,7 +23,7 @@ enum {
  QUERY_FIELD, TITLE_FIELD, CLOCK_FIELD, DATE_FIELD, FEEDS_FIELD,
  OPEN_PRAYER, OPEN_CITIES, PRAYER_SWITCH, AZAN_SWITCH, CITY_FIELD, UPDATE_SWITCH, GET_UPDATE,
  BOARD_ALPHA_FIRST=220, HOVER_ALPHA_FIRST=224, WHEEL_FIRST=230,   /* date pickers: 3 columns (day, month, year) each */
- MODE_FIRST=240, LEAD_FIRST=244, HOTKEY_SWITCH=248, EXPORT_NOTES=249, IMPORT_NOTES=250, TODAY_INPUT2=251,
+ MODE_FIRST=240, LEAD_FIRST=244, HOTKEY_SWITCH=248, EXPORT_NOTES=249, IMPORT_NOTES=250, TODAY_INPUT2=251, OPEN_FUN=252, FUN_REFRESH=253,
  THEME_FIRST=40, COPY_CAL_FIRST=44, REPEAT_FIRST=48, SOURCE_FIRST=52,
  DAY_FIRST=60, OPTION_FIRST=100, DELETE_FIRST=120, METHOD_FIRST=200, ASR_FIRST=210, CITY_FIRST=300, ACTION_LIMIT=500
 };
@@ -59,6 +59,8 @@ typedef struct {
  int diff_mode;           /* converter page: 0 convert, 1 distance between two dates, 2 age */
  int lead;                /* early alert for a new reminder: 0 none, 1 an hour, 2 a day */
  int no_hotkey;           /* Ctrl+Alt+R (Control-Option-R on the Mac) does not open the calendar */
+ int fun_busy,fun_failed; /* entertainment calendar download in progress, last one failed */
+ long long fun_time;      /* when the entertainment calendar was last received (0 never) */
  int wheel_id,wheel_dir;  /* last column that rolled and its direction, for the animation */
  long anim_start,now_ms;  /* milliseconds; the backend sets now_ms before painting */
  int max_height;          /* tallest window the screen allows, set by the backend (0 = no limit) */
@@ -70,7 +72,7 @@ static Canvas *measure;    /* set by the backend before planner_layout() */
 static const char *repeats[]={"یک‌بار","هر ماه","هر سال"};
 static const char *leads[]={"سر وقت","۱ ساعت قبل","۱ روز قبل"};
 static const char *appearances[]={"خودکار","روشن","تیره"};
-static const char *page_titles[]={"تقویم","جست‌وجو","یادآور","تبدیل","تنظیمات","تقویم‌ها","رویدادها","تقویم‌های شخصی","اوقات شرعی","انتخاب شهر"};
+static const char *page_titles[]={"تقویم","جست‌وجو","یادآور","تبدیل","تنظیمات","تقویم‌ها","رویدادها","تقویم‌های شخصی","اوقات شرعی","انتخاب شهر","تقویم سرگرمی"};
 static char draft_title[256],draft_clock[32]="۰۹:۰۰",draft_feeds[MAX_FEEDS*(URL_BYTES+2)];
 
 static int parent_page(int page){
@@ -642,9 +644,10 @@ static int general_page(unsigned mask,int y){
 #endif
  y+=16;
  section(&y,"تقویم و رویداد");
- card(box(MARGIN,y,CONTENT,2*ROW));
+ card(box(MARGIN,y,CONTENT,3*ROW));
  nav_row(&y,OPEN_CALENDARS,"تقویم‌ها و نام ماه‌ها");rule(y);
- nav_row(&y,OPEN_EVENTS,"رویدادها و تقویم‌های شخصی");
+ nav_row(&y,OPEN_EVENTS,"رویدادها و تقویم‌های شخصی");rule(y);
+ nav_row(&y,OPEN_FUN,"تقویم سرگرمی");
  y+=16;
  section(&y,"موقعیت");
  card(box(MARGIN,y,CONTENT,ROW));
@@ -699,6 +702,48 @@ static int events_page(unsigned mask,int y){
  nav_row(&y,OPEN_FEEDS,"اتصال Google Calendar یا iCal");
  text(box(MARGIN+INSET,y+6,CONTENT-2*INSET,20),feed_status(),CAPTION,REGULAR,MUTED,LEADING);
  return y+28;
+}
+
+/* Release dates of games, films, series and albums, from a list built daily on GitHub. */
+static int fun_page(unsigned mask,int y){
+ Planner *v=&planner;
+ Part *intro=wrapped(MARGIN+4,y,CONTENT-8,"تاریخ انتشار بازی‌ها، فیلم‌ها، سریال‌ها و آلبوم‌های مهم تا یک سال آینده، در کارت هر روز و در جست‌وجو. فهرست هر روز به‌روز می‌شود و تأخیرها هم در آن می‌آید؛ برای دریافتش اینترنت لازم است و پس از آن بدون اینترنت هم دیده می‌شود.",FOOTNOTE,MUTED);
+ y+=intro->bounds.h+14;
+ card(box(MARGIN,y,CONTENT,4*ROW));
+ for(int c=0;c<4;c++){if(c)rule(y);switch_row(&y,OPTION_FIRST+14+c,fun_names[c],(mask>>(14+c))&1,true);}
+ char status[200],raw[160];
+ if(!(mask&FUN_ALL))snprintf(status,sizeof(status),"همهٔ دسته‌ها خاموش است.");
+ else if(v->fun_busy)snprintf(status,sizeof(status),"در حال دریافت فهرست…");
+ else if(!entertainment_count())snprintf(status,sizeof(status),v->fun_failed?"دریافت فهرست ناموفق بود؛ اتصال اینترنت را بررسی کنید.":"فهرست هنوز دریافت نشده است.");
+ else{time_t t=(time_t)v->fun_time;char when[128]="";
+  if(t){date_label(PERSIAN,today()-(int)((time(NULL)-t)/86400),0,when,sizeof(when));}
+  snprintf(raw,sizeof(raw),"%d اثر در فهرست%s%s%s",entertainment_count(),*when?" · دریافت: ":"",when,v->fun_failed?" · آخرین تلاش ناموفق بود":"");persian_text(raw,status,sizeof(status));}
+ text(box(MARGIN+INSET+90,y+6,CONTENT-2*INSET-90,20),status,CAPTION,REGULAR,MUTED,LEADING);
+ if(mask&FUN_ALL)button(FUN_REFRESH,box(MARGIN+INSET-8,y+2,96,26),"به‌روزرسانی",LINK);
+ y+=34;
+ if((mask&FUN_ALL)&&entertainment_count()){
+  static char list[RP_TEXT];entertainment_upcoming(mask,today(),5,list);
+  if(*list){
+   section(&y,"به‌زودی");
+   int rows=0;for(char *s=list;*s;s++)if(*s=='\n')rows++;
+   card(box(MARGIN,y,CONTENT,rows*54));int k=0;
+   for(char *line=strtok(list,"\n");line;line=strtok(NULL,"\n"),k++){
+    int j=0,cat=0,at=0;if(sscanf(line,"%d\t%d\t%n",&j,&cat,&at)<2||!at)continue;
+    if(k)rule(y);
+    char date[128],when[300],rawd[300];date_label(PERSIAN,j,0,date,sizeof(date));
+    snprintf(rawd,sizeof(rawd),"%s · %s",fun_names[cat<0||cat>3?0:cat],date);persian_text(rawd,when,sizeof(when));
+    text(box(MARGIN+INSET,y+6,CONTENT-2*INSET,24),line+at,BODY,BOLD,INK,LEADING);
+    text(box(MARGIN+INSET,y+30,CONTENT-2*INSET,18),when,CAPTION,REGULAR,MUTED,LEADING);
+    y+=54;
+   }
+   y+=4;
+  }
+ }
+ y+=10;
+ text(box(MARGIN,y,CONTENT,18),"داده‌ها از TMDB، IGDB و Wikidata",CAPTION,REGULAR,FAINT,CENTER);
+ text(box(MARGIN,y+20,CONTENT,18),"This product uses the TMDB API but is not",CAPTION,REGULAR,FAINT,CENTER);
+ text(box(MARGIN,y+38,CONTENT,18),"endorsed or certified by TMDB",CAPTION,REGULAR,FAINT,CENTER);
+ return y+60;
 }
 
 static int prayer_page(unsigned mask,int y){
@@ -782,6 +827,7 @@ static void planner_layout(unsigned mask){
   case FEEDS:end=feeds_page(mask,y);break;
   case PRAYER:end=prayer_page(mask,y);break;
   case CITIES:end=cities_page(mask,y);break;
+  case FUN:end=fun_page(mask,y);break;
   default:end=general_page(mask,y);break;
  }
  if(v->feedback[0]){text(box(MARGIN,end+8,CONTENT,20),v->feedback,CAPTION,REGULAR,MUTED,CENTER);end+=28;}

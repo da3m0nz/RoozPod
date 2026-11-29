@@ -157,7 +157,32 @@ static int import_text(char *out,size_t cap){
  if(n>=3&&(unsigned char)out[0]==0xEF&&(unsigned char)out[1]==0xBB&&(unsigned char)out[2]==0xBF)memmove(out,out+3,n-2);
  return 1;
 }
-static Platform desktop={save_plan,startup,clipboard_text,notify_user,set_mask,save_feeds,open_url,quit_app,apply_hotkey,export_text,import_text};
+/* Entertainment calendar: downloaded from the repository's data branch and
+   kept in Application Support so it is there without a connection. */
+static NSURL *fun_file(void){
+ NSURL *dir=[[NSFileManager.defaultManager URLsForDirectory:NSApplicationSupportDirectory inDomains:NSUserDomainMask].firstObject URLByAppendingPathComponent:@"RoozPod"];
+ [NSFileManager.defaultManager createDirectoryAtURL:dir withIntermediateDirectories:YES attributes:nil error:nil];
+ return [dir URLByAppendingPathComponent:@"entertainment.tsv"];
+}
+static void load_fun_cache(void){
+ NSData *data=[NSData dataWithContentsOfURL:fun_file()];if(!data)return;
+ if(entertainment_load(data.bytes,data.length)>=0){
+  NSDate *when=[NSFileManager.defaultManager attributesOfItemAtPath:fun_file().path error:nil].fileModificationDate;
+  if(when)planner.fun_time=(long long)when.timeIntervalSince1970;}
+}
+static void fetch_fun(void){
+ if(planner.fun_busy)return;planner.fun_busy=1;
+ NSMutableURLRequest *req=[NSMutableURLRequest requestWithURL:[NSURL URLWithString:string(fun_url)]];
+ [req setValue:@"RoozPod/" RP_VERSION_NS forHTTPHeaderField:@"User-Agent"];
+ NSURLSessionConfiguration *config=NSURLSessionConfiguration.ephemeralSessionConfiguration;config.timeoutIntervalForRequest=30;
+ [[[NSURLSession sessionWithConfiguration:config] dataTaskWithRequest:req completionHandler:^(NSData *data,NSURLResponse *r,NSError *error){
+  BOOL ok=!error&&data&&[(NSHTTPURLResponse*)r statusCode]==200&&data.length<=4*1024*1024;
+  dispatch_async(dispatch_get_main_queue(),^{
+   if(fun_received(ok?data.bytes:NULL,ok?data.length:0))[data writeToURL:fun_file() atomically:YES];
+   [(id)NSApp.delegate performSelector:NSSelectorFromString(@"funArrived")];});
+ }] resume];
+}
+static Platform desktop={save_plan,startup,clipboard_text,notify_user,set_mask,save_feeds,open_url,quit_app,apply_hotkey,export_text,import_text,fetch_fun};
 
 static BOOL is_dark(NSAppearance *a){return [[a bestMatchFromAppearancesWithNames:@[NSAppearanceNameAqua,NSAppearanceNameDarkAqua]] isEqual:NSAppearanceNameDarkAqua];}
 
@@ -458,14 +483,19 @@ static void set_mask(unsigned value){
  /* Look for a newer release 20 seconds after launch, then daily. */
  dispatch_after(dispatch_time(DISPATCH_TIME_NOW,20*NSEC_PER_SEC),dispatch_get_main_queue(),^{[self checkRelease];});
  [NSTimer scheduledTimerWithTimeInterval:24*3600 repeats:YES block:^(NSTimer *t){[self checkRelease];}];
+ /* The entertainment calendar: 30 seconds after launch, then checked every half hour. */
+ load_fun_cache();
+ dispatch_after(dispatch_time(DISPATCH_TIME_NOW,30*NSEC_PER_SEC),dispatch_get_main_queue(),^{if(fun_due(self->mask))fetch_fun();});
+ [NSTimer scheduledTimerWithTimeInterval:1800 repeats:YES block:^(NSTimer *t){if(fun_due(self->mask))fetch_fun();}];
  /* "RoozPod --show month" opens a page at launch, for screenshots and checks. */
  NSArray *args=NSProcessInfo.processInfo.arguments;NSUInteger at=[args indexOfObject:@"--show"];
  if(at!=NSNotFound&&at+1<args.count){
-  NSArray *names=@[@"month",@"search",@"notes",@"convert",@"general",@"calendars",@"events",@"feeds",@"prayer",@"cities"];
+  NSArray *names=@[@"month",@"search",@"notes",@"convert",@"general",@"calendars",@"events",@"feeds",@"prayer",@"cities",@"fun"];
   NSUInteger page=[names indexOfObject:args[at+1]];
   if(page!=NSNotFound)dispatch_async(dispatch_get_main_queue(),^{[self openBoard:(int)page];});
  }
 }
+-(void)funArrived{[self refresh:YES];if(popover.shown)[self layoutBoard];}
 -(void)checkRelease{
  if(planner.no_update_check)return;
  NSMutableURLRequest *req=[NSMutableURLRequest requestWithURL:[NSURL URLWithString:string(releases_api)]];

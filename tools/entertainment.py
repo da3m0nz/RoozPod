@@ -142,7 +142,8 @@ def wikidata(cat, start, end):
   VALUES ?type {{ {types} }}
   ?item wdt:P31 ?type; p:{prop} ?st. ?st psv:{prop} [wikibase:timeValue ?date; wikibase:timePrecision 11].
   FILTER(?date >= "{start.isoformat()}T00:00:00Z"^^xsd:dateTime && ?date <= "{end.isoformat()}T00:00:00Z"^^xsd:dateTime)
-  ?item wikibase:sitelinks ?links. FILTER(?links >= 3)
+  ?item wikibase:sitelinks ?links. FILTER(?links >= {5 if cat == 'film' else 3})
+  FILTER NOT EXISTS {{ ?item wdt:{prop} ?earlier. FILTER(?earlier < "{start.isoformat()}T00:00:00Z"^^xsd:dateTime) }}
   ?item rdfs:label ?label FILTER(lang(?label)="en")
   {extra}
 }} GROUP BY ?item ?label ?date ?links'''

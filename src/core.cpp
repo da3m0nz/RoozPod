@@ -3,6 +3,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <ctype.h>
 /* primary: index of the same occasion in another category, or -1; the event is
    left out on days its primary is shown. */
 typedef struct {int cal,group,rule,y,m,d,nth,weekday,offset,holiday,primary; const char *title;} Event;
@@ -143,6 +144,57 @@ static bool shadowed(const Event &e,int j,unsigned mask){
  if(e.primary<0)return false;const Event &p=events[e.primary];
  return (mask&(1u<<group_bits[p.group]))&&matches(&p,j);
 }
+/* ---------- entertainment ---------- */
+struct Release{int day,cat,postponed;char title[200],detail[120];};
+enum { MAX_RELEASES=2000 };
+static Release releases[MAX_RELEASES];
+static int release_count;
+const char *fun_names[4]={"بازی‌های ویدیویی","فیلم‌های سینمایی","سریال‌ها","آلبوم‌های موسیقی"};
+int entertainment_load(const char *text,size_t n){
+ static const char header[]="RoozPod entertainment 1";
+ if(!text||n<sizeof(header)-1||strncmp(text,header,sizeof(header)-1))return -1;
+ static const char *cats[4]={"game","film","series","music"};
+ int count=0;const char *p=text,*end=text+n;
+ while(p<end&&count<MAX_RELEASES){
+  const char *eol=(const char*)memchr(p,'\n',(size_t)(end-p));if(!eol)eol=end;
+  char line[600];size_t len=(size_t)(eol-p);const char *start=p;p=eol<end?eol+1:end;
+  if(len>=sizeof(line))continue;memcpy(line,start,len);line[len]=0;
+  if(len&&line[len-1]=='\r')line[--len]=0;
+  if(!len||line[0]=='#'||line[0]=='R')continue;
+  char *f[5]={0};int k=0;f[k++]=line;
+  for(char *c=line;*c&&k<5;c++)if(*c=='\t'){*c=0;f[k++]=c+1;}
+  if(k<4||!*f[3]||strlen(f[3])>=sizeof(releases[0].title))continue;
+  Date d={0,0,0};if(sscanf(f[0],"%d-%d-%d",&d.y,&d.m,&d.d)!=3)continue;
+  int day=to_day(GREGORIAN,d),cat=-1;for(int c=0;c<4;c++)if(!strcmp(f[1],cats[c]))cat=c;
+  if(!day||cat<0)continue;
+  Release &r=releases[count++];r.day=day;r.cat=cat;r.postponed=!strcmp(f[2],"1");
+  snprintf(r.title,sizeof(r.title),"%s",f[3]);snprintf(r.detail,sizeof(r.detail),"%s",k>4&&strlen(f[4])<sizeof(r.detail)?f[4]:"");
+ }
+ release_count=count;return count;
+}
+int entertainment_count(void){return release_count;}
+static void release_line(const Release &r,char *out,size_t n){
+ snprintf(out,n,"%s%s%s%s",r.title,r.detail[0]?" · ":"",r.detail,r.postponed?" · به تعویق افتاد":"");
+}
+void entertainment_upcoming(unsigned mask,int start,int limit,char out[RP_TEXT]){
+ out[0]=0;int shown=0;size_t w=0;
+ for(int i=0;i<release_count&&shown<limit;i++){const Release &r=releases[i];
+  if(r.day<start||!(mask&(FUN_GAMES<<r.cat)))continue;
+  char text[400];release_line(r,text,sizeof(text));
+  int len=snprintf(out+w,RP_TEXT-w,"%d\t%d\t%s\n",r.day,r.cat,text);if(len<0||w+(size_t)len>=RP_TEXT){out[w]=0;break;}
+  w+=(size_t)len;shown++;
+ }
+}
+/* Case-insensitive for Latin letters: titles are in their original language. */
+static bool contains_text(const char *hay,const char *needle){
+ size_t n=strlen(needle),h=strlen(hay);if(!n||n>h)return false;
+ for(size_t i=0;i+n<=h;i++){size_t k=0;
+  while(k<n){unsigned char a=(unsigned char)hay[i+k],b=(unsigned char)needle[k];
+   if(a<128&&b<128){if(tolower(a)!=tolower(b))break;}else if(a!=b)break;k++;}
+  if(k==n)return true;}
+ return false;
+}
+
 void event_search(const char *query,int start,unsigned mask,char out[RP_TEXT]){
  out[0]=0;if(!query||!*query)return;
  for(int delta=0;delta<=366;delta++){
@@ -152,6 +204,8 @@ void event_search(const char *query,int start,unsigned mask,char out[RP_TEXT]){
    persian_text(buf,line,sizeof(line));append(out,line);append(out,"\n");};
   for(const Event& e:events)if((mask&(1u<<group_bits[e.group]))&&strstr(e.title,query)&&matches(&e,j)&&!shadowed(e,j,mask))add(e.title);
   if(mask&256)for(const Reminder& r:reminders)if(reminder_matches(&r,j)&&strstr(r.title,query))add(r.title);
+  for(int i=0;i<release_count;i++){const Release &r=releases[i];
+   if(r.day==j&&(mask&(FUN_GAMES<<r.cat))&&contains_text(r.title,query)){char t[400];release_line(r,t,sizeof(t));add(t);}}
   if(strlen(out)>RP_TEXT-1600)break;
  }
  if(!*out)append(out,"تا یک سال آینده رویدادی پیدا نشد.");
@@ -177,6 +231,12 @@ void summary(int j,unsigned mask,char out[RP_TEXT]){
    for(char *p=copy;*p;){char *next=strchr(p,'\n');if(next)*next=0;if(*p)event_line(p);if(!next)break;p=next+1;}
   }
   for(const Event& e:events)if(e.group==g && matches(&e,j)&&!shadowed(e,j,mask))event_line(e.title);
+ }
+ for(int c=0;c<4;c++)if(mask&(FUN_GAMES<<c)){
+  bool heading=false;
+  for(int i=0;i<release_count;i++){const Release &r=releases[i];if(r.day!=j||r.cat!=c)continue;
+   if(!heading){append(out,"# ");append(out,fun_names[c]);append(out,"\n");heading=true;}
+   char t[400];release_line(r,t,sizeof(t));append(out,"• ");append(out,t);append(out,"\n");}
  }
  /* After the events, so a long day keeps its events and shortens the sky. */
  if(!(mask&NO_SKY))sky_summary(j,out);

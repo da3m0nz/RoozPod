@@ -11,11 +11,13 @@ typedef struct {
  void (*hotkey)(void);                     /* apply planner.no_hotkey */
  int (*export_text)(const char *utf8);     /* save a file the user chooses; 1 saved, 0 cancelled, -1 failed */
  int (*import_text)(char *out,size_t cap); /* read a file the user chooses; same results */
+ void (*fetch_fun)(void);                  /* download the entertainment calendar now */
 } Platform;
 
 static void feedback(const char *s){snprintf(planner.feedback,sizeof(planner.feedback),"%s",s);}
 static const char sources_url[]="https://github.com/da3m0nz/RoozPod/blob/main/SOURCES.md";
 static const char releases_url[]="https://github.com/da3m0nz/RoozPod/releases/latest";
+static const char fun_url[]="https://raw.githubusercontent.com/da3m0nz/RoozPod/data/entertainment.tsv";
 static const char releases_api[]="https://api.github.com/repos/da3m0nz/RoozPod/releases/latest";
 
 /* Version numbers "1.2.3" or "v1.2.3": positive when a is newer than b. */
@@ -74,6 +76,18 @@ static struct {time_t at;char title[256],detail[320];} snoozed;
 enum { SNOOZE_SECONDS=600 };
 static void snooze_notice(const char *title,const char *detail){
  snoozed.at=time(NULL)+SNOOZE_SECONDS;snprintf(snoozed.title,sizeof(snoozed.title),"%s",title);snprintf(snoozed.detail,sizeof(snoozed.detail),"%s",detail?detail:"");
+}
+
+/* The backend received the entertainment calendar; returns true if it is valid (then cache it). */
+static bool fun_received(const char *body,size_t n){
+ planner.fun_busy=0;
+ int count=body?entertainment_load(body,n):-1;
+ planner.fun_failed=count<0;if(count>=0)planner.fun_time=(long long)time(NULL);
+ return count>=0;
+}
+/* Whether to download again: once a day while a category is on. */
+static bool fun_due(unsigned mask){
+ return (mask&FUN_ALL)&&!planner.fun_busy&&time(NULL)-(time_t)planner.fun_time>(planner.fun_failed?3600:12*3600);
 }
 
 static void open_page(int page){
@@ -168,7 +182,12 @@ static void planner_action(Platform p,int id,unsigned mask){
    else{char raw[96];snprintf(raw,sizeof(raw),"%d یادآور بازیابی شد.",added);persian_text(raw,v->feedback,sizeof(v->feedback));}
   }
  }
- else if(id>=OPTION_FIRST&&id<OPTION_FIRST+14)p.set_mask(mask^(1u<<(id-OPTION_FIRST)));
+ else if(id>=OPTION_FIRST&&id<OPTION_FIRST+18){
+  unsigned next=mask^(1u<<(id-OPTION_FIRST));p.set_mask(next);
+  if((next&FUN_ALL)&&!(mask&FUN_ALL)&&p.fetch_fun)p.fetch_fun();   /* first category turned on */
+ }
+ else if(id==OPEN_FUN)open_page(FUN);
+ else if(id==FUN_REFRESH&&p.fetch_fun)p.fetch_fun();
 }
 
 /* Default action for the Return key in a field. */

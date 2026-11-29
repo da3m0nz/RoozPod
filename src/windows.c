@@ -169,7 +169,54 @@ static int import_text(char *out,size_t cap){
  if(n>=3&&(unsigned char)out[0]==0xEF&&(unsigned char)out[1]==0xBB&&(unsigned char)out[2]==0xBF)memmove(out,out+3,n-2);   /* byte order mark */
  return 1;
 }
-static Platform desktop={save_plan,startup,clipboard_text,notify_user,set_mask,save_feeds,open_url,quit_app,apply_hotkey,export_text,import_text};
+/* ---------- entertainment calendar ---------- */
+/* Downloaded from the repository's data branch on a worker thread and kept
+   in %LOCALAPPDATA%\RoozPod so it is there without a connection. */
+typedef struct {char *body;DWORD n;} Download;
+enum { FUN_LIMIT=4*1024*1024 };
+static DWORD WINAPI fun_job(void *arg){
+ (void)arg;Download *d=calloc(1,sizeof(*d));char *body=malloc(FUN_LIMIT+1);DWORD total=0;bool ok=false;
+ HINTERNET session=WinHttpOpen(L"RoozPod/" RP_VERSION_W,WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,NULL,NULL,0);
+ if(session&&body&&d){WinHttpSetTimeouts(session,15000,15000,15000,30000);
+  HINTERNET conn=WinHttpConnect(session,L"raw.githubusercontent.com",INTERNET_DEFAULT_HTTPS_PORT,0);
+  HINTERNET req=conn?WinHttpOpenRequest(conn,L"GET",L"/da3m0nz/RoozPod/data/entertainment.tsv",NULL,WINHTTP_NO_REFERER,WINHTTP_DEFAULT_ACCEPT_TYPES,WINHTTP_FLAG_SECURE):NULL;
+  if(req){DWORD features=WINHTTP_DISABLE_COOKIES|WINHTTP_DISABLE_AUTHENTICATION;WinHttpSetOption(req,WINHTTP_OPTION_DISABLE_FEATURE,&features,sizeof(features));}
+  if(req&&WinHttpSendRequest(req,NULL,0,NULL,0,0,0)&&WinHttpReceiveResponse(req,NULL)){
+   DWORD status=0,count=sizeof(status);WinHttpQueryHeaders(req,WINHTTP_QUERY_STATUS_CODE|WINHTTP_QUERY_FLAG_NUMBER,NULL,&status,&count,NULL);
+   if(status==200){DWORD got=0;ok=true;
+    while(total<FUN_LIMIT){if(!WinHttpReadData(req,body+total,min(FUN_LIMIT-total,65536),&got)){ok=false;break;}if(!got)break;total+=got;}}}
+  if(req)WinHttpCloseHandle(req);if(conn)WinHttpCloseHandle(conn);}
+ if(session)WinHttpCloseHandle(session);
+ if(d){if(ok&&body){body[total]=0;d->body=body;d->n=total;}else free(body);
+  if(!PostMessageW(owner,WM_APP+4,0,(LPARAM)d)){free(d->body);free(d);}}
+ else free(body);
+ return 0;
+}
+static bool fun_path(wchar_t path[MAX_PATH]){
+ const wchar_t *base=_wgetenv(L"LOCALAPPDATA");if(!base)return false;
+ if(FAILED(StringCchPrintfW(path,MAX_PATH,L"%s\\RoozPod",base)))return false;CreateDirectoryW(path,NULL);
+ return SUCCEEDED(StringCchCatW(path,MAX_PATH,L"\\entertainment.tsv"));
+}
+static void fetch_fun(void){
+ if(planner.fun_busy)return;planner.fun_busy=1;
+ HANDLE worker=CreateThread(NULL,0,fun_job,NULL,0,NULL);if(worker)CloseHandle(worker);else planner.fun_busy=0;
+}
+static void fun_arrived(Download *d){
+ if(fun_received(d->body,d->n)){wchar_t path[MAX_PATH];
+  if(fun_path(path)){FILE *f=_wfopen(path,L"wb");if(f){fwrite(d->body,1,d->n,f);fclose(f);}}}
+ free(d->body);free(d);
+}
+static void load_fun_cache(void){
+ wchar_t path[MAX_PATH];if(!fun_path(path))return;
+ FILE *f=_wfopen(path,L"rb");if(!f)return;
+ char *body=malloc(FUN_LIMIT+1);size_t n=body?fread(body,1,FUN_LIMIT,f):0;fclose(f);
+ if(body){body[n]=0;if(entertainment_load(body,n)>=0){
+  WIN32_FILE_ATTRIBUTE_DATA a;if(GetFileAttributesExW(path,GetFileExInfoStandard,&a)){
+   ULARGE_INTEGER t={.LowPart=a.ftLastWriteTime.dwLowDateTime,.HighPart=a.ftLastWriteTime.dwHighDateTime};
+   planner.fun_time=(long long)(t.QuadPart/10000000ULL)-11644473600LL;}}}
+ free(body);
+}
+static Platform desktop={save_plan,startup,clipboard_text,notify_user,set_mask,save_feeds,open_url,quit_app,apply_hotkey,export_text,import_text,fetch_fun};
 
 /* ---------- painting ---------- */
 /* Text fields cannot be translucent, so they paint their background with a
@@ -709,6 +756,7 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM wp,LPARAM lp){
  if(recreated&&m==recreated&&w==owner){trayadd();return 0;}
  switch(m){
  case WM_APP+2:finish_feed((FeedJob*)lp);refresh(1);return 0;
+ case WM_APP+4:fun_arrived((Download*)lp);refresh(1);if(IsWindowVisible(board))board_layout();return 0;
  case WM_HOTKEY:if(IsWindowVisible(board)&&anim_dir>=0)hide_board();else open_board(MONTH);return 0;
  case WM_APP+3:{char *body=(char*)lp;if(release_checked(body)){if(IsWindowVisible(board))board_layout();announce_update(desktop);}free(body);return 0;}
  case WM_ERASEBKGND:return 1;
@@ -723,6 +771,7 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM wp,LPARAM lp){
   if(wp==1)refresh(0);
   else if(wp==4){KillTimer(owner,4);check_release();SetTimer(owner,5,24*3600*1000,NULL);}
   else if(wp==5)check_release();
+  else if(wp==8){SetTimer(owner,8,30*60*1000,NULL);if(fun_due(mask))fetch_fun();}   /* the first after 30 s, then every half hour */
   else if(wp==3){
    float t=(GetTickCount()-pop_start)/(float)(pop_fading?FADE_OUT_MS:FADE_IN_MS);if(t>1)t=1;
    float a=pop_fading?1-t*t:1-(1-t)*(1-t);
@@ -755,7 +804,7 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM wp,LPARAM lp){
 }
 
 static int page_named(const wchar_t *s){
- static const wchar_t *names[]={L"month",L"search",L"notes",L"convert",L"general",L"calendars",L"events",L"feeds",L"prayer",L"cities"};
+ static const wchar_t *names[]={L"month",L"search",L"notes",L"convert",L"general",L"calendars",L"events",L"feeds",L"prayer",L"cities",L"fun"};
  for(int i=0;i<PAGE_COUNT;i++)if(!wcscmp(s,names[i]))return i;return -1;
 }
 int WINAPI wWinMain(HINSTANCE h,HINSTANCE prev,LPWSTR cmd,int show){
@@ -785,7 +834,7 @@ int WINAPI wWinMain(HINSTANCE h,HINSTANCE prev,LPWSTR cmd,int show){
  board=CreateWindowExW(WS_EX_TOOLWINDOW|WS_EX_TOPMOST|WS_EX_LAYERED|WS_EX_CONTROLPARENT,L"RoozPodBoard",L"روزپاد",WS_POPUP|WS_CLIPCHILDREN,0,0,0,0,owner,NULL,h,NULL);
  tray.cbSize=sizeof(tray);tray.hWnd=owner;tray.uID=1;tray.uFlags=NIF_MESSAGE|NIF_ICON|NIF_TIP;tray.uCallbackMessage=TRAY;
  StringCchCopyW(tray.szTip,128,L"روزپاد");tray.hIcon=LoadIconW(h,MAKEINTRESOURCEW(101));
- apply_hotkey();
+ apply_hotkey();load_fun_cache();SetTimer(owner,8,30000,NULL);
  recreated=RegisterWindowMessageW(L"TaskbarCreated");trayadd();SetTimer(owner,1,10000,NULL);SetTimer(owner,4,20000,NULL);   /* first release check after 20 s, then daily */
  /* "RoozPod.exe --show month" opens a page at launch, for screenshots and checks. */
  const wchar_t *flag=cmd?wcsstr(cmd,L"--show "):NULL;

@@ -6,7 +6,10 @@ extern "C" {
 #endif
 enum { PERSIAN, GREGORIAN, HIJRI };
 /* NO_SKY hides the sky section; it is a "hide" bit so saved preferences keep it shown. */
-enum { RP_TEXT = 16384, ALL_OPTIONS = 2047, DARI = 2048, ENGLISH_MONTH = 4096, NO_SKY = 8192, PREF_MASK = 16383 };
+enum { RP_TEXT = 16384, ALL_OPTIONS = 2047, DARI = 2048, ENGLISH_MONTH = 4096, NO_SKY = 8192,
+       /* entertainment calendar, off by default: games, films, series, albums */
+       FUN_GAMES = 1<<14, FUN_FILMS = 1<<15, FUN_SERIES = 1<<16, FUN_MUSIC = 1<<17, FUN_ALL = 15<<14,
+       PREF_MASK = (1<<18)-1 };
 typedef struct {int y,m,d;} Date;
 extern const char *group_names[6];
 void display_preferences(unsigned mask);
@@ -19,6 +22,12 @@ void day_number(int j,char out[32]);
 /* 260 bytes, as in 1.2: lead and lead_last took the last 8 bytes of the title. */
 typedef struct {int day,repeat,minute,last;char title[236];int lead,lead_last;} Reminder;
 void reminders_loaded(void);   /* call after reading saved reminders */
+/* Entertainment calendar (tools/entertainment.py): returns the number of releases, or -1 if the text is not one. */
+int entertainment_load(const char *text,size_t n);
+int entertainment_count(void);
+extern const char *fun_names[4];
+/* The next releases from day `start` in the categories of `mask`: lines "day<TAB>category<TAB>text". */
+void entertainment_upcoming(unsigned mask,int start,int limit,char out[RP_TEXT]);
 enum { MAX_REMINDERS=64 };
 extern Reminder reminders[MAX_REMINDERS];
 int reminder_matches(const Reminder *r,int j);
