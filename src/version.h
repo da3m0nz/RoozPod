@@ -2,8 +2,8 @@
    tools/icons.py for the macOS bundle and the Windows version resource. */
 #ifndef ROOZPOD_VERSION_H
 #define ROOZPOD_VERSION_H
-#define RP_VERSION "1.2.0"
-#define RP_VERSION_FA "۱.۲.۰"
+#define RP_VERSION "1.3.0"
+#define RP_VERSION_FA "۱.۳.۰"
 #define RP_PUBLISHER "YoRHa Software"
 #define RP_YEAR "2026"
 #define RP_COPYRIGHT "© ۲۰۲۶ YoRHa Software"

@@ -2,6 +2,7 @@
  * drawn with the shared design in planner.h. */
 #import <Cocoa/Cocoa.h>
 #import <CoreText/CoreText.h>
+#import <QuartzCore/QuartzCore.h>
 #include "feed_state.h"
 #include "design.h"
 struct Canvas {int unused;};
@@ -94,12 +95,14 @@ static int save_plan(void){
  NSUserDefaults *d=NSUserDefaults.standardUserDefaults;[d setInteger:planner.appearance forKey:@"appearance"];[d setBool:planner.alert forKey:@"meetingAlert"];
  [d setInteger:planner.city forKey:@"prayerCity"];[d setInteger:planner.method forKey:@"prayerMethod"];[d setInteger:planner.asr forKey:@"prayerAsr"];
  [d setBool:planner.prayer_off forKey:@"prayerHidden"];[d setBool:planner.azan forKey:@"prayerNotice"];[d setBool:planner.no_update_check forKey:@"noUpdateCheck"];
+ [d setInteger:planner.board_alpha forKey:@"boardOpacity"];[d setInteger:planner.hover_alpha forKey:@"hoverOpacity"];
  [d setObject:[NSData dataWithBytes:reminders length:sizeof(reminders)] forKey:@"localReminders"];return [d synchronize];
 }
 static void restore_plan(void){
  NSUserDefaults *d=NSUserDefaults.standardUserDefaults;planner.appearance=(int)MAX(0,[d integerForKey:@"appearance"])%3;planner.alert=[d boolForKey:@"meetingAlert"];
  planner.city=(int)MAX(0,[d integerForKey:@"prayerCity"])%CITY_COUNT;planner.method=(int)MAX(0,[d integerForKey:@"prayerMethod"])%METHOD_COUNT;planner.asr=(int)[d integerForKey:@"prayerAsr"]&1;
  planner.prayer_off=[d boolForKey:@"prayerHidden"];planner.azan=[d boolForKey:@"prayerNotice"];planner.no_update_check=[d boolForKey:@"noUpdateCheck"];
+ planner.board_alpha=(int)[d integerForKey:@"boardOpacity"]&3;planner.hover_alpha=(int)[d integerForKey:@"hoverOpacity"]&3;
  planner.login=[NSFileManager.defaultManager fileExistsAtPath:login_file().path];
  NSData *data=[d dataForKey:@"localReminders"];if(data.length==sizeof(reminders))memcpy(reminders,data.bytes,sizeof(reminders));
 }
@@ -327,15 +330,21 @@ static void set_mask(unsigned value){
 -(void)perform:(int)action{
  int page=planner.page;
  planner_action(desktop,action,mask);
- [self applyAppearance];[self layoutBoard];
+ if(planner.page!=page){   /* cross-fade between pages; the popover eases its size */
+  board.wantsLayer=YES;CATransition *fade=[CATransition animation];fade.type=kCATransitionFade;fade.duration=.2;
+  fade.timingFunction=[CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseOut];[board.layer addAnimation:fade forKey:@"page"];
+ }
+ [self applyAppearance];[self layoutBoard];[self applyOpacity];
  if(planner.page!=page){board.hover=-1;[self focusFirstField];}
 }
+-(void)applyOpacity{board.window.alphaValue=opacity_step(planner.board_alpha)/255.0;}
 -(void)openBoard:(int)page{
  [self hideHover];
  planner.max_height=(int)(item.button.window.screen?:NSScreen.mainScreen).visibleFrame.size.height-40;
  if(!popover.shown||planner.page!=page)open_page(page);
  [self layoutBoard];
  if(!popover.shown)[popover showRelativeToRect:item.button.bounds ofView:item.button preferredEdge:NSRectEdgeMinY];
+ [self applyOpacity];
  [NSApp activateIgnoringOtherApps:YES];[popover.contentViewController.view.window makeKeyWindow];[self focusFirstField];
 }
 -(void)statusClick:(id)sender{
@@ -372,6 +381,7 @@ static void set_mask(unsigned value){
  for(NSArray *pair in @[@[@"تقویم",@"menuCalendar:"],@[@"تبدیل تاریخ",@"menuConvert:"],@[@"تنظیمات…",@"menuSettings:"],@[@"-",@""],@[@"خروج از روزپاد",@"quit:"]]){
   if([pair[0] isEqual:@"-"]){[menu addItem:NSMenuItem.separatorItem];continue;}
   NSMenuItem *entry=[menu addItemWithTitle:pair[0] action:NSSelectorFromString(pair[1]) keyEquivalent:[pair[1] isEqual:@"quit:"]?@"q":@""];entry.target=self;
+  entry.attributedTitle=[[NSAttributedString alloc] initWithString:pair[0] attributes:@{NSFontAttributeName:face(14,0)}];
  }
  button.target=self;button.action=@selector(statusClick:);[button sendActionOn:NSEventMaskLeftMouseUp|NSEventMaskRightMouseUp];
 
@@ -422,12 +432,12 @@ static void set_mask(unsigned value){
  NSStatusBarButton *b=item.button;NSRect anchor=[b.window convertRectToScreen:[b convertRect:b.bounds toView:nil]];
  NSRect screen=b.window.screen.frame;CGFloat x=MIN(MAX(NSMidX(anchor)-WIDTH/2,NSMinX(screen)+4),NSMaxX(screen)-WIDTH-4);
  [hover setFrame:NSMakeRect(x,NSMinY(anchor)-h-6,WIDTH,h) display:YES];
- if(!hover.visible){hover.alphaValue=0;[hover orderFrontRegardless];[NSAnimationContext runAnimationGroup:^(NSAnimationContext *ctx){ctx.duration=.15;hover.animator.alphaValue=1;} completionHandler:nil];}
+ if(!hover.visible){hover.alphaValue=0;[hover orderFrontRegardless];[NSAnimationContext runAnimationGroup:^(NSAnimationContext *ctx){ctx.duration=.15;hover.animator.alphaValue=opacity_step(planner.hover_alpha)/255.0;} completionHandler:nil];}
 }
 -(void)mouseEntered:(NSEvent *)e{
  [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(fadeHover) object:nil];
  [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(showHover) object:nil];
- if(hover.visible){hover.animator.alphaValue=1;return;}
+ if(hover.visible){hover.animator.alphaValue=opacity_step(planner.hover_alpha)/255.0;return;}
  [self performSelector:@selector(showHover) withObject:nil afterDelay:.35];
 }
 /* The hover card stays five seconds after the pointer leaves, then fades. */

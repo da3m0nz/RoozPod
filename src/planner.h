@@ -22,6 +22,7 @@ enum {
  OPEN_SOURCES, QUIT_APP, TODAY_INPUT,
  QUERY_FIELD, TITLE_FIELD, CLOCK_FIELD, DATE_FIELD, FEEDS_FIELD,
  OPEN_PRAYER, OPEN_CITIES, PRAYER_SWITCH, AZAN_SWITCH, CITY_FIELD, UPDATE_SWITCH, GET_UPDATE,
+ BOARD_ALPHA_FIRST=220, HOVER_ALPHA_FIRST=224,
  THEME_FIRST=40, COPY_CAL_FIRST=44, REPEAT_FIRST=48, SOURCE_FIRST=52,
  DAY_FIRST=60, OPTION_FIRST=100, DELETE_FIRST=120, METHOD_FIRST=200, ASR_FIRST=210, CITY_FIRST=300, ACTION_LIMIT=500
 };
@@ -45,6 +46,7 @@ typedef struct {
  bool paint_placeholders; /* the backend's text fields show the board behind them (Windows) */
  int city,method,asr,prayer_off,azan;   /* prayer times: city index, method, Hanafi asr, hidden, silent adhan notices */
  int no_update_check;     /* do not look for new releases */
+ int board_alpha,hover_alpha;   /* window opacity steps: 0 100%, 1 90%, 2 80%, 3 70% */
  int focus,focus_id;      /* part with keyboard focus (-1 none) and its action id, kept across layouts */
  char update_tag[32];     /* newer release found on GitHub, e.g. "v1.2.0" */
  char city_query[128];
@@ -414,9 +416,16 @@ static int convert_page(unsigned mask,int y){
 static int general_page(unsigned mask,int y){
  Planner *v=&planner;(void)mask;
  section(&y,"ظاهر");
- card(box(MARGIN,y,CONTENT,ROW+4));
- text(box(WIDTH-MARGIN-INSET-110,y,110,ROW+4),"حالت نمایش",BODY,REGULAR,INK,LEADING);
- segmented(box(MARGIN+INSET-6,y+8,180,30),THEME_FIRST,3,appearances,v->appearance);
+ card(box(MARGIN,y,CONTENT,3*(ROW+4)));
+ text(box(WIDTH-MARGIN-INSET-140,y,140,ROW+4),"حالت نمایش",BODY,REGULAR,INK,LEADING);
+ segmented(box(MARGIN+INSET-6,y+8,170,30),THEME_FIRST,3,appearances,v->appearance);
+ y+=ROW+4;rule(y);
+ static const char *opacity[]={"۱۰۰٪","۹۰٪","۸۰٪","۷۰٪"};
+ text(box(WIDTH-MARGIN-INSET-140,y,140,ROW+4),"شفافیت تقویم",BODY,REGULAR,INK,LEADING);
+ segmented(box(MARGIN+INSET-6,y+8,170,30),BOARD_ALPHA_FIRST,4,opacity,v->board_alpha);
+ y+=ROW+4;rule(y);
+ text(box(WIDTH-MARGIN-INSET-140,y,140,ROW+4),"شفافیت کارت شناور",BODY,REGULAR,INK,LEADING);
+ segmented(box(MARGIN+INSET-6,y+8,170,30),HOVER_ALPHA_FIRST,4,opacity,v->hover_alpha);
  y+=ROW+4+16;
  section(&y,"سیستم");
  card(box(MARGIN,y,CONTENT,2*ROW));
@@ -692,6 +701,9 @@ static void planner_focus_step(int dir){
  int n=planner.count,i=planner.focus;
  for(int k=0;k<n;k++){i=(i<0?(dir>0?0:n-1):(i+dir+n)%n);if(planner_focusable(i)){planner.focus=i;planner.focus_id=planner.parts[i].id;return;}}
 }
+
+/* Window opacity for a step: 255, 230, 204 or 179. */
+static int opacity_step(int step){static const int v[]={255,230,204,179};return v[step&3];}
 
 static void planner_paint(Canvas *c,Palette p,int hover){
  backdrop(c,box(0,0,WIDTH,planner.height),p);

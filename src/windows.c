@@ -58,21 +58,20 @@ static void glow(Canvas *c,Box b,int radius,int cx,int cy,int reach,int color,bo
  if(!c||!c->r.px)return;GdiFlush();float s=factor();
  raster_glow(&c->r,b.x*s,b.y*s,b.w*s,b.h*s,radius*s,cx*s,cy*s,reach*s,color,ring,s<1?1:s);
 }
-static int pixel_density(Canvas *c){(void)c;return dpi>=144?2:1;}
+static int pixel_density(Canvas *c){(void)c;return dpi>96?2:1;}
 static void image_pixels(Canvas *c,Box b,const uint32_t *pixels,int w,int h){
  if(!c||!c->r.px)return;GdiFlush();
  raster_image(&c->r,scale(b.x),scale(b.y),scale(b.x+b.w)-scale(b.x),scale(b.y+b.h)-scale(b.y),pixels,w,h);
 }
 #include "typography.h"
 static int text_width(Canvas *c,const char *s,int size,int weight){
- int w=shared_width(s,size,weight);if(w>=0)return w;
+ /* Windows draws all text natively, with ClearType at the monitor's own scale. */
  if(!c)c=&measure_canvas;wchar_t text[1024];wide(s,text,1024);HGDIOBJ old=SelectObject(c->dc,face(size,weight));
  RECT r={0,0,0,0};DrawTextW(c->dc,text,-1,&r,DT_CALCRECT|DT_SINGLELINE|DT_NOPREFIX|DT_RTLREADING);SelectObject(c->dc,old);
  return unscale(r.right-r.left)+1;
 }
 static int type(Canvas *c,Box b,const char *s,int size,int bold,int color,int align,bool wrap){
  if(!c)c=&measure_canvas;
- int rendered=shared_type(c,b,s,size,bold,color,align,wrap);if(rendered>=0)return rendered;
  wchar_t text[2048];wide(s,text,2048);HDC dc=c->dc;HGDIOBJ old=SelectObject(dc,face(size,bold));
  UINT flags=DT_NOPREFIX|DT_RTLREADING|(align==CENTER?DT_CENTER:align==LEADING?DT_RIGHT:DT_LEFT);
  flags|=wrap?DT_WORDBREAK:DT_SINGLELINE;
@@ -101,7 +100,7 @@ static const wchar_t runkey[]=L"Software\\Microsoft\\Windows\\CurrentVersion\\Ru
 static void refresh(int force);
 static void board_layout(void);
 static int save_plan(void){
- DWORD v=planner.appearance|(planner.alert<<8)|((DWORD)planner.city<<9)|((DWORD)planner.method<<17)|((DWORD)planner.asr<<20)|((DWORD)planner.prayer_off<<21)|((DWORD)planner.azan<<22)|((DWORD)planner.no_update_check<<23);
+ DWORD v=planner.appearance|(planner.alert<<8)|((DWORD)planner.city<<9)|((DWORD)planner.method<<17)|((DWORD)planner.asr<<20)|((DWORD)planner.prayer_off<<21)|((DWORD)planner.azan<<22)|((DWORD)planner.no_update_check<<23)|((DWORD)planner.board_alpha<<24)|((DWORD)planner.hover_alpha<<26);
  return RegSetKeyValueW(HKEY_CURRENT_USER,feed_key,L"Planner",REG_DWORD,&v,sizeof(v))==ERROR_SUCCESS &&
   RegSetKeyValueW(HKEY_CURRENT_USER,feed_key,L"Reminders",REG_BINARY,reminders,sizeof(reminders))==ERROR_SUCCESS;
 }
@@ -113,7 +112,7 @@ static int startup(int enable){
 }
 static void restore_plan(void){
  DWORD n=sizeof(reminders),v=setting(feed_key,L"Planner",0);planner.appearance=(v&255)%3;planner.alert=(v>>8)&1;
- planner.city=(int)((v>>9)&255)%CITY_COUNT;planner.method=(int)((v>>17)&7)%METHOD_COUNT;planner.asr=(v>>20)&1;planner.prayer_off=(v>>21)&1;planner.azan=(v>>22)&1;planner.no_update_check=(v>>23)&1;
+ planner.city=(int)((v>>9)&255)%CITY_COUNT;planner.method=(int)((v>>17)&7)%METHOD_COUNT;planner.asr=(v>>20)&1;planner.prayer_off=(v>>21)&1;planner.azan=(v>>22)&1;planner.no_update_check=(v>>23)&1;planner.board_alpha=(v>>24)&3;planner.hover_alpha=(v>>26)&3;
  planner.login=RegGetValueW(HKEY_CURRENT_USER,runkey,L"RoozPod",RRF_RT_REG_SZ,NULL,NULL,NULL)==ERROR_SUCCESS;
  if(RegGetValueW(HKEY_CURRENT_USER,feed_key,L"Reminders",RRF_RT_REG_BINARY,NULL,reminders,&n)!=ERROR_SUCCESS||n!=sizeof(reminders))memset(reminders,0,sizeof(reminders));
 }
@@ -149,6 +148,7 @@ static Platform desktop={save_plan,startup,clipboard_text,notify_user,set_mask,s
    brush cut from the board itself (rendered without the pointer light). */
 static HBRUSH field_brush;
 static HBITMAP field_bitmap;
+static uint32_t *field_bits;static int field_bits_w,field_bits_h;
 static bool field_brush_stale=true;
 static void paint_window(HWND w,HDC target);
 static void refresh_field_brush(HDC target){
@@ -163,9 +163,16 @@ static void refresh_field_brush(HDC target){
  planner.mouse_x=mx;planner.mouse_y=my;
  GdiFlush();SelectObject(dc,old);DeleteDC(dc);
  HBRUSH brush=CreatePatternBrush(bmp);
- if(brush){if(field_brush)DeleteObject(field_brush);if(field_bitmap)DeleteObject(field_bitmap);field_brush=brush;field_bitmap=bmp;}
+ if(brush){if(field_brush)DeleteObject(field_brush);if(field_bitmap)DeleteObject(field_bitmap);field_brush=brush;field_bitmap=bmp;field_bits=bits;field_bits_w=rc.right;field_bits_h=rc.bottom;}
  else DeleteObject(bmp);
  field_brush_stale=false;
+}
+/* Page transitions: the previous page fades out over the new one while the
+   window height eases to its new size. */
+enum { PAGE_MS=200 };
+static uint32_t *trans_bits;static int trans_w,trans_h,trans_from_height;static DWORD trans_start;
+static float transition_ease(void){
+ if(!trans_bits)return 1;float t=(GetTickCount()-trans_start)/(float)PAGE_MS;if(t>1)t=1;return 1-(1-t)*(1-t)*(1-t);
 }
 static void paint_window(HWND w,HDC target){
  RECT rc;GetClientRect(w,&rc);if(rc.right<=0||rc.bottom<=0)return;
@@ -178,7 +185,12 @@ static void paint_window(HWND w,HDC target){
  Canvas c={dc,{bits,rc.right,rc.bottom}};Palette p=theme();
  if(w==pop)hover_page(&c,snapshot,p,true);
  else if(w==notice)notice_page(&c,notice_kind,notice_title,notice_detail,p,true);
- else planner_paint(&c,p,hover_part);
+ else{
+  planner_paint(&c,p,hover_part);
+  if(trans_bits){GdiFlush();float keep=1-transition_ease();
+   int bw=rc.right<trans_w?rc.right:trans_w,bh=rc.bottom<trans_h?rc.bottom:trans_h;
+   for(int y=0;y<bh;y++)for(int x=0;x<bw;x++)raster_blend(&c.r,x,y,(int)(trans_bits[(size_t)y*trans_w+x]&0xffffff),keep);}
+ }
  GdiFlush();BitBlt(target,0,0,rc.right,rc.bottom,dc,0,0,SRCCOPY);SelectObject(dc,old);DeleteObject(bmp);DeleteDC(dc);
 }
 static void round_corners(HWND w,int width,int height){
@@ -281,10 +293,25 @@ static void anchored(int width,int height,int *x,int *y,int *dx,int *dy){
  if(*y>work.bottom-height-gap)*y=work.bottom-height-gap;
  if(*y<work.top+gap)*y=work.top+gap;
 }
+/* Per-monitor DPI: windows are laid out at the scale of the monitor they
+   open on, so nothing is stretched (and blurred) by Windows. */
+static int monitor_dpi(HMONITOR m){
+ typedef HRESULT (WINAPI *GetDpi)(HMONITOR,int,UINT*,UINT*);static GetDpi get;static int tried;
+ if(!tried){tried=1;HMODULE shcore=LoadLibraryW(L"shcore.dll");if(shcore)get=(GetDpi)(void*)GetProcAddress(shcore,"GetDpiForMonitor");}
+ UINT x=0,y=0;if(get&&SUCCEEDED(get(m,0,&x,&y))&&x)return (int)x;
+ HDC screen=GetDC(NULL);int d=GetDeviceCaps(screen,LOGPIXELSY);ReleaseDC(NULL,screen);return d;
+}
+static void set_dpi(int value){
+ if(value<=0||value==dpi)return;
+ dpi=value;
+ for(int i=0;i<64;i++)for(int j=0;j<3;j++)if(faces[i][j]){DeleteObject(faces[i][j]);faces[i][j]=NULL;}
+ field_page=-1;   /* text fields are recreated with fonts for the new scale */
+}
 static void update_anchor(void){
  NOTIFYICONIDENTIFIER id={.cbSize=sizeof(id),.hWnd=owner,.uID=1};
  if(FAILED(Shell_NotifyIconGetRect(&id,&anchor))){POINT p;GetCursorPos(&p);anchor=(RECT){p.x,p.y,p.x+1,p.y+1};}
- MONITORINFO mi={.cbSize=sizeof(mi)};GetMonitorInfoW(MonitorFromRect(&anchor,MONITOR_DEFAULTTONEAREST),&mi);
+ HMONITOR mon=MonitorFromRect(&anchor,MONITOR_DEFAULTTONEAREST);set_dpi(monitor_dpi(mon));
+ MONITORINFO mi={.cbSize=sizeof(mi)};GetMonitorInfoW(mon,&mi);
  planner.max_height=unscale(mi.rcWork.bottom-mi.rcWork.top)-32;
 }
 
@@ -295,13 +322,14 @@ static DWORD anim_start;
 static int board_x,board_y,slide_x,slide_y;
 static void place_board(void){
  int width=scale(WIDTH),height=scale(planner.height);
+ if(trans_bits){float e=transition_ease();height=(int)(trans_from_height+(height-trans_from_height)*e);}
  anchored(width,height,&board_x,&board_y,&slide_x,&slide_y);
  float t=1;
  if(anim_dir){t=(GetTickCount()-anim_start)/(float)(anim_dir>0?OPEN_MS:CLOSE_MS);if(t>1)t=1;if(anim_dir<0)t=1-t;}
  float ease=1-(1-t)*(1-t)*(1-t);
  int off=(int)((1-ease)*scale(SLIDE));
  SetWindowPos(board,HWND_TOPMOST,board_x-slide_x*off,board_y-slide_y*off,width,height,SWP_NOACTIVATE);
- SetLayeredWindowAttributes(board,0,(BYTE)(255*ease),LWA_ALPHA);
+ SetLayeredWindowAttributes(board,0,(BYTE)(opacity_step(planner.board_alpha)*ease),LWA_ALPHA);
  round_corners(board,width,height);
 }
 /* ---------- accessibility ---------- */
@@ -350,10 +378,27 @@ static void board_layout(void){
 static void animate(int dir){
  anim_dir=dir;anim_start=GetTickCount();SetTimer(board,1,10,NULL);place_board();
 }
+/* The current frame, for the page transition. */
+static void capture_transition(void){
+ RECT rc;GetClientRect(board,&rc);if(rc.right<=0||rc.bottom<=0||!IsWindowVisible(board))return;
+ HDC screen=GetDC(NULL);BITMAPINFO info={0};info.bmiHeader.biSize=sizeof(BITMAPINFOHEADER);info.bmiHeader.biWidth=rc.right;info.bmiHeader.biHeight=-rc.bottom;
+ info.bmiHeader.biPlanes=1;info.bmiHeader.biBitCount=32;info.bmiHeader.biCompression=BI_RGB;
+ void *bits=NULL;HBITMAP bmp=CreateDIBSection(screen,&info,DIB_RGB_COLORS,&bits,NULL,0);
+ if(bmp){HDC dc=CreateCompatibleDC(screen);HGDIOBJ old=SelectObject(dc,bmp);Canvas c={dc,{bits,rc.right,rc.bottom}};
+  planner_paint(&c,theme(),-1);GdiFlush();
+  free(trans_bits);trans_bits=malloc((size_t)rc.right*rc.bottom*4);
+  if(trans_bits){memcpy(trans_bits,bits,(size_t)rc.right*rc.bottom*4);trans_w=rc.right;trans_h=rc.bottom;trans_from_height=rc.bottom;trans_start=GetTickCount();}
+  SelectObject(dc,old);DeleteDC(dc);DeleteObject(bmp);}
+ ReleaseDC(NULL,screen);
+}
 static void perform(int id){
  for(int i=0;i<FIELD_COUNT;i++)read_field(i);
  int page=planner.page;
+ bool tab=id==GO_SETTINGS||id==GO_BACK||(id>=TAB_MONTH&&id<=TAB_CONVERT)||id==OPEN_CALENDARS||id==OPEN_EVENTS||id==OPEN_FEEDS||id==OPEN_PRAYER||id==OPEN_CITIES||(id>=CITY_FIRST&&id<CITY_FIRST+CITY_COUNT);
+ if(tab&&anim_dir==0)capture_transition();
  planner_action(desktop,id,mask);
+ if(planner.page==page&&trans_bits){free(trans_bits);trans_bits=NULL;}
+ else if(trans_bits){trans_start=GetTickCount();SetTimer(board,2,10,NULL);}
  if(planner.page!=page)hover_part=-1;
  board_layout();
  if(planner.page!=page){
@@ -387,6 +432,11 @@ static LRESULT CALLBACK board_proc(HWND w,UINT msg,WPARAM wp,LPARAM lp){
  case WM_PAINT:{PAINTSTRUCT ps;HDC dc=BeginPaint(w,&ps);paint_window(w,dc);EndPaint(w,&ps);return 0;}
  case WM_ACTIVATE:if(LOWORD(wp)==WA_INACTIVE)hide_board();return 0;
  case WM_TIMER:
+  if(wp==2){
+   place_board();InvalidateRect(w,NULL,FALSE);
+   if(GetTickCount()-trans_start>=PAGE_MS){KillTimer(w,2);free(trans_bits);trans_bits=NULL;place_board();InvalidateRect(w,NULL,FALSE);}
+   return 0;
+  }
   if(wp==1){
    DWORD length=anim_dir>0?OPEN_MS:CLOSE_MS;bool done=GetTickCount()-anim_start>=length;
    if(done&&anim_dir<0){KillTimer(w,1);anim_dir=0;ShowWindow(w,SW_HIDE);SetLayeredWindowAttributes(w,0,255,LWA_ALPHA);return 0;}
@@ -409,6 +459,7 @@ static LRESULT CALLBACK board_proc(HWND w,UINT msg,WPARAM wp,LPARAM lp){
   pressed_part=-1;return 0;}
  case WM_MOUSEWHEEL:if(planner.page==MONTH){perform(GET_WHEEL_DELTA_WPARAM(wp)>0?PREV_MONTH:NEXT_MONTH);}return 0;
  case WM_GETDLGCODE:return DLGC_WANTARROWS;   /* arrows move between days */
+ case WM_DPICHANGED:set_dpi(HIWORD(wp));board_layout();return 0;
  case WM_KEYDOWN:
   if(wp==VK_ESCAPE){hide_board();return 0;}
   if(planner.page==MONTH){
@@ -444,7 +495,10 @@ static LRESULT CALLBACK board_proc(HWND w,UINT msg,WPARAM wp,LPARAM lp){
   SetTextColor(dc,rgb(p.ink));
   if(field_brush){
    POINT at={0,0};MapWindowPoints(field,board,&at,1);SetBrushOrgEx(dc,-at.x,-at.y,NULL);
-   SetBkMode(dc,TRANSPARENT);return (LRESULT)field_brush;
+   /* Typed text is drawn on an opaque colour: take it from the board under the field. */
+   RECT fr;GetClientRect(field,&fr);int px=at.x+2,py=at.y+fr.bottom/2;   /* the edge, away from any placeholder text */
+   if(field_bits&&px>=0&&py>=0&&px<field_bits_w&&py<field_bits_h)SetBkColor(dc,rgb((int)(field_bits[(size_t)py*field_bits_w+px]&0xffffff)));
+   SetBkMode(dc,OPAQUE);return (LRESULT)field_brush;
   }
   int bg=field_background(field);SetBkColor(dc,rgb(bg));SetDCBrushColor(dc,rgb(bg));return (LRESULT)GetStockObject(DC_BRUSH);}
  case WM_CLOSE:hide_board();return 0;
@@ -520,8 +574,9 @@ static void refresh(int force){
 enum { LINGER_MS=5000, FADE_IN_MS=150, FADE_OUT_MS=400 };
 static DWORD pop_start,pop_left;
 static bool pop_fading;
+static bool menu_open;static DWORD menu_closed_at;
 static void popup(void){
- if(IsWindowVisible(board))return;
+ if(IsWindowVisible(board)||menu_open||GetTickCount()-menu_closed_at<1000)return;
  update_anchor();
  int h=scale(hover_page(&measure_canvas,snapshot,theme(),false)),width=scale(WIDTH),x,y,dx,dy;
  anchored(width,h,&x,&y,&dx,&dy);
@@ -533,18 +588,40 @@ static void hidepop(void){ShowWindow(pop,SW_HIDE);KillTimer(owner,2);KillTimer(o
 static void trayadd(void){
  Shell_NotifyIconW(NIM_ADD,&tray);tray.uVersion=NOTIFYICON_VERSION_4;Shell_NotifyIconW(NIM_SETVERSION,&tray);refresh(1);
 }
+/* Right-click menu, drawn with Vazirmatn in the app's colours. The hover
+   card stays away while it is open and for a moment after. */
+static const struct {int id;const char *label;} menu_items[]={{1,"تقویم"},{2,"تبدیل تاریخ"},{3,"تنظیمات"},{0,NULL},{9,"خروج از روزپاد"}};
+enum { MENU_ITEMS=sizeof(menu_items)/sizeof(menu_items[0]) };
 static void context_menu(void){
- static const struct {int id;const wchar_t *label;} items[]={{1,L"تقویم"},{2,L"تبدیل تاریخ"},{3,L"تنظیمات"},{0,NULL},{9,L"خروج از روزپاد"}};
  HMENU menu=CreatePopupMenu();
- for(int i=0;i<5;i++){
-  MENUITEMINFOW m={.cbSize=sizeof(m),.fMask=MIIM_FTYPE|MIIM_ID|MIIM_STRING,.wID=items[i].id};
-  m.fType=items[i].label?MFT_STRING|MFT_RIGHTORDER|MFT_RIGHTJUSTIFY:MFT_SEPARATOR;m.dwTypeData=(LPWSTR)items[i].label;
-  InsertMenuItemW(menu,i,TRUE,&m);
+ for(int i=0;i<MENU_ITEMS;i++){
+  MENUITEMINFOW m={.cbSize=sizeof(m),.fMask=MIIM_FTYPE|MIIM_ID|MIIM_DATA,.wID=menu_items[i].id,.dwItemData=(ULONG_PTR)i};
+  m.fType=MFT_OWNERDRAW|(menu_items[i].label?0:MFT_SEPARATOR);InsertMenuItemW(menu,i,TRUE,&m);
  }
+ menu_open=true;hidepop();
  POINT p;GetCursorPos(&p);SetForegroundWindow(owner);
- int cmd=TrackPopupMenu(menu,TPM_RETURNCMD|TPM_RIGHTALIGN|TPM_RIGHTBUTTON|TPM_LAYOUTRTL,p.x,p.y,0,owner,NULL);
+ int cmd=TrackPopupMenu(menu,TPM_RETURNCMD|TPM_RIGHTALIGN|TPM_RIGHTBUTTON,p.x,p.y,0,owner,NULL);
  PostMessageW(owner,WM_NULL,0,0);DestroyMenu(menu);
+ menu_open=false;menu_closed_at=GetTickCount();hidepop();
  if(cmd==9)DestroyWindow(owner);else if(cmd)open_board(cmd==1?MONTH:cmd==2?CONVERT:GENERAL);
+}
+static void measure_menu_item(MEASUREITEMSTRUCT *m){
+ int i=(int)m->itemData;bool sep=i<0||i>=MENU_ITEMS||!menu_items[i].label;
+ m->itemWidth=scale(176);m->itemHeight=scale(sep?9:34);
+}
+static void draw_menu_item(DRAWITEMSTRUCT *d){
+ int i=(int)d->itemData;Palette p=theme();HDC dc=d->hDC;RECT r=d->rcItem;
+ int base=mix_color(p.paper,p.glass&0xffffff,opacity_of(p.glass)/255.f);
+ bool selected=(d->itemState&ODS_SELECTED)!=0,sep=i<0||i>=MENU_ITEMS||!menu_items[i].label;
+ HBRUSH b=CreateSolidBrush(rgb(selected&&!sep?mix_color(base,p.accent,p.dark?.30f:.16f):base));FillRect(dc,&r,b);DeleteObject(b);
+ if(sep){RECT line={r.left+scale(10),(r.top+r.bottom)/2,r.right-scale(10),(r.top+r.bottom)/2+1};
+  HBRUSH e=CreateSolidBrush(rgb(mix_color(base,p.ink,.14f)));FillRect(dc,&line,e);DeleteObject(e);return;}
+ wchar_t label[128];wide(menu_items[i].label,label,128);
+ HGDIOBJ old=SelectObject(dc,face(BODY,REGULAR));SetBkMode(dc,TRANSPARENT);
+ SetTextColor(dc,rgb(menu_items[i].id==9?p.red:p.ink));
+ RECT t={r.left+scale(12),r.top,r.right-scale(16),r.bottom};
+ DrawTextW(dc,label,-1,&t,DT_RIGHT|DT_VCENTER|DT_SINGLELINE|DT_RTLREADING|DT_NOPREFIX);
+ SelectObject(dc,old);
 }
 static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM wp,LPARAM lp){
  if(recreated&&m==recreated&&w==owner){trayadd();return 0;}
@@ -562,17 +639,20 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM wp,LPARAM lp){
   else if(wp==3){
    float t=(GetTickCount()-pop_start)/(float)(pop_fading?FADE_OUT_MS:FADE_IN_MS);if(t>1)t=1;
    float a=pop_fading?1-t*t:1-(1-t)*(1-t);
-   SetLayeredWindowAttributes(pop,0,(BYTE)(255*a),LWA_ALPHA);
+   SetLayeredWindowAttributes(pop,0,(BYTE)(opacity_step(planner.hover_alpha)*a),LWA_ALPHA);
    if(t>=1){KillTimer(owner,3);if(pop_fading)hidepop();}
   }
   else{NOTIFYICONIDENTIFIER id={.cbSize=sizeof(id),.hWnd=owner,.uID=1};RECT r;POINT p;GetCursorPos(&p);
    bool over=SUCCEEDED(Shell_NotifyIconGetRect(&id,&r))&&PtInRect(&r,p);DWORD now=GetTickCount();
-   if(over){pop_left=0;if(pop_fading){pop_fading=false;KillTimer(owner,3);SetLayeredWindowAttributes(pop,0,255,LWA_ALPHA);}}
+   if(over){pop_left=0;if(pop_fading){pop_fading=false;KillTimer(owner,3);SetLayeredWindowAttributes(pop,0,(BYTE)opacity_step(planner.hover_alpha),LWA_ALPHA);}}
    else if(!pop_left)pop_left=now;
    else if(!pop_fading&&now-pop_left>=LINGER_MS){pop_fading=true;pop_start=now;SetTimer(owner,3,10,NULL);}
   }
   return 0;
+ case WM_MEASUREITEM:if(((MEASUREITEMSTRUCT*)lp)->CtlType==ODT_MENU){measure_menu_item((MEASUREITEMSTRUCT*)lp);return TRUE;}break;
+ case WM_DRAWITEM:if(((DRAWITEMSTRUCT*)lp)->CtlType==ODT_MENU){draw_menu_item((DRAWITEMSTRUCT*)lp);return TRUE;}break;
  case TRAY:{int e=LOWORD(lp);
+  if(e==WM_RBUTTONDOWN||e==WM_RBUTTONUP){hidepop();menu_closed_at=GetTickCount();}
   if((e==NIN_POPUPOPEN||e==WM_MOUSEMOVE)&&!IsWindowVisible(pop))popup();
   if(e==NIN_SELECT||e==NIN_KEYSELECT){
    hidepop();
@@ -591,7 +671,11 @@ static int page_named(const wchar_t *s){
  for(int i=0;i<PAGE_COUNT;i++)if(!wcscmp(s,names[i]))return i;return -1;
 }
 int WINAPI wWinMain(HINSTANCE h,HINSTANCE prev,LPWSTR cmd,int show){
- (void)prev;(void)show;instance=h;SetProcessDPIAware();
+ (void)prev;(void)show;instance=h;
+ /* The manifest asks for per-monitor (v2) awareness; this covers a missing manifest. */
+ {typedef BOOL (WINAPI *SetContext)(HANDLE);HMODULE user=GetModuleHandleW(L"user32.dll");
+  SetContext set=user?(SetContext)(void*)GetProcAddress(user,"SetProcessDpiAwarenessContext"):NULL;
+  if(!set||!set((HANDLE)-4))SetProcessDPIAware();}
  HDC screen=GetDC(NULL);dpi=GetDeviceCaps(screen,LOGPIXELSY);ReleaseDC(NULL,screen);
  HANDLE lock=CreateMutexW(NULL,TRUE,L"Local\\RoozPod.Tray");if(!lock||GetLastError()==ERROR_ALREADY_EXISTS)return 0;
  for(int i=0;i<3;i++){

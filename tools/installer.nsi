@@ -9,7 +9,9 @@ Unicode true
 !define PUBLISHER "YoRHa Software"
 !define UNINSTALL_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\RoozPod"
 
-Name "روزپاد"
+Name "RoozPod"
+Caption "RoozPod ${VERSION} Setup"
+ManifestDPIAware true
 OutFile "${OUT}"
 InstallDir "$LOCALAPPDATA\Programs\RoozPod"
 InstallDirRegKey HKCU "${UNINSTALL_KEY}" "InstallLocation"
@@ -28,14 +30,14 @@ VIAddVersionKey /LANG=0 "ProductVersion" "${VERSION}"
 !define MUI_UNICON "${ICON}"
 !define MUI_ABORTWARNING
 !define MUI_FINISHPAGE_RUN "$INSTDIR\RoozPod.exe"
-!define MUI_FINISHPAGE_RUN_TEXT "اجرای روزپاد"
+!define MUI_FINISHPAGE_RUN_TEXT "Launch RoozPod"
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_DIRECTORY
 !insertmacro MUI_PAGE_INSTFILES
 !insertmacro MUI_PAGE_FINISH
 !insertmacro MUI_UNPAGE_CONFIRM
 !insertmacro MUI_UNPAGE_INSTFILES
-!insertmacro MUI_LANGUAGE "Farsi"
+!insertmacro MUI_LANGUAGE "English"
 
 ; Close a running copy so its files can be replaced.
 !macro CloseRoozPod
@@ -48,8 +50,9 @@ Section "RoozPod"
   SetOutPath "$INSTDIR"
   File /r "${SOURCE}\*.*"
   WriteUninstaller "$INSTDIR\Uninstall.exe"
-  CreateShortcut "$SMPROGRAMS\روزپاد.lnk" "$INSTDIR\RoozPod.exe"
-  WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayName" "روزپاد (RoozPod)"
+  Delete "$SMPROGRAMS\روزپاد.lnk"   ; shortcut name used by 1.2.0
+  CreateShortcut "$SMPROGRAMS\RoozPod.lnk" "$INSTDIR\RoozPod.exe"
+  WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayName" "RoozPod"
   WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayVersion" "${VERSION}"
   WriteRegStr HKCU "${UNINSTALL_KEY}" "Publisher" "${PUBLISHER}"
   WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayIcon" "$INSTDIR\RoozPod.exe"
@@ -63,6 +66,7 @@ SectionEnd
 
 Section "Uninstall"
   !insertmacro CloseRoozPod
+  Delete "$SMPROGRAMS\RoozPod.lnk"
   Delete "$SMPROGRAMS\روزپاد.lnk"
   RMDir /r "$INSTDIR"
   DeleteRegKey HKCU "${UNINSTALL_KEY}"

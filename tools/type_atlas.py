@@ -59,6 +59,8 @@ for size,bold in SIZES:
         if (' ' in t and re.search(r'[۰-۹0-9]',t)) or not t or '%' in t or '\\' in t or t in titles:continue
         # HarfBuzz shapes one direction per run; mixed Latin phrases go to the native renderer.
         if ' ' in t and re.search(r'[A-Za-z]',t):continue
+        # The percent sign needs the bidirectional algorithm: leave it to the native renderer.
+        if '٪' in t:continue
         run,width=shape(t);record(t,run,width,round(size*2*1.6))
     if (size,bold)!=(EVENT_SIZE,0):continue
     # Event titles are pre-wrapped at EVENT_WIDTH. Persian words run right to

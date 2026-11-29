@@ -95,6 +95,8 @@ static void planner_action(Platform p,int id,unsigned mask){
  else if(id==OPEN_CITIES){v->city_query[0]=0;open_page(CITIES);}
  else if(id==PRAYER_SWITCH){v->prayer_off=!v->prayer_off;p.save();}
  else if(id==AZAN_SWITCH){v->azan=!v->azan;p.save();}
+ else if(id>=BOARD_ALPHA_FIRST&&id<BOARD_ALPHA_FIRST+4){v->board_alpha=id-BOARD_ALPHA_FIRST;p.save();}
+ else if(id>=HOVER_ALPHA_FIRST&&id<HOVER_ALPHA_FIRST+4){v->hover_alpha=id-HOVER_ALPHA_FIRST;p.save();}
  else if(id==UPDATE_SWITCH){v->no_update_check=!v->no_update_check;p.save();}
  else if(id==GET_UPDATE)p.open_url(releases_url);
  else if(id>=METHOD_FIRST&&id<METHOD_FIRST+METHOD_COUNT){v->method=id-METHOD_FIRST;p.save();}

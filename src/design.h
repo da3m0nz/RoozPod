@@ -64,22 +64,27 @@ static void chevron(Canvas *c,int cx,int cy,int dir,int rgb){
  stroke(c,cx-3*dir,cy-6,cx+3*dir,cy,rgb,2);
  stroke(c,cx+3*dir,cy,cx-3*dir,cy+6,rgb,2);
 }
+/* A ring of the given thickness; its middle stays transparent over glass. */
+static void ring(Canvas *c,int cx,int cy,int r,int thickness,int rgb){
+ for(int k=0;k<thickness;k++)rim(c,box(cx-r+k,cy-r+k,2*(r-k),2*(r-k)),r-k,rgb);
+}
 static void icon(Canvas *c,int kind,int cx,int cy,int rgb,int background){
+ (void)background;
  if(kind==ICON_GEAR){
   static const int dx[]={0,6,9,6,0,-6,-9,-6},dy[]={-9,-6,0,6,9,6,0,-6};
   for(int k=0;k<8;k++)stroke(c,cx+dx[k]*2/3,cy+dy[k]*2/3,cx+dx[k],cy+dy[k],rgb,3);
-  circle(c,cx,cy,7,rgb);circle(c,cx,cy,3,background);
+  ring(c,cx,cy,7,4,rgb);
  }else if(kind==ICON_FORWARD||kind==ICON_BACKWARD){
   /* In a right-to-left interface "forward" in time points left. */
   chevron(c,cx,cy,kind==ICON_FORWARD?-1:1,rgb);
  }else if(kind==ICON_SEARCH){
-  circle(c,cx+1,cy-1,7,rgb);circle(c,cx+1,cy-1,5,background);stroke(c,cx-4,cy+4,cx-8,cy+8,rgb,2);
+  ring(c,cx+1,cy-1,7,2,rgb);stroke(c,cx-4,cy+4,cx-8,cy+8,rgb,2);
  }else if(kind==ICON_CLOSE){
   stroke(c,cx-4,cy-4,cx+4,cy+4,rgb,2);stroke(c,cx+4,cy-4,cx-4,cy+4,rgb,2);
  }else if(kind==ICON_TRASH){
   fill(c,box(cx-6,cy-6,12,2),1,rgb);fill(c,box(cx-2,cy-8,4,2),1,rgb);
-  fill(c,box(cx-5,cy-3,10,11),2,rgb);fill(c,box(cx-3,cy-3,6,9),1,background);
-  fill(c,box(cx-1,cy-2,2,7),1,rgb);
+  for(int k=0;k<2;k++)rim(c,box(cx-5+k,cy-3+k,10-2*k,11-2*k),2,rgb);
+  fill(c,box(cx-1,cy-1,2,6),1,rgb);
  }
 }
 

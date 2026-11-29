@@ -60,7 +60,7 @@ jobs:
           $dir = "$env:LOCALAPPDATA\Programs\RoozPod"
           if (-not (Test-Path "$dir\RoozPod.exe")) { throw "The installer did not install RoozPod.exe" }
           $entry = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\RoozPod'
-          if ($entry.Publisher -ne 'YoRHa Software') { throw "Unexpected publisher: $($entry.Publisher)" }
+          if ($entry.Publisher -ne "YoRHa Software" -or $entry.DisplayName -ne "RoozPod") { throw "Unexpected entry: $($entry.DisplayName) / $($entry.Publisher)" }
           Start-Process "$dir\Uninstall.exe" -ArgumentList '/S' -Wait
           Start-Sleep 3
           if (Test-Path "$dir\RoozPod.exe") { throw "The uninstaller left RoozPod.exe behind" }
