@@ -706,11 +706,34 @@ static bool pop_fading;
 enum { HOVER_DELAY_MS=2000 };
 static bool hover_pending;
 static bool menu_open;static DWORD menu_closed_at;
+/* An icon in the hidden-icons flyout (the "^" button) is not on the taskbar:
+   the card then goes beside that flyout instead of over it. */
+static void clear_overflow(int width,int height,int *x,int *y){
+ MONITORINFO mi={.cbSize=sizeof(mi)};GetMonitorInfoW(MonitorFromRect(&anchor,MONITOR_DEFAULTTONEAREST),&mi);
+ RECT work=mi.rcWork;int gap=scale(10),cx=(anchor.left+anchor.right)/2,cy=(anchor.top+anchor.bottom)/2;
+ POINT at={cx,cy};
+ if(!PtInRect(&work,at))return;   /* on the taskbar: already right */
+ HWND flyout=WindowFromPoint(at);flyout=flyout?GetAncestor(flyout,GA_ROOT):NULL;
+ RECT f;if(!flyout||flyout==pop||!GetWindowRect(flyout,&f)||!PtInRect(&f,at))f=anchor;
+ bool bottom=mi.rcMonitor.bottom-work.bottom>0,top=work.top-mi.rcMonitor.top>0;
+ if(bottom||(!top&&cy>(work.top+work.bottom)/2)){   /* taskbar below: above the flyout */
+  *y=f.top-height-gap;
+  if(*y<work.top+gap){*y=f.bottom-height;*x=f.left-width-gap;if(*x<work.left+gap)*x=f.right+gap;}
+ }else{                                             /* taskbar above: below the flyout */
+  *y=f.bottom+gap;
+  if(*y+height>work.bottom-gap){*y=f.top;*x=f.left-width-gap;if(*x<work.left+gap)*x=f.right+gap;}
+ }
+ if(*x>work.right-width-gap)*x=work.right-width-gap;
+ if(*x<work.left+gap)*x=work.left+gap;
+ if(*y<work.top+gap)*y=work.top+gap;
+ if(*y>work.bottom-height-gap)*y=work.bottom-height-gap;
+}
 static void popup(void){
  if(IsWindowVisible(board)||menu_open||GetTickCount()-menu_closed_at<1000)return;
  update_anchor();
  int h=scale(hover_page(&measure_canvas,snapshot,theme(),false)),width=scale(WIDTH),x,y,dx,dy;
  anchored(width,h,&x,&y,&dx,&dy);
+ if(dx==0)clear_overflow(width,h,&x,&y);
  SetLayeredWindowAttributes(pop,0,0,LWA_ALPHA);
  SetWindowPos(pop,HWND_TOPMOST,x,y,width,h,SWP_NOACTIVATE|SWP_SHOWWINDOW);round_corners(pop,width,h);
  InvalidateRect(pop,NULL,FALSE);pop_start=GetTickCount();pop_left=0;pop_fading=false;SetTimer(owner,3,10,NULL);SetTimer(owner,2,160,NULL);
