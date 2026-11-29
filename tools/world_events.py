@@ -24,7 +24,7 @@ EVENTS = [
     ('tech', 'Microsoft Build {y}', 'Microsoft Build', (5, 17, 0)),
     ('tech', 'Google I/O {y}', 'Google I/O', (5, 18, 1)),
     ('tech', 'Summer Game Fest {y}', 'Summer Game Fest', (6, 1, 4)),
-    ('tech', 'Xbox Games Showcase {y}', 'Xbox Games Showcase', (6, 3, 6)),
+    ('tech', 'Xbox Games Showcase {y}', None, (6, 3, 6)),
     ('tech', 'WWDC {y}', 'Worldwide Developers Conference', (6, 5, 0)),
     ('tech', 'Gamescom {y}', 'Gamescom', (8, 19, 2)),
     ('tech', 'Apple Event (iPhone) {y}', None, (9, 8, 1)),
@@ -43,10 +43,9 @@ EVENTS = [
     ('show', 'Glastonbury Festival {y}', 'Glastonbury Festival', (6, 22, 2)),
     ('show', 'Tomorrowland {y}', 'Tomorrowland', (7, 17, 4)),
     ('show', 'Venice Film Festival {y}', 'Venice Film Festival', (8, 26, 2)),
-    ('show', 'Ballon d\'Or ceremony', "Ballon d'Or", None),
     # sports
     ('sport', 'Super Bowl {y}', 'Super Bowl', (2, 8, 6)),
-    ('sport', 'UEFA Europa League Final {y}', 'UEFA Europa League Final', (5, 17, 2)),
+    ('sport', 'UEFA Europa League Final {y}', None, (5, 17, 2)),
     ('sport', 'UEFA Champions League Final {y}', 'UEFA Champions League Final', (5, 27, 5)),
     ('sport', 'NBA Finals {y}', 'NBA Finals', (6, 2, 3)),
     ('sport', 'Wimbledon {y}', 'The Championships, Wimbledon', (6, 26, 0)),
@@ -80,8 +79,10 @@ def world_events(fetch, Release, start, end, log=print):
         if not name: continue
         try:
             r = fetch('https://www.wikidata.org/w/api.php?' + urllib.parse.urlencode(
-                {'action': 'wbsearchentities', 'search': name, 'language': 'en', 'type': 'item', 'limit': 1, 'format': 'json'}))
-            if r.get('search'): series[r['search'][0]['id']] = (cat, title, name, rule)
+                {'action': 'wbsearchentities', 'search': name, 'language': 'en', 'type': 'item', 'limit': 7, 'format': 'json'}))
+            # Only the series itself: its name or an alias matches exactly (not "2018 Asian Games").
+            exact = [x for x in r.get('search', []) if x.get('match', {}).get('text', '').lower() == name.lower()]
+            if exact: series[exact[0]['id']] = (cat, title, name, rule)
             DEBUG.append(f"search {name}: {[(x['id'], x.get('label'), x.get('description')) for x in r.get('search', [])]}")
         except Exception as e:
             log('wikidata search', name, e); DEBUG.append(f'search {name}: {e!r}')
@@ -89,19 +90,23 @@ def world_events(fetch, Release, start, end, log=print):
     found = []
     if series:
         values = ' '.join('wd:' + q for q in series)
-        query = f'''SELECT ?series ?item ?label ?start ?end WHERE {{
+        # Editions name their series in one of these; the same form as the queries for works.
+        queries = [f'''SELECT ?series ?item ?label ?start ?end WHERE {{
   VALUES ?series {{ {values} }}
-  {{ ?item wdt:P179 ?series }} UNION {{ ?item wdt:P31 ?series }} UNION {{ ?item wdt:P361 ?series }}
-  ?item (p:P580/psv:P580)|(p:P585/psv:P585) ?v. ?v wikibase:timeValue ?start; wikibase:timePrecision 11.
+  ?item wdt:P31|wdt:P179|wdt:P361|wdt:P3450 ?series.
+  ?item p:{prop} ?st. ?st psv:{prop} [wikibase:timeValue ?start; wikibase:timePrecision 11].
   FILTER(?start >= "{start.isoformat()}T00:00:00Z"^^xsd:dateTime && ?start <= "{end.isoformat()}T00:00:00Z"^^xsd:dateTime)
-  OPTIONAL {{ ?item p:P582/psv:P582 ?w. ?w wikibase:timeValue ?end; wikibase:timePrecision 11. }}
+  OPTIONAL {{ ?item p:P582 ?e. ?e psv:P582 [wikibase:timeValue ?end; wikibase:timePrecision 11]. }}
   ?item rdfs:label ?label FILTER(lang(?label)="en")
-}}'''
+}}''' for prop in ('P580', 'P585')]
         try:
-            r = fetch('https://query.wikidata.org/sparql?' + urllib.parse.urlencode({'query': query, 'format': 'json'}))
-            DEBUG.append(f"sparql rows: {len(r['results']['bindings'])}")
+            rows = []
+            for query in queries:
+                r = fetch('https://query.wikidata.org/sparql?' + urllib.parse.urlencode({'query': query, 'format': 'json'}))
+                rows += r['results']['bindings']
+            DEBUG.append(f"sparql rows: {len(rows)}")
             seen = set()
-            for b in r['results']['bindings']:
+            for b in rows:
                 qid = b['item']['value'].rsplit('/', 1)[1]
                 if qid in seen: continue
                 seen.add(qid)
