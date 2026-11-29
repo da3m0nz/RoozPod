@@ -431,7 +431,9 @@ static void set_mask(unsigned value){
     NSScrollView *scroll=[[NSScrollView alloc] initWithFrame:frame(a->bounds)];scroll.hasVerticalScroller=YES;scroll.drawsBackground=NO;scroll.borderType=NSNoBorder;
     NSTextView *text=[[NSTextView alloc] initWithFrame:scroll.bounds];text.richText=NO;text.automaticQuoteSubstitutionEnabled=NO;text.automaticLinkDetectionEnabled=NO;
     text.drawsBackground=NO;text.font=face(a->size,NO);text.string=string(value?value:"");text.delegate=board;text.autoresizingMask=NSViewWidthSizable;
-    if(a->id==MEMO_FIELD){text.alignment=NSTextAlignmentRight;text.baseWritingDirection=NSWritingDirectionRightToLeft;}
+    if(a->id==MEMO_FIELD){text.alignment=NSTextAlignmentRight;text.baseWritingDirection=NSWritingDirectionRightToLeft;
+     NSMutableParagraphStyle *ps=[NSMutableParagraphStyle new];ps.alignment=NSTextAlignmentRight;ps.baseWritingDirection=NSWritingDirectionRightToLeft;
+     [text setValue:[[NSAttributedString alloc] initWithString:string(a->text) attributes:@{NSFontAttributeName:face(a->size,NO),NSForegroundColorAttributeName:NSColor.placeholderTextColor,NSParagraphStyleAttributeName:ps}] forKey:@"placeholderAttributedString"];}
     [text setAccessibilityLabel:a->id==MEMO_FIELD?@"متن یادداشت":@"نشانی تقویم‌ها"];scroll.documentView=text;fields[i]=scroll;
    }else{
     NSTextField *f=[[NSTextField alloc] initWithFrame:frame(a->bounds)];
