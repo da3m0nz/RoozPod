@@ -1,0 +1,11 @@
+# Corrections to the entertainment calendar, applied after the sources are read.
+# One correction a line, columns separated by a tab:
+#   action <tab> category <tab> date (YYYY-MM-DD) <tab> original title <tab> detail
+# action:   remove  leave a release out (no date needed)
+#           date    move a release to another date
+#           add     add a release the sources miss
+# category: game, film, series or music
+# Examples (remove the leading "# " to use):
+# date	game	2027-03-12	Example Game
+# remove	film		Example Film
+# add	music	2027-02-05	Example Album	Example Artist

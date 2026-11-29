@@ -1,0 +1,249 @@
+"""Build the entertainment calendar: python tools/entertainment.py [--history FILE] [--out DIR]
+
+Collects release dates for the coming year from
+  * TMDB  - films (theatrical and streaming premieres) and TV season premieres
+  * IGDB  - video games
+  * Wikidata - albums, and anything whose keyed source is unavailable
+and writes DIR/entertainment.tsv, which RoozPod downloads, and DIR/history.tsv,
+which remembers earlier dates so postponed releases can be marked.
+
+Keys come from the environment and never reach the app:
+  TMDB_TOKEN                               TMDB "API Read Access Token"
+  TWITCH_CLIENT_ID, TWITCH_CLIENT_SECRET   IGDB, through a Twitch application
+Without them those sources are skipped and Wikidata stands in.
+
+Corrections live in assets/entertainment-overrides.tsv (see that file).
+
+Output, UTF-8, one release a line after the header:
+  YYYY-MM-DD <tab> category (game|film|series|music) <tab> postponed (0|1) <tab> title <tab> detail
+"""
+import argparse, datetime, json, os, re, sys, time, unicodedata, urllib.parse, urllib.request
+from collections import defaultdict
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+AGENT = 'RoozPod-data/1.0 (https://github.com/da3m0nz/RoozPod)'
+# The most anticipated releases of each month, per category.
+PER_MONTH = {'game': 15, 'film': 12, 'series': 12, 'music': 8}
+FA_DIGITS = str.maketrans('0123456789', '۰۱۲۳۴۵۶۷۸۹')
+
+def log(*a): print(*a, file=sys.stderr, flush=True)
+
+def fetch(url, data=None, headers=None, tries=4):
+    headers = {'User-Agent': AGENT, 'Accept': 'application/json', **(headers or {})}
+    for attempt in range(tries):
+        try:
+            req = urllib.request.Request(url, data=data, headers=headers, method='POST' if data is not None else 'GET')
+            with urllib.request.urlopen(req, timeout=60) as r:
+                return json.loads(r.read().decode('utf-8'))
+        except urllib.error.HTTPError as e:
+            if e.code in (429, 500, 502, 503, 504) and attempt + 1 < tries:
+                time.sleep(2 ** attempt * 3); continue
+            raise
+        except (urllib.error.URLError, TimeoutError):
+            if attempt + 1 < tries: time.sleep(2 ** attempt * 3); continue
+            raise
+
+def norm(title):
+    """Key for spotting the same work under slightly different titles."""
+    t = unicodedata.normalize('NFKD', title).encode('ascii', 'ignore').decode().lower()
+    return re.sub(r'[^a-z0-9]+', '', t)
+
+class Release:
+    def __init__(self, key, cat, date, title, detail='', score=0.0):
+        self.key, self.cat, self.date, self.title, self.detail, self.score = key, cat, date, title.strip(), detail, score
+        self.postponed = False
+
+# ---------- TMDB ----------
+def tmdb(path, **params):
+    url = 'https://api.themoviedb.org/3' + path + '?' + urllib.parse.urlencode(params)
+    return fetch(url, headers={'Authorization': 'Bearer ' + os.environ['TMDB_TOKEN']})
+
+def tmdb_films(start, end):
+    out = []
+    for page in range(1, 16):
+        r = tmdb('/discover/movie', **{'primary_release_date.gte': start.isoformat(), 'primary_release_date.lte': end.isoformat(),
+                 'sort_by': 'popularity.desc', 'include_adult': 'false', 'include_video': 'false', 'page': page})
+        for m in r.get('results', []):
+            if m.get('release_date') and m.get('title'):
+                out.append(Release(f"tmdb:movie:{m['id']}", 'film', datetime.date.fromisoformat(m['release_date']), m['title'], '', m.get('popularity', 0)))
+        if page >= r.get('total_pages', 0): break
+    return out
+
+def tmdb_series(start, end):
+    """Premieres of new seasons (and new shows) among the most popular series."""
+    shows = []
+    for page in range(1, 11):
+        r = tmdb('/discover/tv', **{'air_date.gte': start.isoformat(), 'air_date.lte': end.isoformat(),
+                 'sort_by': 'popularity.desc', 'include_adult': 'false', 'page': page})
+        shows += r.get('results', [])
+        if page >= r.get('total_pages', 0): break
+    out = []
+    for s in shows:
+        try: d = tmdb(f"/tv/{s['id']}")
+        except Exception as e: log('tmdb tv', s['id'], e); continue
+        ep = d.get('next_episode_to_air') or {}
+        if ep.get('episode_number') != 1 or not ep.get('air_date'): continue
+        day = datetime.date.fromisoformat(ep['air_date'])
+        if not start <= day <= end: continue
+        season = ep.get('season_number') or 1
+        networks = [n['name'] for n in d.get('networks', [])][:1]
+        detail = ('فصل ' + str(season).translate(FA_DIGITS)) + (' · ' + networks[0] if networks else '')
+        out.append(Release(f"tmdb:tv:{s['id']}:s{season}", 'series', day, d.get('name') or s.get('name'), detail, s.get('popularity', 0)))
+    return out
+
+# ---------- IGDB ----------
+def igdb_games(start, end):
+    token = fetch('https://id.twitch.tv/oauth2/token?' + urllib.parse.urlencode({
+        'client_id': os.environ['TWITCH_CLIENT_ID'], 'client_secret': os.environ['TWITCH_CLIENT_SECRET'],
+        'grant_type': 'client_credentials'}), data=b'')['access_token']
+    headers = {'Client-ID': os.environ['TWITCH_CLIENT_ID'], 'Authorization': 'Bearer ' + token, 'Content-Type': 'text/plain'}
+    a = int(datetime.datetime.combine(start, datetime.time(), datetime.timezone.utc).timestamp())
+    b = int(datetime.datetime.combine(end, datetime.time(23, 59), datetime.timezone.utc).timestamp())
+    out, offset = [], 0
+    while offset < 2000:
+        query = ('fields name,hypes,first_release_date,release_dates.date,release_dates.date_format,release_dates.category,'
+                 'release_dates.platform.abbreviation;'
+                 f' where release_dates.date >= {a} & release_dates.date <= {b} & hypes >= 3 & version_parent = null;'
+                 f' sort hypes desc; limit 500; offset {offset};')
+        games = fetch('https://api.igdb.com/v4/games', data=query.encode(), headers=headers)
+        for g in games:
+            exact = []
+            for rd in g.get('release_dates', []):
+                fmt = rd.get('date_format', rd.get('category'))   # 0: an exact day (newer field first)
+                if fmt == 0 and rd.get('date') and a <= rd['date'] <= b: exact.append(rd)
+            if not exact: continue
+            first = min(rd['date'] for rd in exact)
+            # Ports of games released earlier are left out.
+            if g.get('first_release_date') and g['first_release_date'] < a: continue
+            day = datetime.datetime.fromtimestamp(first, datetime.timezone.utc).date()
+            platforms = []
+            for rd in exact:
+                p = (rd.get('platform') or {}).get('abbreviation')
+                if rd['date'] == first and p and p not in platforms: platforms.append(p)
+            out.append(Release(f"igdb:{g['id']}", 'game', day, g['name'], '، '.join(platforms[:4]), g.get('hypes', 0)))
+        if len(games) < 500: break
+        offset += 500
+    return out
+
+# ---------- Wikidata ----------
+WIKIDATA_TYPES = {
+    'game': ('wd:Q7889', 'P577'),
+    'film': ('wd:Q11424', 'P577'),
+    'music': ('wd:Q482994 wd:Q208569', 'P577'),
+    'series': ('wd:Q3464665', 'P580'),   # television season, by start time
+}
+def wikidata(cat, start, end):
+    types, prop = WIKIDATA_TYPES[cat]
+    extra = {'music': 'OPTIONAL { ?item wdt:P175 ?by. ?by rdfs:label ?detail FILTER(lang(?detail)="en") }',
+             'series': 'OPTIONAL { ?item wdt:P179 ?show. ?show rdfs:label ?detail FILTER(lang(?detail)="en") }',
+             'game': '', 'film': ''}[cat]
+    query = f'''SELECT ?item ?label ?date ?links (SAMPLE(?detail) AS ?d) WHERE {{
+  VALUES ?type {{ {types} }}
+  ?item wdt:P31 ?type; p:{prop} ?st. ?st psv:{prop} [wikibase:timeValue ?date; wikibase:timePrecision 11].
+  FILTER(?date >= "{start.isoformat()}T00:00:00Z"^^xsd:dateTime && ?date <= "{end.isoformat()}T00:00:00Z"^^xsd:dateTime)
+  ?item wikibase:sitelinks ?links. FILTER(?links >= 3)
+  ?item rdfs:label ?label FILTER(lang(?label)="en")
+  {extra}
+}} GROUP BY ?item ?label ?date ?links'''
+    r = fetch('https://query.wikidata.org/sparql?' + urllib.parse.urlencode({'query': query, 'format': 'json'}))
+    best = {}
+    for b in r['results']['bindings']:
+        qid = b['item']['value'].rsplit('/', 1)[1]
+        day = datetime.date.fromisoformat(b['date']['value'][:10])
+        title, detail = b['label']['value'], b.get('d', {}).get('value', '')
+        if cat == 'series':
+            # "Stranger Things season 5" -> the show's name with the season in Persian.
+            m = re.search(r'season (\d+)', title, re.I)
+            if detail and m: title, detail = detail, 'فصل ' + m.group(1).translate(FA_DIGITS)
+        rel = Release('wd:' + qid, cat, day, title, detail, float(b['links']['value']))
+        # A work with several dates (festival premiere, regional releases): the earliest.
+        if qid not in best or day < best[qid].date: best[qid] = rel
+    return list(best.values())
+
+# ---------- assembly ----------
+def overrides():
+    path = ROOT / 'assets/entertainment-overrides.tsv'
+    rows = []
+    if path.exists():
+        for line in path.read_text(encoding='utf-8').splitlines():
+            if not line.strip() or line.startswith('#'): continue
+            cols = (line.split('\t') + ['', '', '', '', ''])[:5]
+            rows.append([c.strip() for c in cols])
+    return rows
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument('--history', default='')
+    ap.add_argument('--out', default='build/entertainment')
+    args = ap.parse_args()
+    today = datetime.date.today()
+    start, end = today - datetime.timedelta(days=7), today + datetime.timedelta(days=366)
+
+    found, sources = defaultdict(list), []
+    def collect(name, cat, fn):
+        try:
+            items = fn(start, end); found[cat] += items; sources.append(f'{name}:{cat}:{len(items)}'); log(name, cat, len(items)); return True
+        except KeyError as e:
+            log(name, cat, 'skipped, no', e); return False
+        except Exception as e:
+            log(name, cat, 'failed:', repr(e)); return False
+
+    have_films = collect('tmdb', 'film', tmdb_films) if os.environ.get('TMDB_TOKEN') else False
+    have_series = collect('tmdb', 'series', tmdb_series) if os.environ.get('TMDB_TOKEN') else False
+    have_games = collect('igdb', 'game', igdb_games) if os.environ.get('TWITCH_CLIENT_ID') else False
+    for cat, covered in (('film', have_films), ('series', have_series), ('game', have_games), ('music', False)):
+        if not covered: collect('wikidata', cat, lambda a, b, c=cat: wikidata(c, a, b))
+
+    # One entry per work: the first source (TMDB, IGDB) wins over Wikidata.
+    releases = []
+    for cat, items in found.items():
+        seen = {}
+        for r in items:
+            k = (cat, norm(r.title), r.detail if cat == 'series' else '')
+            if k not in seen: seen[k] = r
+        # The most anticipated of each month.
+        by_month = defaultdict(list)
+        for r in seen.values(): by_month[(r.date.year, r.date.month)].append(r)
+        for month in by_month.values():
+            month.sort(key=lambda r: -r.score); releases += month[:PER_MONTH[cat]]
+
+    # Corrections: remove, date (move), add.
+    for action, cat, date, title, detail in overrides():
+        match = [r for r in releases if r.cat == cat and norm(r.title) == norm(title)]
+        if action == 'remove': releases = [r for r in releases if r not in match]
+        elif action == 'date' and date:
+            for r in match: r.date = datetime.date.fromisoformat(date)
+        elif action == 'add' and date and not match:
+            releases.append(Release('manual:' + norm(title), cat, datetime.date.fromisoformat(date), title, detail))
+
+    # Postponements: a later date than the one seen before.
+    history = {}
+    if args.history and Path(args.history).exists():
+        for line in Path(args.history).read_text(encoding='utf-8').splitlines():
+            parts = line.split('\t')
+            if len(parts) >= 3: history[parts[0]] = (parts[1], parts[2] == '1')
+    for r in releases:
+        before = history.get(r.key)
+        if before:
+            earlier, was = before
+            day = r.date.isoformat()
+            r.postponed = day > earlier or (was and day >= earlier)   # brought forward again: no longer marked
+    for r in releases:
+        if r.key not in history or r.postponed != history[r.key][1] or r.date.isoformat() != history[r.key][0]:
+            history[r.key] = (r.date.isoformat(), r.postponed)
+
+    out = Path(args.out); out.mkdir(parents=True, exist_ok=True)
+    releases.sort(key=lambda r: (r.date, r.cat, -r.score))
+    clean = lambda s: re.sub(r'[\t\r\n]+', ' ', s).strip()
+    lines = ['RoozPod entertainment 1', '# ' + today.isoformat() + ' ' + ' '.join(sources)]
+    lines += [f'{r.date.isoformat()}\t{r.cat}\t{int(r.postponed)}\t{clean(r.title)}\t{clean(r.detail)}' for r in releases]
+    (out / 'entertainment.tsv').write_text('\n'.join(lines) + '\n', encoding='utf-8')
+    (out / 'history.tsv').write_text(''.join(f'{k}\t{d}\t{int(p)}\n' for k, (d, p) in sorted(history.items())), encoding='utf-8')
+    counts = defaultdict(int)
+    for r in releases: counts[r.cat] += 1
+    log('written:', dict(counts), 'postponed:', sum(r.postponed for r in releases))
+    if not releases: sys.exit('no releases found')
+
+if __name__ == '__main__':
+    main()
