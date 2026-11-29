@@ -1,6 +1,8 @@
 name: Entertainment calendar
 # Builds the release calendar (games, films, series, albums) every day and
 # publishes it on the "data" branch, where RoozPod downloads it.
+# Repository secrets: TMDB_TOKEN (films, series), TWITCH_CLIENT_ID and
+# TWITCH_CLIENT_SECRET (IGDB games). Without them Wikidata stands in.
 on:
   schedule:
     - cron: '23 2 * * *'
