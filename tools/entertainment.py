@@ -24,9 +24,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 AGENT = 'RoozPod-data/1.0 (https://github.com/da3m0nz/RoozPod)'
 # The most anticipated releases of each month, per category.
-PER_MONTH = {'game': 12, 'film': 10, 'series': 12, 'music': 10}
+PER_MONTH = {'game': 12, 'film': 10, 'series': 12, 'music': 8}
 # Below these scores a release is too little known (TMDB popularity, IGDB hypes).
-MIN_SCORE = {'film': 8, 'series': 20, 'game': 12, 'music': 0}
+MIN_SCORE = {'film': 3, 'series': 15, 'game': 12, 'music': 0}
 WIKI_SAMPLE = []   # the start of each album list page, published for checking the parser
 FA_DIGITS = str.maketrans('0123456789', '۰۱۲۳۴۵۶۷۸۹')
 
@@ -89,7 +89,7 @@ def tmdb_series(start, end):
     shows = []
     for page in range(1, 21):
         r = tmdb('/discover/tv', **{'air_date.gte': start.isoformat(), 'air_date.lte': end.isoformat(),
-                 'without_genres': '10762|10763|10764|10766|10767', 'sort_by': 'popularity.desc', 'include_adult': 'false', 'page': page})
+                 'without_genres': '10762|10763|10764|10766|10767', 'with_original_language': 'en|ko|ja|es', 'sort_by': 'popularity.desc', 'include_adult': 'false', 'page': page})
         shows += r.get('results', [])
         if page >= r.get('total_pages', 0): break
     out = []
