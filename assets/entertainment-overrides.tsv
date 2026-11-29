@@ -4,7 +4,7 @@
 # action:   remove  leave a release out (no date needed)
 #           date    move a release to another date
 #           add     add a release the sources miss
-# category: game, film, series or music
+# category: game, film, series, music, tech (showcases), show (festivals, ceremonies) or sport
 # Examples (remove the leading "# " to use):
 # date	game	2027-03-12	Example Game
 # remove	film		Example Film

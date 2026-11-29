@@ -56,6 +56,7 @@ class Release:
     def __init__(self, key, cat, date, title, detail='', score=0.0):
         self.key, self.cat, self.date, self.title, self.detail, self.score = key, cat, date, title.strip(), detail, score
         self.postponed = False
+        self.estimated = False   # a yearly event's date from its usual pattern, not yet announced
 
 # ---------- TMDB ----------
 def tmdb(path, **params):
@@ -260,6 +261,16 @@ def main():
     have_series = collect('tmdb', 'series', tmdb_series) if os.environ.get('TMDB_TOKEN') else False
     have_games = collect('igdb', 'game', igdb_games) if os.environ.get('TWITCH_CLIENT_ID') else False
     collect('wikipedia', 'music', wikipedia_albums)
+    # Showcases, festivals and sports: two years ahead, as tournaments are fixed early.
+    from world_events import world_events
+    try:
+        events = world_events(fetch, Release, start, today + datetime.timedelta(days=730), log)
+        for r in events:
+            if r.estimated and r.date > end: continue
+            found[r.cat].append(r)
+        sources.append(f'events:{len(events)}')
+    except Exception as e:
+        log('events failed:', repr(e)); sources.append('events:failed')
     for cat, covered in (('film', have_films), ('series', have_series), ('game', have_games), ('music', False)):
         if not covered: collect('wikidata', cat, lambda a, b, c=cat: wikidata(c, a, b))
 
@@ -268,20 +279,20 @@ def main():
     for cat, items in found.items():
         seen = {}
         for r in items:
-            if r.key.split(':')[0] in ('tmdb', 'igdb') and r.score < MIN_SCORE[cat]: continue
-            k = (cat, norm(r.title), r.detail if cat == 'series' else '')
+            if r.key.split(':')[0] in ('tmdb', 'igdb') and r.score < MIN_SCORE.get(cat, 0): continue
+            k = (cat, norm(r.title), r.detail if cat in ('series', 'tech', 'show', 'sport') else '')
             if k not in seen: seen[k] = r
         # The most anticipated of each month.
         by_month = defaultdict(list)
         for r in seen.values(): by_month[(r.date.year, r.date.month)].append(r)
         for month in by_month.values():
-            month.sort(key=lambda r: -r.score); releases += month[:PER_MONTH[cat]]
+            month.sort(key=lambda r: -r.score); releases += month[:PER_MONTH.get(cat, 99)]
 
     for r in releases:
         if r.key.startswith('tmdb:film:'):
             try: r.date = tmdb_us_date(r)
             except Exception as e: log('tmdb date', r.key, e)
-    releases = [r for r in releases if start <= r.date <= end]
+    releases = [r for r in releases if start <= r.date <= (end if r.cat in PER_MONTH else today + datetime.timedelta(days=730))]
 
     # Corrections: remove, date (move), add.
     for action, cat, date, title, detail in overrides():
@@ -291,6 +302,8 @@ def main():
             for r in match: r.date = datetime.date.fromisoformat(date)
         elif action == 'add' and date and not match:
             releases.append(Release('manual:' + norm(title), cat, datetime.date.fromisoformat(date), title, detail))
+        elif action in ('date', 'add') and date:
+            for r in match: r.date, r.estimated = datetime.date.fromisoformat(date), False   # a confirmed date replaces an estimate
 
     # Postponements: a later date than the one seen before.
     history = {}
@@ -299,6 +312,7 @@ def main():
             parts = line.split('\t')
             if len(parts) >= 3: history[parts[0]] = (parts[1], parts[2] == '1')
     for r in releases:
+        if r.estimated: continue   # an estimate moving is not a postponement
         before = history.get(r.key)
         if before:
             earlier, was = before
@@ -306,6 +320,7 @@ def main():
             shift = (r.date - datetime.date.fromisoformat(earlier)).days
             r.postponed = shift > 2 or (was and shift >= 0)   # brought forward again: no longer marked
     for r in releases:
+        if r.estimated: continue
         if r.key not in history or r.postponed != history[r.key][1] or abs((r.date - datetime.date.fromisoformat(history[r.key][0])).days) > 2:
             history[r.key] = (r.date.isoformat(), r.postponed)
 
@@ -313,7 +328,7 @@ def main():
     releases.sort(key=lambda r: (r.date, r.cat, -r.score))
     clean = lambda s: re.sub(r'[\t\r\n]+', ' ', s).strip()
     lines = ['RoozPod entertainment 1', '# ' + today.isoformat() + ' ' + ' '.join(sources)]
-    lines += [f'{r.date.isoformat()}\t{r.cat}\t{int(r.postponed)}\t{clean(r.title)}\t{clean(r.detail)}' for r in releases]
+    lines += [f'{r.date.isoformat()}\t{r.cat}\t{2 if r.estimated else int(r.postponed)}\t{clean(r.title)}\t{clean(r.detail)}' for r in releases]
     (out / 'entertainment.tsv').write_text('\n'.join(lines) + '\n', encoding='utf-8')
     (out / 'wiki-sample.txt').write_text('\n\n'.join(WIKI_SAMPLE), encoding='utf-8')
     (out / 'debug.tsv').write_text(''.join(f'{r.date}\t{r.cat}\t{r.score:.1f}\t{r.key}\t{clean(r.title)}\n' for r in releases), encoding='utf-8')

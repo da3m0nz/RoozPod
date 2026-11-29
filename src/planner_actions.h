@@ -186,7 +186,7 @@ static void planner_action(Platform p,int id,unsigned mask){
    else{char raw[96];snprintf(raw,sizeof(raw),"%d یادآور بازیابی شد.",added);persian_text(raw,v->feedback,sizeof(v->feedback));}
   }
  }
- else if(id>=OPTION_FIRST&&id<OPTION_FIRST+18){
+ else if(id>=OPTION_FIRST&&id<OPTION_FIRST+21){
   unsigned next=mask^(1u<<(id-OPTION_FIRST));p.set_mask(next);
   if((next&FUN_ALL)&&!(mask&FUN_ALL)&&p.fetch_fun)p.fetch_fun();   /* first category turned on */
  }

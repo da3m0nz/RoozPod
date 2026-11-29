@@ -10,6 +10,7 @@ on:
   push:
     paths:
       - tools/entertainment.py
+      - tools/world_events.py
       - assets/entertainment-overrides.tsv
       - .github/workflows/entertainment.yml
 permissions:

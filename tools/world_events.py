@@ -1,0 +1,129 @@
+"""World events for the entertainment calendar: technology and games showcases,
+festivals and award ceremonies, and major sports. Used by entertainment.py.
+
+Two sources, best first:
+  * Wikidata: dated editions of each event series (e.g. "2027 UEFA Champions
+    League final"), found by the series' English name.
+  * A rule for events that recur on a pattern (WWDC: the Monday of the second
+    week of June). Such dates are marked as estimates until an edition with a
+    real date appears on Wikidata, or a correction is added by hand.
+Events announced only days ahead (State of Play, Nintendo Direct) cannot be
+foreseen; add them to assets/entertainment-overrides.tsv.
+"""
+import datetime, urllib.parse
+
+# category, title (original language; {y} is the year), Wikidata series name, rule
+#   rule: (month, first day, weekday 0=Mon..6=Sun)  -> that weekday on or after the day
+#         None                                       -> only from Wikidata (not yearly)
+EVENTS = [
+    # technology and games
+    ('tech', 'CES {y}', 'Consumer Electronics Show', (1, 5, 1)),
+    ('tech', 'MWC Barcelona {y}', 'Mobile World Congress', (2, 26, 0)),
+    ('tech', 'Microsoft Build {y}', 'Microsoft Build', (5, 17, 0)),
+    ('tech', 'Google I/O {y}', 'Google I/O', (5, 18, 1)),
+    ('tech', 'Summer Game Fest {y}', 'Summer Game Fest', (6, 1, 4)),
+    ('tech', 'Xbox Games Showcase {y}', 'Xbox Games Showcase', (6, 3, 6)),
+    ('tech', 'WWDC {y}', 'Worldwide Developers Conference', (6, 5, 0)),
+    ('tech', 'Gamescom {y}', 'Gamescom', (8, 19, 2)),
+    ('tech', 'Apple Event (iPhone) {y}', None, (9, 8, 1)),
+    ('tech', 'Tokyo Game Show {y}', 'Tokyo Game Show', (9, 22, 3)),
+    ('tech', 'The Game Awards {y}', 'The Game Awards', (12, 7, 3)),
+    ('tech', 'Samsung Galaxy Unpacked', 'Samsung Galaxy Unpacked', None),
+    ('tech', 'Tesla shareholder meeting', 'Tesla annual shareholder meeting', None),
+    # festivals and ceremonies
+    ('show', 'Golden Globe Awards {y}', 'Golden Globe Awards', (1, 5, 6)),
+    ('show', 'Grammy Awards {y}', 'Grammy Awards', (2, 1, 6)),
+    ('show', 'Academy Awards (Oscars) {y}', 'Academy Awards', (3, 8, 6)),
+    ('show', 'Coachella {y}', 'Coachella Valley Music and Arts Festival', (4, 8, 4)),
+    ('show', 'Met Gala {y}', 'Met Gala', (5, 1, 0)),
+    ('show', 'Cannes Film Festival {y}', 'Cannes Film Festival', (5, 11, 1)),
+    ('show', 'Eurovision Song Contest {y} (final)', 'Eurovision Song Contest', (5, 15, 5)),
+    ('show', 'Glastonbury Festival {y}', 'Glastonbury Festival', (6, 22, 2)),
+    ('show', 'Tomorrowland {y}', 'Tomorrowland', (7, 17, 4)),
+    ('show', 'Venice Film Festival {y}', 'Venice Film Festival', (8, 26, 2)),
+    ('show', 'Ballon d\'Or ceremony', "Ballon d'Or", None),
+    # sports
+    ('sport', 'Super Bowl {y}', 'Super Bowl', (2, 8, 6)),
+    ('sport', 'UEFA Europa League Final {y}', 'UEFA Europa League Final', (5, 17, 2)),
+    ('sport', 'UEFA Champions League Final {y}', 'UEFA Champions League Final', (5, 27, 5)),
+    ('sport', 'NBA Finals {y}', 'NBA Finals', (6, 2, 3)),
+    ('sport', 'Wimbledon {y}', 'The Championships, Wimbledon', (6, 26, 0)),
+    ('sport', 'Tour de France {y}', 'Tour de France', (7, 1, 5)),
+    ('sport', 'FIFA World Cup', 'FIFA World Cup', None),
+    ('sport', 'UEFA European Championship', 'UEFA European Championship', None),
+    ('sport', 'Summer Olympic Games', 'Summer Olympic Games', None),
+    ('sport', 'Winter Olympic Games', 'Winter Olympic Games', None),
+    ('sport', 'Paralympic Games', 'Summer Paralympic Games', None),
+    ('sport', 'Asian Games', 'Asian Games', None),
+    ('sport', 'AFC Asian Cup', 'AFC Asian Cup', None),
+    ('sport', 'FIFA Women\'s World Cup', "FIFA Women's World Cup", None),
+    ('sport', 'FIFA Club World Cup', 'FIFA Club World Cup', None),
+    ('sport', 'Copa América', 'Copa América', None),
+    ('sport', 'Africa Cup of Nations', 'Africa Cup of Nations', None),
+    ('sport', 'Rugby World Cup', 'Rugby World Cup', None),
+    ('sport', 'Cricket World Cup', 'Cricket World Cup', None),
+    ('sport', 'World Athletics Championships', 'World Athletics Championships', None),
+]
+
+def estimate(rule, year):
+    month, day, weekday = rule
+    d = datetime.date(year, month, day)
+    return d + datetime.timedelta(days=(weekday - d.weekday()) % 7)
+
+def world_events(fetch, Release, start, end, log=print):
+    """Releases for the tech, show and sport categories between start and end."""
+    # 1. Each series' Wikidata item, by its English name.
+    series = {}
+    for cat, title, name, rule in EVENTS:
+        if not name: continue
+        try:
+            r = fetch('https://www.wikidata.org/w/api.php?' + urllib.parse.urlencode(
+                {'action': 'wbsearchentities', 'search': name, 'language': 'en', 'type': 'item', 'limit': 1, 'format': 'json'}))
+            if r.get('search'): series[r['search'][0]['id']] = (cat, title, name, rule)
+        except Exception as e:
+            log('wikidata search', name, e)
+    # 2. Their editions with a day-precise start (or point in time) and an optional end.
+    found = []
+    if series:
+        values = ' '.join('wd:' + q for q in series)
+        query = f'''SELECT ?series ?item ?label ?start ?end WHERE {{
+  VALUES ?series {{ {values} }}
+  {{ ?item wdt:P179 ?series }} UNION {{ ?item wdt:P31 ?series }} UNION {{ ?item wdt:P361 ?series }}
+  ?item (p:P580/psv:P580)|(p:P585/psv:P585) ?v. ?v wikibase:timeValue ?start; wikibase:timePrecision 11.
+  FILTER(?start >= "{start.isoformat()}T00:00:00Z"^^xsd:dateTime && ?start <= "{end.isoformat()}T00:00:00Z"^^xsd:dateTime)
+  OPTIONAL {{ ?item p:P582/psv:P582 ?w. ?w wikibase:timeValue ?end; wikibase:timePrecision 11. }}
+  ?item rdfs:label ?label FILTER(lang(?label)="en")
+}}'''
+        try:
+            r = fetch('https://query.wikidata.org/sparql?' + urllib.parse.urlencode({'query': query, 'format': 'json'}))
+            seen = set()
+            for b in r['results']['bindings']:
+                qid = b['item']['value'].rsplit('/', 1)[1]
+                if qid in seen: continue
+                seen.add(qid)
+                cat, title, name, rule = series[b['series']['value'].rsplit('/', 1)[1]]
+                first = datetime.date.fromisoformat(b['start']['value'][:10])
+                last = datetime.date.fromisoformat(b['end']['value'][:10]) if 'end' in b else None
+                found.append((cat, name, qid, b['label']['value'], first, last))
+        except Exception as e:
+            log('wikidata events', repr(e))
+    out = []
+    confirmed = set()
+    for cat, name, qid, label, first, last in found:
+        confirmed.add((name, first.year))
+        if last and last > first:
+            out.append(Release('wd:' + qid, cat, first, label, 'آغاز', 50))
+            if start <= last <= end: out.append(Release('wd:' + qid + ':end', cat, last, label, 'روز پایانی', 50))
+        else:
+            out.append(Release('wd:' + qid, cat, first, label, '', 50))
+    # 3. Estimates for yearly events without a confirmed edition that year.
+    for cat, title, name, rule in EVENTS:
+        if not rule: continue
+        for year in range(start.year, end.year + 1):
+            if name and (name, year) in confirmed: continue
+            day = estimate(rule, year)
+            if start <= day <= end:
+                r = Release(f'rule:{title.split(" {")[0]}:{year}', cat, day, title.format(y=year), '', 10)
+                r.estimated = True
+                out.append(r)
+    return out

@@ -25,7 +25,7 @@ enum {
  BOARD_ALPHA_FIRST=220, HOVER_ALPHA_FIRST=224, WHEEL_FIRST=230,   /* date pickers: 3 columns (day, month, year) each */
  MODE_FIRST=240, LEAD_FIRST=244, HOTKEY_SWITCH=248, EXPORT_NOTES=249, IMPORT_NOTES=250, TODAY_INPUT2=251, OPEN_FUN=252, FUN_REFRESH=253, ONB_NEXT=254, ONB_BACK=255, ONB_SKIP=256, ONB_FINISH=257,
  THEME_FIRST=40, COPY_CAL_FIRST=44, REPEAT_FIRST=48, SOURCE_FIRST=52,
- DAY_FIRST=60, OPTION_FIRST=100, DELETE_FIRST=120, METHOD_FIRST=200, ASR_FIRST=210, CITY_FIRST=300, ACTION_LIMIT=500
+ DAY_FIRST=60, OPTION_FIRST=100, DELETE_FIRST=130, METHOD_FIRST=200, ASR_FIRST=210, CITY_FIRST=300, ACTION_LIMIT=500
 };
 /* Day flags */
 enum { DAY_TODAY=1, DAY_SELECTED=2, DAY_HOLIDAY=4, DAY_EVENTS=8, DAY_REMINDER=16 };
@@ -74,7 +74,7 @@ static Canvas *measure;    /* set by the backend before planner_layout() */
 static const char *repeats[]={"یک‌بار","هر ماه","هر سال"};
 static const char *leads[]={"سر وقت","۱ ساعت قبل","۱ روز قبل"};
 static const char *appearances[]={"خودکار","روشن","تیره"};
-static const char *page_titles[]={"تقویم","جست‌وجو","یادآور","تبدیل","تنظیمات","تقویم‌ها","رویدادها","تقویم‌های شخصی","اوقات شرعی","انتخاب شهر","تقویم سرگرمی","راه‌اندازی"};
+static const char *page_titles[]={"تقویم","جست‌وجو","یادآور","تبدیل","تنظیمات","تقویم‌ها","رویدادها","تقویم‌های شخصی","اوقات شرعی","انتخاب شهر","سرگرمی و رویدادها","راه‌اندازی"};
 static char draft_title[256],draft_clock[32]="۰۹:۰۰",draft_feeds[MAX_FEEDS*(URL_BYTES+2)];
 
 static int parent_page(int page){
@@ -652,7 +652,7 @@ static int general_page(unsigned mask,int y){
  card(box(MARGIN,y,CONTENT,3*ROW));
  nav_row(&y,OPEN_CALENDARS,"تقویم‌ها و نام ماه‌ها");rule(y);
  nav_row(&y,OPEN_EVENTS,"رویدادها و تقویم‌های شخصی");rule(y);
- nav_row(&y,OPEN_FUN,"تقویم سرگرمی");
+ nav_row(&y,OPEN_FUN,"سرگرمی و رویدادها");
  y+=16;
  section(&y,"موقعیت");
  card(box(MARGIN,y,CONTENT,ROW));
@@ -712,10 +712,14 @@ static int events_page(unsigned mask,int y){
 /* Release dates of games, films, series and albums, from a list built daily on GitHub. */
 static int fun_page(unsigned mask,int y){
  Planner *v=&planner;
- Part *intro=wrapped(MARGIN+4,y,CONTENT-8,"تاریخ انتشار بازی‌ها، فیلم‌ها، سریال‌ها و آلبوم‌های مهم تا یک سال آینده، در کارت هر روز و در جست‌وجو. فهرست هر روز به‌روز می‌شود و تأخیرها هم در آن می‌آید؛ برای دریافتش اینترنت لازم است و پس از آن بدون اینترنت هم دیده می‌شود.",FOOTNOTE,MUTED);
+ Part *intro=wrapped(MARGIN+4,y,CONTENT-8,"تاریخ انتشار آثار مهم و رویدادهای بزرگ جهان، در کارت هر روز و در جست‌وجو. فهرست هر روز به‌روز می‌شود و تأخیرها هم در آن می‌آید؛ رویدادی که هنوز اعلام نشده با «تاریخ تقریبی» مشخص است. برای دریافت، اینترنت لازم است و پس از آن بدون اینترنت هم دیده می‌شود.",FOOTNOTE,MUTED);
  y+=intro->bounds.h+14;
+ section(&y,"تاریخ انتشار");
  card(box(MARGIN,y,CONTENT,4*ROW));
  for(int c=0;c<4;c++){if(c)rule(y);switch_row(&y,OPTION_FIRST+14+c,fun_names[c],(mask>>(14+c))&1,true);}
+ y+=14;section(&y,"رویدادها");
+ card(box(MARGIN,y,CONTENT,3*ROW));
+ for(int c=4;c<FUN_KINDS;c++){if(c>4)rule(y);switch_row(&y,OPTION_FIRST+14+c,fun_names[c],(mask>>(14+c))&1,true);}
  char status[200],raw[160];
  if(!(mask&FUN_ALL))snprintf(status,sizeof(status),"همهٔ دسته‌ها خاموش است.");
  else if(v->fun_busy)snprintf(status,sizeof(status),"در حال دریافت فهرست…");
@@ -736,7 +740,7 @@ static int fun_page(unsigned mask,int y){
     int j=0,cat=0,at=0;if(sscanf(line,"%d\t%d\t%n",&j,&cat,&at)<2||!at)continue;
     if(k)rule(y);
     char date[128],when[300],rawd[300];date_label(PERSIAN,j,0,date,sizeof(date));
-    snprintf(rawd,sizeof(rawd),"%s · %s",fun_names[cat<0||cat>3?0:cat],date);persian_text(rawd,when,sizeof(when));
+    snprintf(rawd,sizeof(rawd),"%s · %s",fun_names[cat<0||cat>=FUN_KINDS?0:cat],date);persian_text(rawd,when,sizeof(when));
     text(box(MARGIN+INSET,y+6,CONTENT-2*INSET,24),line+at,BODY,BOLD,INK,LEADING);
     text(box(MARGIN+INSET,y+30,CONTENT-2*INSET,18),when,CAPTION,REGULAR,MUTED,LEADING);
     y+=54;
@@ -780,7 +784,7 @@ static int onboard_page(unsigned mask,int y){
   feature(&y,ICON_CALENDAR,"سه تقویم در یک نگاه","شمسی، میلادی و قمری، با رویدادها و تعطیلات رسمی.");
   feature(&y,ICON_MOON,"اوقات شرعی و آسمان","اذان به وقت شهر شما، ماه و خورشید و برج‌ها.");
   feature(&y,ICON_CLOCK,"یادآور و تبدیل تاریخ","یادآور با هشدار زودتر، تبدیل و فاصلهٔ تاریخ‌ها و حساب سن.");
-  feature(&y,ICON_STAR,"تقویم سرگرمی","تاریخ انتشار بازی‌ها، فیلم‌ها، سریال‌ها و آلبوم‌های مهم.");
+  feature(&y,ICON_STAR,"سرگرمی و رویدادها","بازی، فیلم، سریال و آلبوم؛ رویدادهای اپل و گیمینگ، جشنواره‌ها و مسابقات بزرگ.");
   y+=6;
   button(ONB_NEXT,box(MARGIN,y,CONTENT,44),"شروع راه‌اندازی",PROMINENT);y+=52;
   text(box(MARGIN,y,CONTENT,18),"کمتر از یک دقیقه؛ همه را بعداً هم در تنظیمات می‌توانید تغییر دهید.",CAPTION,REGULAR,MUTED,CENTER);
@@ -820,9 +824,11 @@ static int onboard_page(unsigned mask,int y){
   card(box(MARGIN,y,CONTENT,ROW));
   switch_row(&y,OPTION_FIRST+13,setting_names[13],!((mask>>13)&1),true);
  }else if(step==4){
-  step_title(&y,"تقویم سرگرمی","تاریخ انتشار آثار مهم تا یک سال آینده. با روشن کردن هر دسته، فهرست از اینترنت دریافت و برای استفادهٔ بدون اینترنت نگه داشته می‌شود.");
+  step_title(&y,"سرگرمی و رویدادها","انتشار آثار مهم، رویدادهای فناوری، جشنواره‌ها و مسابقات بزرگ. فهرست از اینترنت دریافت و برای استفادهٔ بدون اینترنت نگه داشته می‌شود.");
   card(box(MARGIN,y,CONTENT,4*ROW));
   for(int c=0;c<4;c++){if(c)rule(y);switch_row(&y,OPTION_FIRST+14+c,fun_names[c],(mask>>(14+c))&1,true);}
+  y+=12;card(box(MARGIN,y,CONTENT,3*ROW));
+  for(int c=4;c<FUN_KINDS;c++){if(c>4)rule(y);switch_row(&y,OPTION_FIRST+14+c,fun_names[c],(mask>>(14+c))&1,true);}
   y+=8;text(box(MARGIN,y,CONTENT,18),"داده‌ها از TMDB، IGDB و Wikidata",CAPTION,REGULAR,FAINT,CENTER);y+=18;
  }else if(step==5){
   step_title(&y,"سیستم و تقویم‌های شخصی","رفتار روزپاد روی این کامپیوتر.");
