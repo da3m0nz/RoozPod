@@ -200,6 +200,11 @@ static BOOL is_dark(NSAppearance *a);
 -(void)mouseDown:(NSEvent*)e{
  NSPoint p=[self convertPoint:e.locationInWindow fromView:nil];
  if(inside(sticky_close(),(int)p.x,(int)p.y))return;
+ /* Links open, boxes tick; anywhere else drags the note. */
+ Canvas c={0};sticky_page(&c,&memos[self.index],palette(is_dark(self.effectiveAppearance)),false);
+ for(int k=0;k<rich_hit_count;k++)if(inside(rich_hits[k].at,(int)p.x,(int)p.y)){
+  if(rich_hits[k].kind==0)open_url(rich_hits[k].url);else{toggle_box(memos[self.index].text,rich_hits[k].line);save_plan();sync_stickies();}
+  return;}
  if(e.clickCount==2){int i=self.index;planner.memo_editing=i+1;snprintf(draft_memo,sizeof(draft_memo),"%s",memos[i].text);planner.memo_color=memos[i].color;planner.fields_dirty=true;
   [(id)NSApp.delegate performSelector:NSSelectorFromString(@"openMemos")];return;}
  [self.window performWindowDragWithEvent:e];
@@ -220,7 +225,7 @@ static void sync_stickies(void){
    NSPanel *p=[[NSPanel alloc] initWithContentRect:NSMakeRect(0,0,STICKY_WIDTH,h) styleMask:NSWindowStyleMaskBorderless|NSWindowStyleMaskNonactivatingPanel backing:NSBackingStoreBuffered defer:NO];
    p.releasedWhenClosed=NO;p.hasShadow=YES;p.opaque=NO;p.backgroundColor=NSColor.clearColor;p.level=NSNormalWindowLevel;p.hidesOnDeactivate=NO;
    p.collectionBehavior=NSWindowCollectionBehaviorCanJoinAllSpaces;
-   StickyView *v=[[StickyView alloc] initWithFrame:NSMakeRect(0,0,STICKY_WIDTH,h)];v.index=i;v.wantsLayer=YES;v.layer.cornerRadius=12;v.layer.masksToBounds=YES;
+   StickyView *v=[[StickyView alloc] initWithFrame:NSMakeRect(0,0,STICKY_WIDTH,h)];v.index=i;v.wantsLayer=YES;v.layer.cornerRadius=16;v.layer.masksToBounds=YES;
    p.contentView=v;stickies[i]=p;
    [NSNotificationCenter.defaultCenter addObserverForName:NSWindowDidMoveNotification object:p queue:nil usingBlock:^(NSNotification *n){
     NSPoint o=p.frame.origin;if(memos[i].x!=(int)o.x||memos[i].y!=(int)o.y){memos[i].x=(int)o.x;memos[i].y=(int)o.y;save_plan();}}];
@@ -233,7 +238,20 @@ static void sync_stickies(void){
   [stickies[i] orderFront:nil];
  }
 }
-static Platform desktop={save_plan,startup,clipboard_text,notify_user,set_mask,save_feeds,open_url,quit_app,apply_hotkey,export_text,import_text,fetch_fun,sync_stickies};
+/* Bold, underline, strike, list or checklist on the note field's selection. */
+static NSTextView *memo_view(void);
+static void format_memo(int kind){
+ NSTextView *t=memo_view();if(!t)return;
+ NSString *s=t.string;NSRange r=t.selectedRange;
+ snprintf(draft_memo,sizeof(draft_memo),"%s",s.UTF8String?:"");
+ int a=(int)strlen([s substringToIndex:MIN(r.location,s.length)].UTF8String?:""),b=(int)strlen([s substringToIndex:MIN(NSMaxRange(r),s.length)].UTF8String?:"");
+ format_note(draft_memo,sizeof(draft_memo),&a,&b,kind);
+ NSString *n=string(draft_memo);t.string=n;
+ NSUInteger ua=[[NSString alloc] initWithBytes:draft_memo length:(NSUInteger)a encoding:NSUTF8StringEncoding].length,ub=[[NSString alloc] initWithBytes:draft_memo length:(NSUInteger)b encoding:NSUTF8StringEncoding].length;
+ t.selectedRange=NSMakeRange(ua,ub>ua?ub-ua:0);[t.window makeFirstResponder:t];
+}
+static Platform desktop={save_plan,startup,clipboard_text,notify_user,set_mask,save_feeds,open_url,quit_app,apply_hotkey,export_text,import_text,fetch_fun,sync_stickies,format_memo};
+static NSTextView *memo_view(void){return [(id)NSApp.delegate performSelector:NSSelectorFromString(@"memoView")];}
 
 static BOOL is_dark(NSAppearance *a){return [[a bestMatchFromAppearancesWithNames:@[NSAppearanceNameAqua,NSAppearanceNameDarkAqua]] isEqual:NSAppearanceNameDarkAqua];}
 
@@ -565,6 +583,7 @@ static void set_mask(unsigned value){
   dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)(1.5*NSEC_PER_SEC)),dispatch_get_main_queue(),^{if(!self->popover.shown)[self openBoard:ONBOARD];});
 }
 -(void)openMemos{[self openBoard:MEMOS];}
+-(NSTextView*)memoView{for(int i=0;i<7;i++)if(field_ids[i]==MEMO_FIELD&&[fields[i] isKindOfClass:NSScrollView.class])return ((NSScrollView*)fields[i]).documentView;return nil;}
 -(void)funArrived{[self refresh:YES];if(popover.shown)[self layoutBoard];}
 -(void)checkRelease{
  if(planner.no_update_check)return;

@@ -242,7 +242,9 @@ static void place_sticky(int i){
   int k=0;for(int j=0;j<i;j++)if(memos[j].pinned&&memos[j].text[0])k++;
   m->x=mi.rcWork.right-w-scale(24)-k*scale(18);m->y=mi.rcWork.top+scale(24)+k*scale(28);
  }
- SetWindowPos(stickies[i],NULL,m->x,m->y,w,h,SWP_NOZORDER|SWP_NOACTIVATE);round_corners(stickies[i],w,h);InvalidateRect(stickies[i],NULL,FALSE);
+ SetWindowPos(stickies[i],NULL,m->x,m->y,w,h,SWP_NOZORDER|SWP_NOACTIVATE);
+ HRGN r=CreateRoundRectRgn(0,0,w+1,h+1,scale(24),scale(24));if(!SetWindowRgn(stickies[i],r,TRUE))DeleteObject(r);   /* rounded, like the calendar */
+ InvalidateRect(stickies[i],NULL,FALSE);
 }
 static void sync_stickies(void){
  for(int i=0;i<MAX_MEMOS;i++){
@@ -261,16 +263,27 @@ static LRESULT CALLBACK sticky_proc(HWND w,UINT msg,WPARAM wp,LPARAM lp){
  case WM_PAINT:{PAINTSTRUCT ps;HDC dc=BeginPaint(w,&ps);paint_window(w,dc);EndPaint(w,&ps);return 0;}
  case WM_NCHITTEST:{   /* drag anywhere but the "×" */
   POINT pt={GET_X_LPARAM(lp),GET_Y_LPARAM(lp)};ScreenToClient(w,&pt);
-  return inside(sticky_close(),unscale(pt.x),unscale(pt.y))?HTCLIENT:HTCAPTION;}
+  int x=unscale(pt.x),y=unscale(pt.y);if(inside(sticky_close(),x,y))return HTCLIENT;
+  if(i>=0){Canvas c=measure_canvas;sticky_page(&c,&memos[i],theme(),false);for(int k=0;k<rich_hit_count;k++)if(inside(rich_hits[k].at,x,y))return HTCLIENT;}
+  return HTCAPTION;}
  case WM_SETCURSOR:SetCursor(LoadCursor(NULL,LOWORD(lp)==HTCLIENT?IDC_HAND:IDC_SIZEALL));return TRUE;
- case WM_LBUTTONUP:if(i>=0){memos[i].pinned=0;save_plan();sync_stickies();if(IsWindowVisible(board)&&planner.page==MEMOS)board_layout();}return 0;
+ case WM_LBUTTONUP:if(i>=0){
+  int x=unscale(GET_X_LPARAM(lp)),y=unscale(GET_Y_LPARAM(lp));
+  if(inside(sticky_close(),x,y)){memos[i].pinned=0;save_plan();sync_stickies();if(IsWindowVisible(board)&&planner.page==MEMOS)board_layout();return 0;}
+  Canvas c=measure_canvas;sticky_page(&c,&memos[i],theme(),false);
+  for(int k=0;k<rich_hit_count;k++)if(inside(rich_hits[k].at,x,y)){
+   if(rich_hits[k].kind==0)open_url(rich_hits[k].url);
+   else{toggle_box(memos[i].text,rich_hits[k].line);save_plan();place_sticky(i);}
+   break;}}
+  return 0;
  case WM_NCLBUTTONDBLCLK:if(i>=0){planner.memo_editing=i+1;snprintf(draft_memo,sizeof(draft_memo),"%s",memos[i].text);planner.memo_color=memos[i].color;planner.fields_dirty=true;open_board(MEMOS);}return 0;
  case WM_EXITSIZEMOVE:if(i>=0){RECT r;GetWindowRect(w,&r);memos[i].x=r.left;memos[i].y=r.top;save_plan();}return 0;
  case WM_DPICHANGED:if(i>=0)place_sticky(i);return 0;
  }
  return DefWindowProcW(w,msg,wp,lp);
 }
-static Platform desktop={save_plan,startup,clipboard_text,notify_user,set_mask,save_feeds,open_url,quit_app,apply_hotkey,export_text,import_text,fetch_fun,sync_stickies};
+static void format_memo(int kind);
+static Platform desktop={save_plan,startup,clipboard_text,notify_user,set_mask,save_feeds,open_url,quit_app,apply_hotkey,export_text,import_text,fetch_fun,sync_stickies,format_memo};
 
 /* ---------- painting ---------- */
 /* Text fields cannot be translucent, so they paint their background with a
@@ -434,6 +447,21 @@ static void sync_fields(void){
  }
  planner.fields_dirty=false;
  syncing=false;
+}
+/* Bold, underline, strike, list or checklist on the note field's selection. */
+static int wide_to_bytes(const wchar_t *w,int count){   /* UTF-8 bytes of the first `count` characters, without carriage returns */
+ int bytes=0;for(int i=0;i<count&&w[i];i++){if(w[i]==L'\r')continue;wchar_t c=w[i];bytes+=c<0x80?1:c<0x800?2:(c>=0xd800&&c<0xdc00)?(i++,4):3;}return bytes;
+}
+static int bytes_to_wide(const wchar_t *w,int bytes){   /* the character index at a UTF-8 offset, counting carriage returns */
+ int i=0,b=0;while(w[i]&&b<bytes){if(w[i]!=L'\r'){wchar_t c=w[i];b+=c<0x80?1:c<0x800?2:(c>=0xd800&&c<0xdc00)?(i++,4):3;}i++;}return i;
+}
+static void format_memo(int kind){
+ int slot=field_slot(MEMO_FIELD);HWND f=slot>=0?fields[slot]:NULL;if(!f)return;
+ static wchar_t w[MEMO_TEXT*2];GetWindowTextW(f,w,MEMO_TEXT*2);DWORD a=0,b=0;SendMessageW(f,EM_GETSEL,(WPARAM)&a,(LPARAM)&b);
+ read_field(slot);int ba=wide_to_bytes(w,(int)a),bb=wide_to_bytes(w,(int)b);
+ format_note(draft_memo,sizeof(draft_memo),&ba,&bb,kind);
+ syncing=true;put_text(f,draft_memo);syncing=false;
+ GetWindowTextW(f,w,MEMO_TEXT*2);SendMessageW(f,EM_SETSEL,bytes_to_wide(w,ba),bytes_to_wide(w,bb));SetFocus(f);
 }
 /* Edit controls cannot be translucent; paint them with the colour the glass
    has over the paper so they blend into the panel behind them. */

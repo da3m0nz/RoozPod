@@ -26,10 +26,17 @@ enum {
  MODE_FIRST=240, LEAD_FIRST=244, HOTKEY_SWITCH=248, EXPORT_NOTES=249, IMPORT_NOTES=250, TODAY_INPUT2=251, OPEN_FUN=252, FUN_REFRESH=253, ONB_NEXT=254, ONB_BACK=255, ONB_SKIP=256, ONB_FINISH=257,
  UP_PREV=258, UP_TODAY=259, UP_NEXT=260, UP_FILTER_FIRST=262, OPEN_UPCOMING_DAY=270,
  CLOCK_SWITCH=271, OPEN_CLOCK2=272, OPEN_CLOCK3=273, CLOCK_NONE=274, MEMO_SAVE=275, MEMO_CANCEL=276, MEMO_COLOR_FIRST=277, MEMO_MORE=281,
+ MEMO_FORMAT_FIRST=282,   /* 5: bold, underline, strike, list, checklist */
  MEMO_PIN_FIRST=500, MEMO_EDIT_FIRST=530, MEMO_DELETE_FIRST=560,
  THEME_FIRST=40, COPY_CAL_FIRST=44, REPEAT_FIRST=48, SOURCE_FIRST=52,
  DAY_FIRST=60, OPTION_FIRST=100, DELETE_FIRST=130, METHOD_FIRST=200, ASR_FIRST=210, CITY_FIRST=300, ACTION_LIMIT=600
 };
+/* Whether a line is written entirely in Latin script (an English title): it then reads from the left. */
+static bool all_latin(const char *s){
+ bool letter=false;
+ for(const unsigned char *u=(const unsigned char*)s;*u;u++){if(*u>=0xd8&&*u<=0xdb)return false;if((*u|32)>='a'&&(*u|32)<='z')letter=true;}
+ return letter;
+}
 /* Text flags */
 enum { MARQUEE=1<<10 };   /* a one-line title wider than its box: it scrolls to show the rest */
 /* Day flags */
@@ -92,6 +99,7 @@ enum { MAX_MEMOS=24, MEMO_TEXT=1000, STICKY_WIDTH=230 };
 typedef struct {char text[MEMO_TEXT];int color,pinned,x,y;} Memo;   /* x, y: where the sticky note was left (0, 0 not placed yet) */
 static Memo memos[MAX_MEMOS];
 static char draft_memo[MEMO_TEXT];
+static void plain_note(const char *s,char *out,size_t n);
 static const char *memo_colors[]={"زرد","صورتی","آبی","سبز"};
 static char draft_title[256],draft_clock[32]="۰۹:۰۰",draft_feeds[MAX_FEEDS*(URL_BYTES+2)];
 
@@ -502,9 +510,11 @@ static int upcoming_page(unsigned mask,int y){
   char date[128],raw[200],head[300],rel[64];date_label(PERSIAN,j,0,date,sizeof(date));relative_day(j-now,rel,sizeof(rel));
   char buf[RP_TEXT],weekday[64]="";summary(j,0,buf);sscanf(buf,"%63[^\n]",weekday);
   snprintf(raw,sizeof(raw),"%s %s",weekday,date);persian_text(raw,head,sizeof(head));
-  text(box(MARGIN+INSET,y,CONTENT-2*INSET-90,22),head,FOOTNOTE,BOLD,j==now?ACCENT:MUTED,LEADING);
+  /* The card: the date at its top right, how far it is at the top left, then the kinds. */
+  int top=y;card(box(MARGIN,y,CONTENT,0));int ci=planner.count-1;y+=10;
+  text(box(MARGIN+INSET+90,y,CONTENT-2*INSET-90,22),head,FOOTNOTE,BOLD,j==now?ACCENT:INK,LEADING);
   text(box(MARGIN+INSET,y,90,22),rel,CAPTION,REGULAR,MUTED,TRAILING);
-  y+=26;int top=y;card(box(MARGIN,y,CONTENT,0));int ci=planner.count-1;y+=6;
+  y+=28;rule(y);y+=8;
   bool first=true;
   for(int o=0;o<5;o++){
    int group=order[o];bool any=false;
@@ -589,7 +599,14 @@ static int memos_page(unsigned mask,int y){
   y+=124;
   text(box(WIDTH-MARGIN-INSET-60,y,60,ROW),"رنگ",BODY,REGULAR,INK,LEADING);
   segmented(box(MARGIN+INSET,y+7,240,30),MEMO_COLOR_FIRST,4,memo_colors,v->memo_color);
-  y+=ROW;planner.parts[ci].bounds.h=y-top;}
+  y+=ROW;rule(y);y+=8;
+  /* Formatting, as in Windows Sticky Notes: the marks go around the selected text. */
+  static const char *formats[]={"درشت","زیرخط","خط‌خورده","فهرست","چک‌لیست"};
+  {int fw=(CONTENT-2*INSET-4*6)/5;for(int k=0;k<5;k++){Part *b=button(MEMO_FORMAT_FIRST+k,box(WIDTH-MARGIN-INSET-(k+1)*fw-k*6,y,fw,30),formats[k],PLAIN);
+    b->bold=k==0;}}
+  y+=36;
+  text(box(MARGIN+INSET,y,CONTENT-2*INSET,18),"نشانی‌های وب (https://…) در یادداشت چسبان قابل کلیک می‌شوند.",CAPTION,REGULAR,MUTED,LEADING);y+=24;
+  planner.parts[ci].bounds.h=y-top;}
  y+=12;
  if(editing){int w2=(CONTENT-8)/2;
   button(MEMO_SAVE,box(WIDTH-MARGIN-w2,y,w2,40),"ذخیرهٔ تغییرات",PROMINENT);button(MEMO_CANCEL,box(MARGIN,y,w2,40),"انصراف",PLAIN);}
@@ -604,7 +621,7 @@ static int memos_page(unsigned mask,int y){
  if(v->memo_page*PER_PAGE>=n)v->memo_page=0;
  int from=v->memo_page*PER_PAGE,to=from+PER_PAGE<n?from+PER_PAGE:n;
  for(int k=from;k<to;k++){Memo *m=&memos[ids[k]];
-  char shown[400];memo_excerpt(m->text,shown,sizeof(shown),220);
+  char plain[MEMO_TEXT],shown[400];plain_note(m->text,plain,sizeof(plain));memo_excerpt(plain,shown,sizeof(shown),220);
   int h=type(measure,box(0,0,CONTENT-2*INSET,0),shown,BODY,REGULAR,0,LEADING,true);if(h>66)h=66;if(h<22)h=22;
   int top=y;Part *c=add(CARD,0,box(MARGIN,y,CONTENT,h+58));c->style=m->color+1;
   Part *t=text(box(MARGIN+INSET,y+10,CONTENT-2*INSET,h),shown,BODY,REGULAR,INK,LEADING);t->wrap=true;
@@ -619,10 +636,135 @@ static int memos_page(unsigned mask,int y){
   button(MEMO_MORE,box(MARGIN,y-4,CONTENT,28),fa,LINK);y+=28;}
  return y;
 }
+/* ---------- rich notes ---------- */
+/* Notes take a few marks, as Windows Sticky Notes offers: **bold**, __underline__,
+   ~~strike~~, lines starting "- " (a list) or "[ ] " / "[x] " (a checklist),
+   and web addresses, which become links. rich_text() lays them out right to
+   left (a line written all in Latin script reads from the left), and records
+   where links and boxes are, so a sticky note can open or tick them. */
+enum { RICH_BOLD=1, RICH_UNDER=2, RICH_STRIKE=4, RICH_LINK=8 };
+enum { MAX_RICH_HITS=48 };
+static struct {Box at;int kind;int line;char url[300];} rich_hits[MAX_RICH_HITS];   /* kind 0 link, 1 box */
+static int rich_hit_count;
+typedef struct {char text[160];int style,width;bool space,latin;} Piece;
+static bool latin_piece(const char *s){
+ for(const unsigned char *u=(const unsigned char*)s;*u;u++)if(*u>=0xd8&&*u<=0xdb)return false;
+ return true;
+}
+/* Draws (or only measures) a note; returns its height. */
+static int rich_text(Canvas *c,Box b,const char *s,int size,Palette p,int ink,bool draw){
+ int line_h=size*16/10+2,y=b.y;rich_hit_count=0;
+ int space=text_width(c,"ا ا",size,REGULAR)-2*text_width(c,"ا",size,REGULAR);if(space<3)space=size/4;
+ int line_no=0;
+ for(const char *line=s;*line;line_no++){
+  const char *end=strchr(line,'\n');size_t len=end?(size_t)(end-line):strlen(line);
+  char buf[MEMO_TEXT];if(len>=sizeof(buf))len=sizeof(buf)-1;memcpy(buf,line,len);buf[len]=0;line=end?end+1:line+len;
+  /* The line's kind: a list item, a box to tick, or plain. */
+  int kind=0;const char *t=buf;
+  if(!strncmp(t,"- ",2)||!strncmp(t,"• ",strlen("• "))){kind=1;t+=t[0]=='-'?2:strlen("• ");}
+  else if(!strncmp(t,"[ ] ",4)){kind=2;t+=4;}else if(!strncmp(t,"[x] ",4)||!strncmp(t,"[X] ",4)){kind=3;t+=4;}
+  /* Pieces: words, cut where a mark changes the style. */
+  static Piece pieces[200];int n=0,style=0;bool space_before=false;char word[160];size_t w=0;
+  #define FLUSH() do{if(w&&n<200){word[w]=0;Piece *pc=&pieces[n++];snprintf(pc->text,sizeof(pc->text),"%s",word);pc->style=style;pc->space=space_before;space_before=false;w=0;}}while(0)
+  for(const char *q=t;;){
+   if(!*q){FLUSH();break;}
+   if(*q==' '){FLUSH();space_before=true;q++;continue;}
+   int mark=!strncmp(q,"**",2)?RICH_BOLD:!strncmp(q,"__",2)?RICH_UNDER:!strncmp(q,"~~",2)?RICH_STRIKE:0;
+   if(mark){FLUSH();style^=mark;q+=2;continue;}
+   if(w<sizeof(word)-4)word[w++]=*q;q++;
+  }
+  #undef FLUSH
+  for(int i=0;i<n;i++){Piece *pc=&pieces[i];
+   if(!strncmp(pc->text,"http://",7)||!strncmp(pc->text,"https://",8)||!strncmp(pc->text,"www.",4))pc->style|=RICH_LINK;
+   if(kind==3)pc->style|=RICH_STRIKE;
+   pc->latin=latin_piece(pc->text);pc->width=text_width(c,pc->text,size,pc->style&RICH_BOLD?BOLD:REGULAR);}
+  bool ltr=n>0;for(int i=0;i<n;i++)if(!pieces[i].latin)ltr=false;   /* all Latin: left to right */
+  int indent=kind?20:0,width=b.w-indent;
+  if(!n){y+=line_h;continue;}
+  /* Wrap into visual lines, then place runs: right to left, with Latin words kept in order. */
+  for(int first=0;first<n;){
+   int last=first,used=pieces[first].width;
+   while(last+1<n&&used+(pieces[last+1].space?space:0)+pieces[last+1].width<=width){last++;used+=(pieces[last].space?space:0)+pieces[last].width;}
+   if(draw||first==0){
+    int x=ltr?b.x+(kind?indent:0):b.x+b.w-indent;
+    if(first==0&&kind){   /* the bullet or the box, on the reading side */
+     int mx=ltr?b.x+2:b.x+b.w-16,my=y+line_h/2;
+     if(kind==1){if(draw)circle(c,mx+6,my,3,ink);}
+     else{Box cb=box(mx,my-7,14,14);if(draw){rim(c,cb,4,ink);if(kind==3){fill(c,cb,4,p.accent);stroke(c,mx+3,my,mx+6,my+3,p.onAccent,2);stroke(c,mx+6,my+3,mx+11,my-3,p.onAccent,2);}}
+      if(rich_hit_count<MAX_RICH_HITS){rich_hits[rich_hit_count].at=box(cb.x-4,cb.y-4,cb.w+8,cb.h+8);rich_hits[rich_hit_count].kind=1;rich_hits[rich_hit_count].line=line_no;rich_hit_count++;}}
+    }
+    for(int i=first;i<=last;){
+     /* A run: one Persian word, or Latin words that read together. */
+     int j=i,rw=pieces[i].width;
+     if(!ltr&&pieces[i].latin)while(j+1<=last&&pieces[j+1].latin){j++;rw+=(pieces[j].space?space:0)+pieces[j].width;}
+     int rx=ltr?x:x-rw,px=rx;
+     for(int k=i;k<=j;k++){Piece *pc=&pieces[k];
+      if(k>i&&pc->space)px+=space;
+      int color=pc->style&RICH_LINK?p.accent:kind==3?mix_color(ink,p.paper,.45f):ink;
+      if(draw){
+       type(c,box(px,y,pc->width+2,line_h),pc->text,size,pc->style&RICH_BOLD?BOLD:REGULAR,color,CENTER,false);
+       if(pc->style&(RICH_UNDER|RICH_LINK))fill(c,box(px,y+line_h-4,pc->width,1),0,color);
+       if(pc->style&RICH_STRIKE)fill(c,box(px,y+line_h/2+1,pc->width,1),0,color);
+      }
+      if((pc->style&RICH_LINK)&&rich_hit_count<MAX_RICH_HITS){
+       rich_hits[rich_hit_count].at=box(px,y,pc->width,line_h);rich_hits[rich_hit_count].kind=0;rich_hits[rich_hit_count].line=line_no;
+       snprintf(rich_hits[rich_hit_count].url,sizeof(rich_hits[0].url),"%s%s",strncmp(pc->text,"www.",4)?"":"https://",pc->text);rich_hit_count++;}
+      px+=pc->width;
+     }
+     int next=j+1<=last&&pieces[j+1].space?space:0;
+     if(ltr)x+=rw+next;else x-=rw+next;
+     i=j+1;
+    }
+   }
+   y+=line_h;first=last+1;
+  }
+ }
+ return y-b.y;
+}
+/* Ticks or unticks the box on a line of a note. */
+static void toggle_box(char *text,int line){
+ char *q=text;for(int k=0;k<line&&q;k++){q=strchr(q,'\n');if(q)q++;}
+ if(!q)return;if(!strncmp(q,"[ ] ",4))q[1]='x';else if(!strncmp(q,"[x] ",4)||!strncmp(q,"[X] ",4))q[1]=' ';
+}
+/* A note without its marks, for the list of notes. */
+static void plain_note(const char *s,char *out,size_t n){
+ size_t w=0;
+ for(const char *q=s;*q&&w+1<n;){
+  if(!strncmp(q,"**",2)||!strncmp(q,"__",2)||!strncmp(q,"~~",2)){q+=2;continue;}
+  if((q==s||q[-1]=='\n')&&(!strncmp(q,"[ ] ",4)||!strncmp(q,"[x] ",4))){q+=4;continue;}
+  out[w++]=*q=='\n'?' ':*q;q++;
+ }
+ out[w]=0;
+}
+/* Applies a format to a note being written: the marks around the selection
+   (bytes a to b), or a list or box at the start of each selected line. */
+static void format_note(char *text,size_t cap,int *a,int *b,int kind){
+ size_t len=strlen(text);if(*a<0)*a=0;if(*b<*a)*b=*a;if((size_t)*b>len)*b=(int)len;if((size_t)*a>len)*a=(int)len;
+ char out[MEMO_TEXT*2];
+ if(kind<3){static const char *marks[]={"**","__","~~"};const char *m=marks[kind];size_t ml=strlen(m);
+  if(len+2*ml>=cap)return;
+  snprintf(out,sizeof(out),"%.*s%s%.*s%s%s",*a,text,m,*b-*a,text+*a,m,text+*b);
+  snprintf(text,cap,"%s",out);*a+=(int)ml;*b+=(int)ml;return;}
+ const char *prefix=kind==3?"- ":"[ ] ";size_t pl=strlen(prefix);
+ int start=*a;while(start>0&&text[start-1]!='\n')start--;
+ size_t w=0;memcpy(out,text,(size_t)start);w=(size_t)start;int shift=0;
+ for(int i=start;i<=(int)len;){
+  int e=i;while(text[e]&&text[e]!='\n')e++;
+  bool has=!strncmp(text+i,prefix,pl);
+  if(has){memcpy(out+w,text+i+pl,(size_t)(e-i)-pl);w+=(size_t)(e-i)-pl;shift-=(int)pl;}
+  else{memcpy(out+w,prefix,pl);w+=pl;memcpy(out+w,text+i,(size_t)(e-i));w+=(size_t)(e-i);shift+=(int)pl;}
+  if(!text[e]){i=e+1;break;}
+  out[w++]='\n';i=e+1;
+  if(i>*b){memcpy(out+w,text+i,len-(size_t)i);w+=len-(size_t)i;break;}
+ }
+ out[w]=0;if(w<cap)snprintf(text,cap,"%s",out);*b+=shift;if(*b<*a)*b=*a;
+}
+
 /* A note as a sticky note on the desktop: a strip to drag it by, with "×" to take it off, then its text. */
 static Box sticky_close(void){return box(6,5,22,22);}
 static int sticky_page(Canvas *c,const Memo *m,Palette p,bool draw){
- int h=type(c,box(14,0,STICKY_WIDTH-28,0),m->text,BODY,REGULAR,p.ink,LEADING,true);
+ int ink=p.dark?0xfaf6ee:0x2a2620;   /* stronger than the board's ink, on the note's colour */
+ int h=rich_text(c,box(14,36,STICKY_WIDTH-28,0),m->text,BODY,p,ink,false);
  int height=34+h+16;if(height<120)height=120;if(height>460)height=460;
  if(!draw)return height;
  int bg=memo_color(m->color,p.dark);
@@ -631,7 +773,7 @@ static int sticky_page(Canvas *c,const Memo *m,Palette p,bool draw){
  icon(c,ICON_CLOSE,6+11,5+11,mix_color(bg,p.ink,.6f),bg);
  circle(c,STICKY_WIDTH-18,15,4,mix_color(bg,p.accent,.8f));
  clip_begin(c,box(0,34,STICKY_WIDTH,height-40));
- type(c,box(14,36,STICKY_WIDTH-28,height-48),m->text,BODY,REGULAR,p.ink,LEADING,true);
+ rich_text(c,box(14,36,STICKY_WIDTH-28,0),m->text,BODY,p,ink,true);
  clip_end(c);
  return height;
 }
@@ -1192,7 +1334,7 @@ static void paint_part(Canvas *c,Palette p,const Part *a,int hover){
    clip_end(c);break;
   }
   if(a->align==JUSTIFIED)justified(c,b,a->text,a->size,a->bold,role_color(p,a->role),true);
-  else type(c,b,a->text,a->size,a->bold,role_color(p,a->role),a->align,a->wrap);
+  else type(c,b,a->text,a->size,a->bold,role_color(p,a->role),a->align==LEADING&&all_latin(a->text)?TRAILING:a->align,a->wrap);
   break;
  case GLYPH:fill(c,b,b.h/2,p.tint);type(c,b,a->text,a->size,a->bold,p.accent,CENTER,false);break;
  case DETAILS:details_block(c,b.x,b.y,b.w,planner.details,p,true,b.h);break;

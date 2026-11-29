@@ -26,6 +26,11 @@ def render(exe, page, dark, season, query=''):
         for row in Path(prefix+'.txt').read_text(encoding='utf-8').splitlines():
             x, y, w, h, size, bold, color, align, wrap, text = row.split('\t', 9)
             x, y, w, h, size = (int(v)*2 for v in (x, y, w, h, size))
+            target, at = pen, (0, 0)
+            if text.startswith('\x02'):   # clipped text: draw it on the clip box alone
+                clip, text = text[1:].split('\x02', 1)
+                cx, cy, cw, ch = (int(v)*2 for v in clip.split(','))
+                region = img.crop((cx, cy, cx+cw, cy+ch)); target, at = ImageDraw.Draw(region), (cx, cy)
             font = ImageFont.truetype(FONTS[bold], size)
             fill = '#'+color[2:]
             lines = [text]
@@ -43,7 +48,8 @@ def render(exe, page, dark, season, query=''):
                 while tw > w and len(t) > 1 and wrap != '1':
                     t = t[:-2]+'…'; tw = pen.textlength(t, font=font, direction='rtl')
                 tx = x + (w-tw if align == '0' else (w-tw)/2 if align == '1' else 0)
-                pen.text((tx, top+i*lh+lh*0.78), t, font=font, fill=fill, anchor='ls', direction='rtl')
+                target.text((tx-at[0], top+i*lh+lh*0.78-at[1]), t, font=font, fill=fill, anchor='ls', direction='rtl')
+            if at != (0, 0): img.paste(region, at)
         return img
 
 def main():

@@ -26,8 +26,10 @@ static void image_pixels(Canvas *c,Box b,const uint32_t *px,int w,int h){
  int s=c->scale;raster_image(&c->r,b.x*s,b.y*s,b.w*s,b.h*s,px,w,h);
 }
 #include "../src/typography.h"
-static void clip_begin(Canvas *c,Box b){(void)c;(void)b;}
-static void clip_end(Canvas *c){(void)c;}
+/* Clipping: text rows carry the clip box, and preview.py crops them to it. */
+static Box preview_clip;static int clipping;
+static void clip_begin(Canvas *c,Box b){(void)c;preview_clip=b;clipping=1;}
+static void clip_end(Canvas *c){(void)c;clipping=0;}
 static int text_width(Canvas *c,const char *s,int size,int weight){
  (void)c;int w=shared_width(s,size,weight);if(w>=0)return w;
  int chars=0;for(const unsigned char *q=(const unsigned char*)s;*q;q++)if((*q&0xc0)!=0x80)chars++;return chars*size*48/100;
@@ -41,6 +43,7 @@ static int type(Canvas *c,Box b,const char *s,int size,int bold,int rgb,int alig
  int h=lines*line;
  if(b.h&&c->log){
   fprintf(c->log,"%d\t%d\t%d\t%d\t%d\t%d\t%08x\t%d\t%d\t",b.x,b.y,b.w,b.h,size,bold,rgb,align,wrap);
+  if(clipping)fprintf(c->log,"\x02%d,%d,%d,%d\x02",preview_clip.x,preview_clip.y,preview_clip.w,preview_clip.h);
   for(const char *q=s;*q;q++)fputc(*q=='\n'||*q=='\t'?' ':*q,c->log);fputc('\n',c->log);
  }
  return h;
@@ -66,7 +69,7 @@ int main(int argc,char **argv){
  /* Sample reminders. */
  Reminder *r=&reminders[0];r->day=start+3;r->minute=9*60;r->repeat=2;snprintf(r->title,sizeof(r->title),"تمدید بیمهٔ خودرو");
  /* Sample notes. */
- snprintf(memos[0].text,MEMO_TEXT,"خرید برای مهمانی شب یلدا:\nانار، هندوانه، آجیل و شیرینی\nدعوت از خاله و دایی");memos[0].color=0;memos[0].pinned=1;
+ snprintf(memos[0].text,MEMO_TEXT,"**خرید برای شب یلدا**\n- انار و هندوانه\n- آجیل و __شیرینی__\n[x] دعوت از خاله\n[ ] دعوت از دایی\n~~کیک تولد~~\nدستور پخت: https://example.com/yalda\nWatch Dune Part Three");memos[0].color=0;memos[0].pinned=1;
  snprintf(memos[1].text,MEMO_TEXT,"ایده‌های تم روزپاد: ونگوگ، گیبلی، یورها و وایس‌سیتی");memos[1].color=2;
  snprintf(memos[2].text,MEMO_TEXT,"کتاب «صد سال تنهایی» را تا آخر ماه تمام کنم.");memos[2].color=3;
  r=&reminders[1];r->day=start+12;r->minute=18*60+30;r->repeat=1;snprintf(r->title,sizeof(r->title),"پرداخت قبض اینترنت");

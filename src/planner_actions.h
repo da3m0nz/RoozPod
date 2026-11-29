@@ -13,6 +13,7 @@ typedef struct {
  int (*import_text)(char *out,size_t cap); /* read a file the user chooses; same results */
  void (*fetch_fun)(void);                  /* download the entertainment calendar now */
  void (*stickies)(void);                   /* show, move or remove the sticky notes to match the notes */
+ void (*format)(int kind);                 /* format_note() on the note field's selection */
 } Platform;
 
 static void feedback(const char *s){snprintf(planner.feedback,sizeof(planner.feedback),"%s",s);}
@@ -179,6 +180,7 @@ static void planner_action(Platform p,int id,unsigned mask){
  else if(id==MEMO_CANCEL){v->memo_editing=0;draft_memo[0]=0;v->fields_dirty=true;}
  else if(id>=MEMO_COLOR_FIRST&&id<MEMO_COLOR_FIRST+4)v->memo_color=id-MEMO_COLOR_FIRST;
  else if(id==MEMO_MORE)v->memo_page++;
+ else if(id>=MEMO_FORMAT_FIRST&&id<MEMO_FORMAT_FIRST+5&&p.format)p.format(id-MEMO_FORMAT_FIRST);
  else if(id>=MEMO_EDIT_FIRST&&id<MEMO_EDIT_FIRST+MAX_MEMOS){int i=id-MEMO_EDIT_FIRST;
   v->memo_editing=i+1;snprintf(draft_memo,sizeof(draft_memo),"%s",memos[i].text);v->memo_color=memos[i].color;v->fields_dirty=true;}
  else if(id>=MEMO_PIN_FIRST&&id<MEMO_PIN_FIRST+MAX_MEMOS){int i=id-MEMO_PIN_FIRST;memos[i].pinned=!memos[i].pinned;p.save();if(p.stickies)p.stickies();}

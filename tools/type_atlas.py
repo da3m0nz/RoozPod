@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SIZES = [(12,0),(12,1),(13,0),(13,1),(15,0),(15,1),(17,0),(17,1),(20,1),(38,1),(38,2),(18,2),(20,2),(24,2)]
 FONTS = {0:'Vazirmatn-Regular.ttf',1:'Vazirmatn-Bold.ttf',2:'Doran-Bold.ttf'}
 EVENT_SIZE, EVENT_WIDTH = 15, 286  # keep in sync with src/design.h
-src = ''.join((ROOT/'src'/name).read_text(encoding='utf-8') for name in ('design.h','core.cpp','planner.h','planner_actions.h','feed_state.h','version.h'))
+src = ''.join((ROOT/'src'/name).read_text(encoding='utf-8') for name in ('design.h','core.cpp','planner.h','planner_actions.h','feed_state.h','version.h'))+(ROOT/'tools/preview.c').read_text(encoding='utf-8')
 labels = set(re.findall(r'"([^"\n]*[\u0600-\u06ff][^"\n]*)"',src))
 labels |= set('January February March April May June July August September October November December'.split())
 labels |= {'تبدیل تاریخ','تنظیمات','خروج از روزپاد','بهار','تابستان','پاییز','زمستان','● تعطیل رسمی','تعطیل رسمی','تعطیلی قمری پیش‌بینی‌شده','(محاسباتی)','تاریخ معتبر وارد کنید، مانند ۱۴۰۵/۰۹/۰۷','بازهٔ تبدیل از ۱۳۰۴ تا ۱۴۹۸ شمسی است.'}
