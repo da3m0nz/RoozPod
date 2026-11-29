@@ -82,6 +82,7 @@ static void open_page(int page){
  /* Reminders are nearly always for later: start at tomorrow, or the day chosen in the calendar if later. */
  if(page==NOTES)planner.note_day=planner.day>today()?planner.day:today()+1;
  if(page==CONVERT&&!planner.conv_day2)planner.conv_day2=today();
+ if(page==CONVERT&&!planner.birth_day){Date d=from_day(PERSIAN,today());d.y-=30;planner.birth_day=to_day(PERSIAN,d);}
  planner.fields_dirty=true;
  if(page==FEEDS){
   draft_feeds[0]=0;
@@ -148,8 +149,8 @@ static void planner_action(Platform p,int id,unsigned mask){
  else if(id>=SOURCE_FIRST&&id<SOURCE_FIRST+3)v->source=id-SOURCE_FIRST;   /* same day, shown in the other calendar */
  else if(id==TODAY_INPUT)v->conv_day=today();
  else if(id==TODAY_INPUT2)v->conv_day2=today();
- else if(id>=WHEEL_FIRST&&id<WHEEL_FIRST+6)wheel_roll(id,1);   /* Space or Return on a column */
- else if(id>=MODE_FIRST&&id<MODE_FIRST+2){v->diff_mode=id-MODE_FIRST;if(v->diff_mode&&!v->conv_day2)v->conv_day2=today();}
+ else if(id>=WHEEL_FIRST&&id<WHEEL_FIRST+9)wheel_roll(id,1);   /* Space or Return on a column */
+ else if(id>=MODE_FIRST&&id<MODE_FIRST+3){v->diff_mode=id-MODE_FIRST;if(v->diff_mode&&!v->conv_day2)v->conv_day2=today();}
  else if(id>=LEAD_FIRST&&id<LEAD_FIRST+3)v->lead=id-LEAD_FIRST;
  else if(id==HOTKEY_SWITCH){v->no_hotkey=!v->no_hotkey;p.save();p.hotkey();}
  else if(id==EXPORT_NOTES){

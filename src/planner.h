@@ -55,8 +55,8 @@ typedef struct {
  int focus,focus_id;      /* part with keyboard focus (-1 none) and its action id, kept across layouts */
  char update_tag[32];     /* newer release found on GitHub, e.g. "v1.2.0" */
  char city_query[128];
- int note_day,conv_day,conv_day2;   /* dates in the reminder, converter and distance pickers (day numbers) */
- int diff_mode;           /* converter page: 0 convert, 1 distance between two dates */
+ int note_day,conv_day,conv_day2,birth_day;   /* dates in the reminder, converter, distance and age pickers (day numbers) */
+ int diff_mode;           /* converter page: 0 convert, 1 distance between two dates, 2 age */
  int lead;                /* early alert for a new reminder: 0 none, 1 an hour, 2 a day */
  int no_hotkey;           /* Ctrl+Alt+R (Control-Option-R on the Mac) does not open the calendar */
  int wheel_id,wheel_dir;  /* last column that rolled and its direction, for the animation */
@@ -166,7 +166,7 @@ static void nav_row(int *y,int id,const char *label){
    arrow keys. Days follow the month's length and wrap; so do months.
    Picker 0 is the page's date; picker 1 the second date of the distance calculator. */
 enum { WHEEL_ROW=30, WHEEL_ROWS=3, WHEEL_MS=170 };
-static int *picker_ref(int k){return k?&planner.conv_day2:planner.page==CONVERT?&planner.conv_day:&planner.note_day;}
+static int *picker_ref(int k){return k==2?&planner.birth_day:k?&planner.conv_day2:planner.page==CONVERT?&planner.conv_day:&planner.note_day;}
 static int picker_cal(void){return planner.page==CONVERT?planner.source:PERSIAN;}
 static int month_length(int cal,int y,int m){int n=31;while(n>28&&!to_day(cal,(Date){y,m,n}))n--;return n;}
 static void month_name(int cal,int y,int m,char *out,size_t n){
@@ -334,7 +334,7 @@ static int month_page(unsigned mask,int y){
  /* Named month navigation, right to left: previous, today, next. */
  {int w3=(CONTENT-16)/3;
   Part *prev=button(PREV_MONTH,box(WIDTH-MARGIN-w3,y,w3,32),"ماه قبل",PLAIN);prev->glyph=ICON_BACKWARD;
-  button(TODAY_BTN,box(MARGIN+w3+8,y,w3,32),"امروز",PLAIN)->bold=true;
+  button(TODAY_BTN,box(MARGIN+w3+8,y,w3,32),"امروز",PROMINENT);   /* coloured like the circle of today */
   Part *next=button(NEXT_MONTH,box(MARGIN,y,w3,32),"ماه بعد",PLAIN);next->glyph=ICON_FORWARD;}
  y+=46;
  static const char *wd[]={"ش","ی","د","س","چ","پ","ج"};
@@ -491,6 +491,61 @@ static int notes_page(unsigned mask,int y){
  return y+32;
 }
 
+/* Ages are counted as in US and European official use: whole years, months
+   and days in the Gregorian calendar since the date of birth, the age going
+   up on each anniversary. A date that does not exist in a month (29 February
+   in a common year, or the 31st) falls on the first day of the next month. */
+static int anniversary(Date birth,int months){
+ int y=birth.y+(birth.m-1+months)/12,m=(birth.m-1+months)%12+1;
+ int j=to_day(GREGORIAN,(Date){y,m,birth.d});if(j)return j;
+ if(++m>12){m=1;y++;}return to_day(GREGORIAN,(Date){y,m,1});
+}
+static int age_section(int y){
+ Planner *v=&planner;
+ section(&y,"تقویم تاریخ تولد");y-=4;
+ static const char *cals[]={"شمسی","میلادی","قمری"};
+ segmented(box(MARGIN,y,CONTENT,32),SOURCE_FIRST,3,cals,v->source);
+ y+=44;
+ text(box(MARGIN,y,CONTENT,20),"تاریخ تولد",CAPTION,BOLD,MUTED,LEADING);
+ y+=24;
+ picker_card(&y,2);y+=12;
+ int t=today(),born=v->birth_day;
+ int top=y;card(box(MARGIN,y,CONTENT,0));int ci=planner.count-1;
+ if(born>t){
+  text(box(MARGIN+INSET,y,CONTENT-2*INSET,ROW),"تاریخ تولد نمی‌تواند در آینده باشد.",BODY,REGULAR,MUTED,CENTER);y+=ROW;
+ }else{
+  Date b=from_day(GREGORIAN,born);int total=0;
+  while(anniversary(b,total+12)<=t)total+=12;
+  while(anniversary(b,total+1)<=t)total++;
+  int years=total/12,months=total%12,days=t-anniversary(b,total),next=anniversary(b,(years+1)*12)-t;
+  char raw[160],big[64],exact[200],lived[96],until[200];
+  snprintf(raw,sizeof(raw),"%d",years);persian_text(raw,big,sizeof(big));
+  {char s[160]="";int parts[3]={years,months,days};const char *units[3]={"سال","ماه","روز"};int shown=0,last=-1;
+   for(int i=0;i<3;i++)if(parts[i])last=i;
+   for(int i=0;i<3;i++)if(parts[i]){size_t l=strlen(s);snprintf(s+l,sizeof(s)-l,"%s%d %s",shown?(i==last?" و ":"، "):"",parts[i],units[i]);shown++;}
+   if(!shown)snprintf(s,sizeof(s),"امروز به دنیا آمده‌اید");persian_text(s,exact,sizeof(exact));}
+  snprintf(raw,sizeof(raw),"%d روز",t-born);persian_text(raw,lived,sizeof(lived));
+  if(days==0&&months==0&&years>0)snprintf(until,sizeof(until),"امروز است؛ تولدت مبارک!");
+  else{snprintf(raw,sizeof(raw),"%d روز دیگر",next);persian_text(raw,until,sizeof(until));}
+  /* The age, large, beside "سال". */
+  y+=10;
+  Part *n=text(box(MARGIN+INSET,y,120,64),big,HERO-6,SERIF,ACCENT,LEADING);(void)n;
+  text(box(WIDTH-MARGIN-INSET-200,y+8,200,26),"سن شما",HEADLINE,BOLD,INK,LEADING);
+  text(box(WIDTH-MARGIN-INSET-200,y+34,200,22),"سال تمام",FOOTNOTE,REGULAR,MUTED,LEADING);
+  y+=70;rule(y);
+  static const char *labels[]={"سن دقیق","روزهای زندگی","تا تولد بعدی"};const char *values[]={exact,lived,until};
+  for(int i=0;i<3;i++){
+   if(i)rule(y);
+   text(box(WIDTH-MARGIN-INSET-100,y,100,ROW),labels[i],BODY,REGULAR,MUTED,LEADING);
+   text(box(MARGIN+INSET,y,CONTENT-2*INSET-104,ROW),values[i],BODY,BOLD,i==2&&days==0&&months==0?ACCENT:INK,TRAILING);
+   y+=ROW;
+  }
+ }
+ planner.parts[ci].bounds.h=y-top;
+ Part *note=wrapped(MARGIN+4,y+8,CONTENT-8,"روش محاسبه: سال‌های کامل از روز تولد به تقویم میلادی، همان روشی که ادارات رسمی آمریکا و اروپا به کار می‌برند. متولدان ۲۹ فوریه در سال‌های غیرکبیسه از ۱ مارس یک سال بزرگ‌تر می‌شوند.",CAPTION,MUTED);
+ return y+8+note->bounds.h+6;
+}
+
 /* Distance between two dates: days, weeks, and years-months-days (an age). */
 static int distance_section(int y){
  Planner *v=&planner;
@@ -514,7 +569,7 @@ static int distance_section(int y){
  for(int i=0;i<3;i++){
   if(i)rule(y);
   text(box(WIDTH-MARGIN-INSET-100,y,100,ROW),labels[i],BODY,REGULAR,MUTED,LEADING);
-  text(box(MARGIN+INSET,y,CONTENT-2*INSET-104,ROW),fa[i],HEADLINE,BOLD,i?INK:ACCENT,TRAILING);
+  text(box(MARGIN+INSET,y,CONTENT-2*INSET-104,ROW),fa[i],BODY,BOLD,i?INK:ACCENT,TRAILING);
   y+=ROW;
  }
  text(box(MARGIN,y+8,CONTENT,20),"برای حساب سن، تاریخ تولد را در «از تاریخ» بگذارید.",CAPTION,REGULAR,MUTED,CENTER);
@@ -523,9 +578,10 @@ static int distance_section(int y){
 
 static int convert_page(unsigned mask,int y){
  Planner *v=&planner;(void)mask;
- static const char *modes[]={"تبدیل تاریخ","فاصلهٔ دو تاریخ"};
- segmented(box(MARGIN,y,CONTENT,32),MODE_FIRST,2,modes,v->diff_mode);
+ static const char *modes[]={"تبدیل تاریخ","فاصلهٔ دو تاریخ","من چند سالمه؟!"};
+ segmented(box(MARGIN,y,CONTENT,32),MODE_FIRST,3,modes,v->diff_mode);
  y+=48;
+ if(v->diff_mode==2)return age_section(y);
  section(&y,v->diff_mode?"تقویم":"تقویم مبدأ");y-=4;
  static const char *cals[]={"شمسی","میلادی","قمری"};
  segmented(box(MARGIN,y,CONTENT,32),SOURCE_FIRST,3,cals,v->source);
@@ -533,7 +589,7 @@ static int convert_page(unsigned mask,int y){
  text(box(MARGIN+INSET+70,y,CONTENT-2*INSET-70,20),v->diff_mode?"از تاریخ":"تاریخ",CAPTION,BOLD,MUTED,LEADING);
  button(TODAY_INPUT,box(MARGIN,y-4,70,26),"امروز",LINK);
  y+=24;
- if(v->diff_mode)return distance_section(y);
+ if(v->diff_mode==1)return distance_section(y);
  {int top=y;card(box(MARGIN,y,CONTENT,0));int ci=planner.count-1;y+=8;picker(&y,0);y+=8;planner.parts[ci].bounds.h=y-top;}
  y+=12;
  numeric_date(v->source,v->conv_day,v->date_input);
@@ -548,14 +604,14 @@ static int convert_page(unsigned mask,int y){
  /* The weekday is the same in every calendar, so it is shown once. */
  char weekday[64]="";{char buf[RP_TEXT];summary(parse_date(v->source,v->date_input),0,buf);sscanf(buf,"%63[^\n]",weekday);}
  text(box(WIDTH-MARGIN-INSET-80,y,80,ROW),"روز هفته",BODY,REGULAR,MUTED,LEADING);
- text(box(MARGIN+INSET,y,CONTENT-2*INSET-90,ROW),weekday,HEADLINE,BOLD,ACCENT,TRAILING);
+ text(box(MARGIN+INSET,y,CONTENT-2*INSET-90,ROW),weekday,BODY,BOLD,ACCENT,TRAILING);
  y+=ROW;
  int k=1;
  for(char *line=strtok(out,"\n");line;line=strtok(NULL,"\n")){
   char *val=strstr(line,"   ");if(!val)continue;*val=0;val+=3;
   if(k)rule(y);
   text(box(WIDTH-MARGIN-INSET-80,y,80,ROW),line,BODY,REGULAR,MUTED,LEADING);
-  text(box(MARGIN+INSET,y,CONTENT-2*INSET-90,ROW),val,HEADLINE,BOLD,INK,TRAILING);
+  text(box(MARGIN+INSET,y,CONTENT-2*INSET-90,ROW),val,BODY,BOLD,INK,TRAILING);
   y+=ROW;k++;
  }
  return y;

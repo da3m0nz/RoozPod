@@ -86,6 +86,7 @@ int main(int argc,char **argv){
   open_page(pg);
   if(argc>6){if(pg==CITIES)snprintf(planner.city_query,sizeof(planner.city_query),"%s",argv[6]);else snprintf(planner.query,sizeof(planner.query),"%s",argv[6]);}
   if(getenv("RP_DIFF")){planner.diff_mode=1;planner.conv_day=start-atoi(getenv("RP_DIFF"));planner.conv_day2=start;}
+  if(getenv("RP_AGE")){planner.diff_mode=2;planner.birth_day=start-atoi(getenv("RP_AGE"));}
   if(getenv("RP_METHOD"))planner.method=atoi(getenv("RP_METHOD"));
   if(getenv("RP_CITY"))planner.city=atoi(getenv("RP_CITY"));
   if(pg==NOTES){planner.lead=1;reminders[0].lead=2;}

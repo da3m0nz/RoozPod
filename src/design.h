@@ -223,7 +223,7 @@ static int notice_page(Canvas *c,const char *kind,const char *title,const char *
  Box tile=box(NOTICE_WIDTH-MARGIN-44,16,44,44);
  fill(c,tile,14,p.glass);rim(c,tile,14,p.glassEdge);
  char number[32];day_two_digits(today(),number);
- type(c,tile,number,TITLE,BOLD,p.accent,CENTER,false);
+ type(c,tile,number,TITLE,SERIF,p.accent,CENTER,false);
  int y=14;
  circle(c,text_x+text_w-4,y+10,3,p.accent);
  type(c,box(text_x,y,text_w-14,20),kind,CAPTION,BOLD,p.muted,LEADING,false);y+=20;
