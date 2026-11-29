@@ -4,6 +4,7 @@
 # action:   remove  leave a release out (no date needed)
 #           date    move a release to another date
 #           add     add a release the sources miss
+#           place   set the place shown after an event (the detail column)
 # category: game, film, series, music, tech (showcases), show (festivals, ceremonies) or sport
 # Examples (remove the leading "# " to use):
 # date	game	2027-03-12	Example Game
@@ -15,3 +16,6 @@
 date	sport	2027-01-07	2027 AFC Asian Cup	آغاز
 date	sport	2027-02-05	2027 AFC Asian Cup	روز پایانی
 remove	sport		2027 AFC Asian Cup finals
+
+# UEFA Euro 2028 is held in the United Kingdom and Ireland.
+place	sport		UEFA Euro 2028	بریتانیا و ایرلند

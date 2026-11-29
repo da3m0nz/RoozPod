@@ -298,6 +298,9 @@ def main():
     # Corrections: remove, date (move), add.
     for action, cat, date, title, detail in overrides():
         match = [r for r in releases if r.cat == cat and norm(r.title) == norm(title)]
+        if action == 'place':   # the place (or other detail) of every entry of a release
+            for r in match: r.detail = detail
+            continue
         if detail and action != 'add':   # one entry: the first or last day of a tournament, or a given detail
             phase = {'آغاز': 4, 'روز پایانی': 8}.get(detail)
             match = [r for r in match if (r.phase == phase if phase else r.detail == detail)]
