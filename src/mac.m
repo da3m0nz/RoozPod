@@ -490,7 +490,7 @@ static void set_mask(unsigned value){
  /* "RoozPod --show month" opens a page at launch, for screenshots and checks. */
  NSArray *args=NSProcessInfo.processInfo.arguments;NSUInteger at=[args indexOfObject:@"--show"];
  if(at!=NSNotFound&&at+1<args.count){
-  NSArray *names=@[@"month",@"search",@"notes",@"convert",@"general",@"calendars",@"events",@"feeds",@"prayer",@"cities",@"fun",@"onboard"];
+  NSArray *names=@[@"month",@"upcoming",@"search",@"notes",@"convert",@"general",@"calendars",@"events",@"feeds",@"prayer",@"cities",@"fun",@"onboard"];
   NSUInteger page=[names indexOfObject:args[at+1]];
   if(page!=NSNotFound)dispatch_async(dispatch_get_main_queue(),^{[self openBoard:(int)page];});
  }else if(!planner.onboarded)   /* first run: the setup opens by itself */

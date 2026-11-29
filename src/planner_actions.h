@@ -160,6 +160,11 @@ static void planner_action(Platform p,int id,unsigned mask){
  else if(id>=ASR_FIRST&&id<ASR_FIRST+2){v->asr=id-ASR_FIRST;p.save();}
  else if(id>=CITY_FIRST&&id<CITY_FIRST+CITY_COUNT){v->city=id-CITY_FIRST;p.save();open_page(v->onboarded?PRAYER:ONBOARD);}
  else if(id==QUIT_APP)p.quit();
+ else if(id==UP_PREV)v->up_start=(v->up_start?v->up_start:today())-7;
+ else if(id==UP_NEXT)v->up_start=(v->up_start?v->up_start:today())+7;
+ else if(id==UP_TODAY)v->up_start=today();
+ else if(id>=UP_FILTER_FIRST&&id<UP_FILTER_FIRST+6)v->up_filter=id-UP_FILTER_FIRST;
+ else if(id==OPEN_UPCOMING_DAY){v->up_start=v->day;v->up_filter=0;open_page(UPCOMING);}
  else if(id==ONB_NEXT){if(v->onboard_step<ONBOARD_STEPS-1)v->onboard_step++;}
  else if(id==ONB_BACK){if(v->onboard_step>0)v->onboard_step--;}
  else if(id==ONB_SKIP)v->onboard_step=ONBOARD_STEPS-1;
@@ -244,6 +249,9 @@ static void day_snapshot_core(unsigned mask,char out[RP_TEXT]){
 }
 /* Today for the hover card: also the next prayer time. */
 static void day_snapshot(unsigned mask,char out[RP_TEXT]){
+ unsigned all=mask;mask&=~(unsigned)FUN_ALL;   /* releases in one line, as on the day card */
  day_snapshot_core(mask,out);
+ {char counts[200];entertainment_counts(today(),all,counts,sizeof(counts));
+  if(*counts){char block[300];snprintf(block,sizeof(block),"# دنیای سرگرمی\n• %s\n",counts);insert_before_sky(out,block);}}
  char block[600];prayer_block(today(),1,block,sizeof(block));insert_before_sky(out,block);
 }

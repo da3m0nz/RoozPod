@@ -30,6 +30,8 @@ int entertainment_count(void);
 extern const char *fun_names[FUN_KINDS];
 /* The next releases from day `start` in the categories of `mask`: lines "day<TAB>category<TAB>text". */
 void entertainment_upcoming(unsigned mask,int start,int limit,char out[RP_TEXT]);
+/* A day's releases and events in short, e.g. "۳ فیلم · ۱ بازی"; empty when there are none. */
+void entertainment_counts(int j,unsigned mask,char *out,size_t n);
 enum { MAX_REMINDERS=64 };
 extern Reminder reminders[MAX_REMINDERS];
 int reminder_matches(const Reminder *r,int j);

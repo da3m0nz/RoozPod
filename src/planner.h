@@ -10,13 +10,13 @@
 #include "prayer.h"
 #include "cities.h"
 
-enum { MONTH, SEARCH, NOTES, CONVERT, GENERAL, CALENDARS, EVENTS, FEEDS, PRAYER, CITIES, FUN, ONBOARD, PAGE_COUNT };
+enum { MONTH, UPCOMING, SEARCH, NOTES, CONVERT, GENERAL, CALENDARS, EVENTS, FEEDS, PRAYER, CITIES, FUN, ONBOARD, PAGE_COUNT };
 enum { TEXT, BUTTON, EDIT, CARD, RULE, DAY, SWITCH, TRACK, DETAILS, GLYPH, WHEEL, TILE, DOTS };
 enum { PLAIN, PROMINENT, TINTED, LINK, DANGER, SEGMENT, NAV_ROW, ICON_BUTTON };
 enum { INK, MUTED, ACCENT, RED, FAINT };
 
 enum {
- NO_ACTION, GO_SETTINGS, TAB_MONTH, TAB_SEARCH, TAB_NOTES, TAB_CONVERT, GO_BACK,
+ NO_ACTION, GO_SETTINGS, TAB_MONTH, TAB_UPCOMING, TAB_SEARCH, TAB_NOTES, TAB_CONVERT, GO_BACK,
  PREV_MONTH, NEXT_MONTH, TODAY_BTN, COPY_TEXT, COPY_NUMBER, SAVE_NOTE, MORE_NOTES,
  LOGIN_SWITCH, ALERT_SWITCH, OPEN_CALENDARS, OPEN_EVENTS, OPEN_FEEDS, SAVE_FEEDS,
  OPEN_SOURCES, QUIT_APP, TODAY_INPUT,
@@ -24,6 +24,7 @@ enum {
  OPEN_PRAYER, OPEN_CITIES, PRAYER_SWITCH, AZAN_SWITCH, CITY_FIELD, UPDATE_SWITCH, GET_UPDATE,
  BOARD_ALPHA_FIRST=220, HOVER_ALPHA_FIRST=224, WHEEL_FIRST=230,   /* date pickers: 3 columns (day, month, year) each */
  MODE_FIRST=240, LEAD_FIRST=244, HOTKEY_SWITCH=248, EXPORT_NOTES=249, IMPORT_NOTES=250, TODAY_INPUT2=251, OPEN_FUN=252, FUN_REFRESH=253, ONB_NEXT=254, ONB_BACK=255, ONB_SKIP=256, ONB_FINISH=257,
+ UP_PREV=258, UP_TODAY=259, UP_NEXT=260, UP_FILTER_FIRST=262, OPEN_UPCOMING_DAY=270,
  THEME_FIRST=40, COPY_CAL_FIRST=44, REPEAT_FIRST=48, SOURCE_FIRST=52,
  DAY_FIRST=60, OPTION_FIRST=100, DELETE_FIRST=130, METHOD_FIRST=200, ASR_FIRST=210, CITY_FIRST=300, ACTION_LIMIT=500
 };
@@ -63,6 +64,7 @@ typedef struct {
  long long fun_time;      /* when the entertainment calendar was last received (0 never) */
  int onboarded;           /* the first-run setup was completed */
  int onboard_step;        /* its current step */
+ int up_start,up_filter;  /* «پیش رو»: first day of the week shown, and the kind (0 all, 1-4 a kind of work, 5 events) */
  int wheel_id,wheel_dir;  /* last column that rolled and its direction, for the animation */
  long anim_start,now_ms;  /* milliseconds; the backend sets now_ms before painting */
  int max_height;          /* tallest window the screen allows, set by the backend (0 = no limit) */
@@ -74,7 +76,7 @@ static Canvas *measure;    /* set by the backend before planner_layout() */
 static const char *repeats[]={"یک‌بار","هر ماه","هر سال"};
 static const char *leads[]={"سر وقت","۱ ساعت قبل","۱ روز قبل"};
 static const char *appearances[]={"خودکار","روشن","تیره"};
-static const char *page_titles[]={"تقویم","جست‌وجو","یادآور","تبدیل","تنظیمات","تقویم‌ها","رویدادها","تقویم‌های شخصی","اوقات شرعی","انتخاب شهر","دنیای سرگرمی","راه‌اندازی"};
+static const char *page_titles[]={"تقویم","پیش رو","جست‌وجو","یادآور","تبدیل","تنظیمات","تقویم‌ها","رویدادها","تقویم‌های شخصی","اوقات شرعی","انتخاب شهر","دنیای سرگرمی","راه‌اندازی"};
 static char draft_title[256],draft_clock[32]="۰۹:۰۰",draft_feeds[MAX_FEEDS*(URL_BYTES+2)];
 
 static int parent_page(int page){
@@ -145,8 +147,8 @@ static void toolbar(void){
  Planner *v=&planner;
  if(v->page==ONBOARD)return;
  if(v->page<GENERAL){
-  static const char *tabs[]={"تقویم","جست‌وجو","یادآور","تبدیل"};
-  segmented(box(56,12,WIDTH-56-MARGIN,32),TAB_MONTH,4,tabs,v->page);
+  static const char *tabs[]={"تقویم","پیش رو","جست‌وجو","یادآور","تبدیل"};
+  segmented(box(56,12,WIDTH-56-MARGIN,32),TAB_MONTH,5,tabs,v->page);
   icon_button(GO_SETTINGS,box(MARGIN,12,32,32),ICON_GEAR,"تنظیمات");
  }else{
   int parent=parent_page(v->page);
@@ -365,6 +367,7 @@ static int month_page(unsigned mask,int y){
  y+=rows*CELL+12;
 
  /* Selected day */
+ unsigned all=mask;mask&=~(unsigned)FUN_ALL;   /* the day's releases are one line here; the lists are in «پیش رو» */
  if(v->day==now)day_snapshot_core(mask,v->details);else summary(v->day,mask,v->details);
  {char block[1200];prayer_block(v->day,0,block,sizeof(block));insert_before_sky(v->details,block);}
  char heading[200],date[128],weekday[64]="";
@@ -393,6 +396,9 @@ static int month_page(unsigned mask,int y){
  int h=details_block(measure,MARGIN+INSET,y,CONTENT-2*INSET,v->details,season_palette(0,false),false,limit);
  if(h>0){y+=8;rule(y);y+=12;add(DETAILS,0,box(MARGIN+INSET,y,CONTENT-2*INSET,limit));y+=h;}
  else if(mask&8){y+=8;rule(y);y+=10;text(box(MARGIN+INSET,y,CONTENT-2*INSET,22),"رویدادی برای این روز ثبت نشده است.",FOOTNOTE,REGULAR,MUTED,LEADING);y+=24;}
+ {char counts[200];entertainment_counts(v->day,all,counts,sizeof(counts));
+  if(*counts){char label[260];snprintf(label,sizeof(label),"دنیای سرگرمی: %s",counts);
+   y+=6;rule(y);y+=4;Part *b=button(OPEN_UPCOMING_DAY,box(MARGIN+INSET-6,y,CONTENT-2*INSET+12,34),label,LINK);b->glyph=ICON_FORWARD;b->align=LEADING;y+=34;}}
  y+=INSET-4;
  v->parts[card_index].bounds.h=y-top;
  y+=12;
@@ -401,6 +407,73 @@ static int month_page(unsigned mask,int y){
  button(COPY_TEXT,box(MARGIN+86,y,82,32),"کپی متنی",PLAIN);
  button(COPY_NUMBER,box(MARGIN,y,82,32),"کپی عددی",PLAIN);
  return y+32;
+}
+
+/* «پیش رو»: a week of releases and world events, by day, with a filter by kind. */
+static int upcoming_page(unsigned mask,int y){
+ Planner *v=&planner;int now=today();if(!v->up_start)v->up_start=now;
+ int from=v->up_start,to=from+6;
+ /* Title: "۴ تا ۱۰ دی ۱۴۰۵" (or across two months). */
+ {Date a=from_day(PERSIAN,from),b=from_day(PERSIAN,to);char first[96],last[96],raw[200],title[260];
+  date_label(PERSIAN,to,0,last,sizeof(last));
+  if(a.m==b.m)snprintf(raw,sizeof(raw),"%d تا %s",a.d,last);
+  else{date_label(PERSIAN,from,0,first,sizeof(first));char *yr=strrchr(first,' ');if(yr&&a.y==b.y)*yr=0;snprintf(raw,sizeof(raw),"%s تا %s",first,last);}
+  persian_text(raw,title,sizeof(title));
+  text(box(MARGIN,y-4,CONTENT,36),title,a.m==b.m?LARGE:TITLE,SERIF,INK,LEADING);}
+ y+=42;
+ {int w3=(CONTENT-16)/3;
+  Part *prev=button(UP_PREV,box(WIDTH-MARGIN-w3,y,w3,32),"هفتهٔ قبل",PLAIN);prev->glyph=ICON_BACKWARD;
+  button(UP_TODAY,box(MARGIN+w3+8,y,w3,32),"امروز",from==now?PROMINENT:PLAIN);
+  Part *next=button(UP_NEXT,box(MARGIN,y,w3,32),"هفتهٔ بعد",PLAIN);next->glyph=ICON_FORWARD;}
+ y+=44;
+ static const char *kinds[]={"همه","بازی","فیلم","سریال","موسیقی","رویداد"};
+ segmented(box(MARGIN,y,CONTENT,30),UP_FILTER_FIRST,6,kinds,v->up_filter);
+ y+=44;
+ static const unsigned filters[]={FUN_ALL,FUN_GAMES,FUN_FILMS,FUN_SERIES,FUN_MUSIC,FUN_TECH|FUN_SHOWS|FUN_SPORTS};
+ unsigned want=mask&filters[v->up_filter<0||v->up_filter>5?0:v->up_filter];
+ if(!(mask&FUN_ALL)||!want){
+  int top=y;card(box(MARGIN,y,CONTENT,0));int ci=planner.count-1;y+=INSET;
+  Part *t=wrapped(MARGIN+INSET,y,CONTENT-2*INSET,!(mask&FUN_ALL)?"تاریخ انتشار بازی‌ها، فیلم‌ها، سریال‌ها و آلبوم‌ها و رویدادهای فناوری، جشنواره‌ها و مسابقات ورزشی اینجا نشان داده می‌شود. برای شروع، دسته‌های دلخواه را روشن کنید."
+   :"این دسته در تنظیمات خاموش است.",FOOTNOTE,MUTED);y+=t->bounds.h+8;
+  button(OPEN_FUN,box(MARGIN+INSET,y,CONTENT-2*INSET,36),"تنظیمات دنیای سرگرمی",TINTED);y+=36+INSET;
+  planner.parts[ci].bounds.h=y-top;return y;
+ }
+ if(!entertainment_count()){
+  text(box(MARGIN,y,CONTENT,24),v->fun_busy?"در حال دریافت فهرست…":"فهرست هنوز دریافت نشده است؛ اتصال اینترنت را بررسی کنید.",FOOTNOTE,REGULAR,MUTED,CENTER);
+  return y+30;
+ }
+ static char list[RP_TEXT];entertainment_upcoming(want,from,400,list);
+ int room=(planner.max_height>0?planner.max_height:900)-MARGIN-34,shown=0,hidden=0,day=-1,top=0,ci=-1;
+ for(char *line=strtok(list,"\n");line;line=strtok(NULL,"\n")){
+  int j=0,cat=0,at=0;if(sscanf(line,"%d\t%d\t%n",&j,&cat,&at)<2||!at)continue;
+  if(j>to)break;
+  int need=(j!=day?30+8:0)+48;
+  if(hidden||y+need>room){hidden++;continue;}
+  if(j!=day){
+   if(ci>=0){planner.parts[ci].bounds.h=y-top;y+=10;}
+   char date[128],raw[200],head[300],rel[64];date_label(PERSIAN,j,0,date,sizeof(date));relative_day(j-now,rel,sizeof(rel));
+   char buf[RP_TEXT],weekday[64]="";summary(j,0,buf);sscanf(buf,"%63[^\n]",weekday);
+   snprintf(raw,sizeof(raw),"%s %s",weekday,date);persian_text(raw,head,sizeof(head));
+   text(box(MARGIN+INSET,y,CONTENT-2*INSET-90,22),head,FOOTNOTE,BOLD,j==now?ACCENT:MUTED,LEADING);
+   text(box(MARGIN+INSET,y,90,22),rel,CAPTION,REGULAR,MUTED,TRAILING);
+   y+=26;top=y;card(box(MARGIN,y,CONTENT,0));ci=planner.count-1;day=j;
+  }else rule(y);
+  /* Title, then its kind and detail. */
+  char *detail=strstr(line+at," · ");char title[400],kind[300];
+  snprintf(title,sizeof(title),"%.*s",detail?(int)(detail-(line+at)):(int)strlen(line+at),line+at);
+  snprintf(kind,sizeof(kind),"%s%s",fun_names[cat<0||cat>=FUN_KINDS?0:cat],detail?detail:"");
+  text(box(MARGIN+INSET,y+5,CONTENT-2*INSET,22),title,BODY,BOLD,INK,LEADING);
+  text(box(MARGIN+INSET,y+27,CONTENT-2*INSET,18),kind,CAPTION,REGULAR,strstr(kind,"به تعویق")?RED:MUTED,LEADING);
+  y+=48;shown++;
+ }
+ if(ci>=0)planner.parts[ci].bounds.h=y-top;
+ if(!shown){
+  card(box(MARGIN,y,CONTENT,ROW));
+  text(box(MARGIN+INSET,y,CONTENT-2*INSET,ROW),"در این هفته چیزی نیست؛ هفتهٔ بعد را ببینید.",FOOTNOTE,REGULAR,MUTED,LEADING);y+=ROW;
+ }
+ if(hidden){char raw[200],fa[400];snprintf(raw,sizeof(raw),"و %d مورد دیگر در این هفته؛ با دسته‌ها فهرست را کوتاه کنید.",hidden);persian_text(raw,fa,sizeof(fa));
+  text(box(MARGIN,y+8,CONTENT,20),fa,CAPTION,REGULAR,MUTED,CENTER);y+=28;}
+ return y;
 }
 
 static int search_page(unsigned mask,int y){
@@ -934,6 +1007,7 @@ static void planner_layout(unsigned mask){
  int y=v->page==ONBOARD?14:60,end;
  switch(v->page){
   case MONTH:end=month_page(mask,y);break;
+  case UPCOMING:end=upcoming_page(mask,y);break;
   case SEARCH:end=search_page(mask,y);break;
   case NOTES:end=notes_page(mask,y);break;
   case CONVERT:end=convert_page(mask,y);break;

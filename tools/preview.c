@@ -77,7 +77,7 @@ int main(int argc,char **argv){
   FILE *log=c.log;c.log=NULL;h=hover_page(&c,snap,p,false);c.log=log;
   c.r.w=WIDTH*2;c.r.h=h*2;c.r.px=calloc((size_t)c.r.w*c.r.h,4);hover_page(&c,snap,p,true);
  }else{
-  static const char *names[]={"month","search","notes","convert","general","calendars","events","feeds","prayer","cities","fun","onboard"};
+  static const char *names[]={"month","upcoming","search","notes","convert","general","calendars","events","feeds","prayer","cities","fun","onboard"};
   int pg=MONTH;for(int i=0;i<PAGE_COUNT;i++)if(!strcmp(page,names[i]))pg=i;
   planner.day=start;planner.max_height=getenv("RP_HEIGHT")?atoi(getenv("RP_HEIGHT")):1000;planner.appearance=0;planner.alert=1;planner.mouse_x=planner.mouse_y=-1;
   if(getenv("RP_CAL"))planner.cal=atoi(getenv("RP_CAL"));

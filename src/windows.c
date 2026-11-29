@@ -863,7 +863,7 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM wp,LPARAM lp){
 }
 
 static int page_named(const wchar_t *s){
- static const wchar_t *names[]={L"month",L"search",L"notes",L"convert",L"general",L"calendars",L"events",L"feeds",L"prayer",L"cities",L"fun",L"onboard"};
+ static const wchar_t *names[]={L"month",L"upcoming",L"search",L"notes",L"convert",L"general",L"calendars",L"events",L"feeds",L"prayer",L"cities",L"fun",L"onboard"};
  for(int i=0;i<PAGE_COUNT;i++)if(!wcscmp(s,names[i]))return i;return -1;
 }
 int WINAPI wWinMain(HINSTANCE h,HINSTANCE prev,LPWSTR cmd,int show){
