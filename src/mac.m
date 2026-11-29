@@ -188,7 +188,15 @@ static const int field_ids[]={QUERY_FIELD,TITLE_FIELD,CLOCK_FIELD,DATE_FIELD,FEE
 }
 -(BOOL)isFlipped{return YES;}
 -(BOOL)acceptsFirstResponder{return YES;}
--(void)drawRect:(NSRect)r{Canvas c={0};planner_paint(&c,palette(is_dark(self.effectiveAppearance)),self.hover);}
+-(void)drawRect:(NSRect)r{Canvas c={0};planner.now_ms=(long)(CACurrentMediaTime()*1000);planner_paint(&c,palette(is_dark(self.effectiveAppearance)),self.hover);}
+/* Rolls a date-picker column and repaints until its animation ends. */
+-(void)roll:(int)i steps:(int)steps clickY:(int)y{
+ planner.now_ms=(long)(CACurrentMediaTime()*1000);
+ if(y>=0)wheel_click(i,y);else wheel_step(planner.parts[i].id-WHEEL_FIRST,steps);
+ [self.controller layoutBoard];
+ [NSTimer scheduledTimerWithTimeInterval:1/60.0 repeats:YES block:^(NSTimer *t){
+  planner.now_ms=(long)(CACurrentMediaTime()*1000);self.needsDisplay=YES;if(!wheel_animating())[t invalidate];}];
+}
 -(void)updateTrackingAreas{
  for(NSTrackingArea *t in self.trackingAreas.copy)[self removeTrackingArea:t];
  [self addTrackingArea:[[NSTrackingArea alloc] initWithRect:NSZeroRect options:NSTrackingMouseMoved|NSTrackingMouseEnteredAndExited|NSTrackingActiveAlways|NSTrackingInVisibleRect owner:self userInfo:nil]];
@@ -200,8 +208,18 @@ static const int field_ids[]={QUERY_FIELD,TITLE_FIELD,CLOCK_FIELD,DATE_FIELD,FEE
  [(h>=0?NSCursor.pointingHandCursor:NSCursor.arrowCursor) set];}
 -(void)mouseExited:(NSEvent*)e{self.hover=-1;planner.mouse_x=planner.mouse_y=-1;self.needsDisplay=YES;[NSCursor.arrowCursor set];}
 -(void)mouseDown:(NSEvent*)e{self.pressed=[self hitAt:e];planner.focus=-1;planner.focus_id=0;[self.window makeFirstResponder:self];}
--(void)mouseUp:(NSEvent*)e{int h=[self hitAt:e];if(h>=0&&h==self.pressed)[self.controller perform:planner.parts[h].id];self.pressed=-1;}
+-(void)mouseUp:(NSEvent*)e{int h=[self hitAt:e];
+ if(h>=0&&h==self.pressed&&planner.parts[h].kind==WHEEL)[self roll:h steps:0 clickY:(int)[self convertPoint:e.locationInWindow fromView:nil].y];
+ else if(h>=0&&h==self.pressed)[self.controller perform:planner.parts[h].id];
+ self.pressed=-1;}
 -(void)scrollWheel:(NSEvent*)e{
+ NSPoint p=[self convertPoint:e.locationInWindow fromView:nil];
+ for(int i=0;i<planner.count;i++)if(planner.parts[i].kind==WHEEL&&inside(planner.parts[i].bounds,(int)p.x,(int)p.y)){
+  /* Natural scrolling: moving the content up shows the next value, as on iOS. */
+  self.wheel+=e.scrollingDeltaY*(e.hasPreciseScrollingDeltas?1:12);
+  int steps=(int)(self.wheel/(WHEEL_ROW*.8));if(steps){self.wheel-=steps*WHEEL_ROW*.8;[self roll:i steps:-steps clickY:-1];}
+  if(e.phase==NSEventPhaseEnded||e.momentumPhase==NSEventPhaseEnded)self.wheel=0;
+  return;}
  if(planner.page!=MONTH)return;
  self.wheel+=e.scrollingDeltaY*(e.hasPreciseScrollingDeltas?1:12);
  if(fabs(self.wheel)>40){[self.controller perform:self.wheel>0?PREV_MONTH:NEXT_MONTH];self.wheel=0;}
@@ -212,6 +230,8 @@ static const int field_ids[]={QUERY_FIELD,TITLE_FIELD,CLOCK_FIELD,DATE_FIELD,FEE
  if(k==27){[self.controller->popover performClose:nil];return;}
  /* Tab and Shift-Tab move the focus ring; Space and Return press the part. */
  if(k=='\t'||k==NSBackTabCharacter||k==25){planner_focus_step((e.modifierFlags&NSEventModifierFlagShift)||k!='\t'?-1:1);self.needsDisplay=YES;return;}
+ if((k==NSUpArrowFunctionKey||k==NSDownArrowFunctionKey)&&planner.focus>=0&&planner.focus<planner.count&&planner.parts[planner.focus].kind==WHEEL){
+  [self roll:planner.focus steps:k==NSDownArrowFunctionKey?1:-1 clickY:-1];return;}
  if((k==' '||k=='\r'||k==3)&&planner.focus>=0){[self.controller perform:planner.parts[planner.focus].id];return;}
  if(planner.page==MONTH){
   int delta=k==NSLeftArrowFunctionKey?1:k==NSRightArrowFunctionKey?-1:k==NSDownArrowFunctionKey?7:k==NSUpArrowFunctionKey?-7:0;
@@ -438,7 +458,7 @@ static void set_mask(unsigned value){
  [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(fadeHover) object:nil];
  [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(showHover) object:nil];
  if(hover.visible){hover.animator.alphaValue=opacity_step(planner.hover_alpha)/255.0;return;}
- [self performSelector:@selector(showHover) withObject:nil afterDelay:.35];
+ [self performSelector:@selector(showHover) withObject:nil afterDelay:2];   /* only when the pointer rests on the icon */
 }
 /* The hover card stays five seconds after the pointer leaves, then fades. */
 -(void)fadeHover{

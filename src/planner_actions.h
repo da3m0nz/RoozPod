@@ -39,7 +39,9 @@ static void announce_update(Platform p){
 
 static void open_page(int page){
  set_page(page);
- if(page==CONVERT&&!planner.date_input[0])numeric_date(planner.source,planner.day,planner.date_input);
+ if(page==CONVERT&&!planner.conv_day)planner.conv_day=planner.day;
+ /* Reminders are nearly always for later: start at tomorrow, or the day chosen in the calendar if later. */
+ if(page==NOTES)planner.note_day=planner.day>today()?planner.day:today()+1;
  planner.fields_dirty=true;
  if(page==FEEDS){
   draft_feeds[0]=0;
@@ -103,11 +105,9 @@ static void planner_action(Platform p,int id,unsigned mask){
  else if(id>=ASR_FIRST&&id<ASR_FIRST+2){v->asr=id-ASR_FIRST;p.save();}
  else if(id>=CITY_FIRST&&id<CITY_FIRST+CITY_COUNT){v->city=id-CITY_FIRST;p.save();open_page(PRAYER);}
  else if(id==QUIT_APP)p.quit();
- else if(id>=SOURCE_FIRST&&id<SOURCE_FIRST+3){
-  int j=parse_date(v->source,v->date_input);v->source=id-SOURCE_FIRST;
-  numeric_date(v->source,j?j:v->day,v->date_input);v->fields_dirty=true;
- }
- else if(id==TODAY_INPUT){numeric_date(v->source,today(),v->date_input);v->fields_dirty=true;}
+ else if(id>=SOURCE_FIRST&&id<SOURCE_FIRST+3)v->source=id-SOURCE_FIRST;   /* same day, shown in the other calendar */
+ else if(id==TODAY_INPUT)v->conv_day=today();
+ else if(id>=WHEEL_FIRST&&id<WHEEL_FIRST+3)wheel_step(id-WHEEL_FIRST,1);   /* Space or Return on a column */
  else if(id>=OPTION_FIRST&&id<OPTION_FIRST+14)p.set_mask(mask^(1u<<(id-OPTION_FIRST)));
 }
 

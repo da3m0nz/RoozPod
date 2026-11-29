@@ -176,6 +176,7 @@ static float transition_ease(void){
  if(!trans_bits)return 1;float t=(GetTickCount()-trans_start)/(float)PAGE_MS;if(t>1)t=1;return 1-(1-t)*(1-t)*(1-t);
 }
 static void paint_window(HWND w,HDC target){
+ planner.now_ms=GetTickCount();
  RECT rc;GetClientRect(w,&rc);if(rc.right<=0||rc.bottom<=0)return;
  if(w==board&&field_brush_stale){refresh_field_brush(target);for(int i=0;i<8;i++)if(fields[i])InvalidateRect(fields[i],NULL,TRUE);}
  BITMAPINFO info={0};info.bmiHeader.biSize=sizeof(BITMAPINFOHEADER);info.bmiHeader.biWidth=rc.right;info.bmiHeader.biHeight=-rc.bottom;
@@ -357,7 +358,10 @@ enum { PROXY_BASE=600, DETAILS_PROXY=599 };
 static HWND proxies[MAX_PARTS],details_proxy;
 static bool rebuilding_proxies;
 static WNDPROC button_proc;
+static bool wheel_proxy(HWND w){int i=GetDlgCtrlID(w)-PROXY_BASE;return i>=0&&i<planner.count&&planner.parts[i].kind==WHEEL;}
 static LRESULT CALLBACK proxy_proc(HWND w,UINT msg,WPARAM wp,LPARAM lp){
+ if(msg==WM_GETDLGCODE&&(planner.page==MONTH||wheel_proxy(w)))return CallWindowProcW(button_proc,w,msg,wp,lp)|DLGC_WANTARROWS;
+ if(msg==WM_KEYDOWN&&(wp==VK_UP||wp==VK_DOWN)&&wheel_proxy(w)){SendMessageW(board,WM_KEYDOWN,wp,lp);return 0;}
  if(msg==WM_GETDLGCODE&&planner.page==MONTH)return CallWindowProcW(button_proc,w,msg,wp,lp)|DLGC_WANTARROWS;
  if(msg==WM_KEYDOWN&&planner.page==MONTH&&(wp==VK_LEFT||wp==VK_RIGHT||wp==VK_UP||wp==VK_DOWN||wp==VK_PRIOR||wp==VK_NEXT||wp==VK_HOME)){
   SendMessageW(board,WM_KEYDOWN,wp,lp);return 0;}
@@ -447,6 +451,12 @@ static void hide_board(void){
  if(IsWindowVisible(board)&&anim_dir>=0){hidden_at=GetTickCount();animate(-1);}
 }
 
+/* Rolls a date-picker column and animates it. */
+static void roll(int i,int steps,int click_y){
+ planner.now_ms=GetTickCount();
+ if(click_y>=0)wheel_click(i,click_y);else wheel_step(planner.parts[i].id-WHEEL_FIRST,steps);
+ board_layout();SetTimer(board,7,10,NULL);
+}
 static void track_mouse(HWND w,LPARAM lp){
  planner.mouse_x=unscale(GET_X_LPARAM(lp));planner.mouse_y=unscale(GET_Y_LPARAM(lp));
 }
@@ -456,6 +466,7 @@ static LRESULT CALLBACK board_proc(HWND w,UINT msg,WPARAM wp,LPARAM lp){
  case WM_PAINT:{PAINTSTRUCT ps;HDC dc=BeginPaint(w,&ps);paint_window(w,dc);EndPaint(w,&ps);return 0;}
  case WM_ACTIVATE:if(LOWORD(wp)==WA_INACTIVE)hide_board();return 0;
  case WM_TIMER:
+  if(wp==7){planner.now_ms=GetTickCount();InvalidateRect(w,NULL,FALSE);if(!wheel_animating())KillTimer(w,7);return 0;}
   if(wp==3){planner.caret_on=!planner.caret_on;InvalidateRect(w,NULL,FALSE);return 0;}
   if(wp==2){
    place_board();InvalidateRect(w,NULL,FALSE);
@@ -487,13 +498,22 @@ static LRESULT CALLBACK board_proc(HWND w,UINT msg,WPARAM wp,LPARAM lp){
   pressed_part=planner_hit(x,y);planner.focus=-1;planner.focus_id=0;SetFocus(w);update_caret();return 0;}
  case WM_LBUTTONUP:{
   int hit=planner_hit(unscale(GET_X_LPARAM(lp)),unscale(GET_Y_LPARAM(lp)));
-  if(hit>=0&&hit==pressed_part)perform(planner.parts[hit].id);
+  if(hit>=0&&hit==pressed_part&&planner.parts[hit].kind==WHEEL)roll(hit,0,unscale(GET_Y_LPARAM(lp)));
+  else if(hit>=0&&hit==pressed_part)perform(planner.parts[hit].id);
   pressed_part=-1;return 0;}
- case WM_MOUSEWHEEL:if(planner.page==MONTH){perform(GET_WHEEL_DELTA_WPARAM(wp)>0?PREV_MONTH:NEXT_MONTH);}return 0;
+ case WM_MOUSEWHEEL:{
+  /* Over a date-picker column the wheel rolls it; notches add up for precise touchpads. */
+  static int rest;POINT pt={GET_X_LPARAM(lp),GET_Y_LPARAM(lp)};ScreenToClient(w,&pt);
+  int x=unscale(pt.x),y=unscale(pt.y);
+  for(int i=0;i<planner.count;i++)if(planner.parts[i].kind==WHEEL&&inside(planner.parts[i].bounds,x,y)){
+   rest+=GET_WHEEL_DELTA_WPARAM(wp);int steps=rest/WHEEL_DELTA;rest-=steps*WHEEL_DELTA;
+   if(steps)roll(i,-steps,-1);return 0;}
+  if(planner.page==MONTH){perform(GET_WHEEL_DELTA_WPARAM(wp)>0?PREV_MONTH:NEXT_MONTH);}return 0;}
  case WM_GETDLGCODE:return DLGC_WANTARROWS;   /* arrows move between days */
  case WM_DPICHANGED:set_dpi(HIWORD(wp));board_layout();return 0;
  case WM_KEYDOWN:
   if(wp==VK_ESCAPE){hide_board();return 0;}
+  if((wp==VK_UP||wp==VK_DOWN)&&planner.focus>=0&&planner.focus<planner.count&&planner.parts[planner.focus].kind==WHEEL){roll(planner.focus,wp==VK_DOWN?1:-1,-1);return 0;}
   if(planner.page==MONTH){
    int delta=wp==VK_LEFT?1:wp==VK_RIGHT?-1:wp==VK_DOWN?7:wp==VK_UP?-7:0;
    if(delta&&from_day(PERSIAN,planner.day+delta).y){planner.day+=delta;board_layout();return 0;}
@@ -603,6 +623,8 @@ static void refresh(int force){
 enum { LINGER_MS=5000, FADE_IN_MS=150, FADE_OUT_MS=400 };
 static DWORD pop_start,pop_left;
 static bool pop_fading;
+enum { HOVER_DELAY_MS=2000 };
+static bool hover_pending;
 static bool menu_open;static DWORD menu_closed_at;
 static void popup(void){
  if(IsWindowVisible(board)||menu_open||GetTickCount()-menu_closed_at<1000)return;
@@ -662,6 +684,10 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM wp,LPARAM lp){
  case WM_NCHITTEST:if(w==pop)return HTTRANSPARENT;break;
  case WM_SETTINGCHANGE:if(w==owner){field_brush_stale=true;refresh(1);if(IsWindowVisible(board))InvalidateRect(board,NULL,FALSE);}break;
  case WM_TIMER:
+  if(wp==6){KillTimer(owner,6);hover_pending=false;
+   NOTIFYICONIDENTIFIER id={.cbSize=sizeof(id),.hWnd=owner,.uID=1};RECT r;POINT p;GetCursorPos(&p);
+   if(SUCCEEDED(Shell_NotifyIconGetRect(&id,&r))&&PtInRect(&r,p))popup();
+   return 0;}
   if(wp==1)refresh(0);
   else if(wp==4){KillTimer(owner,4);check_release();SetTimer(owner,5,24*3600*1000,NULL);}
   else if(wp==5)check_release();
@@ -682,7 +708,8 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM wp,LPARAM lp){
  case WM_DRAWITEM:if(((DRAWITEMSTRUCT*)lp)->CtlType==ODT_MENU){draw_menu_item((DRAWITEMSTRUCT*)lp);return TRUE;}break;
  case TRAY:{int e=LOWORD(lp);
   if(e==WM_RBUTTONDOWN||e==WM_RBUTTONUP){hidepop();menu_closed_at=GetTickCount();}
-  if((e==NIN_POPUPOPEN||e==WM_MOUSEMOVE)&&!IsWindowVisible(pop))popup();
+  /* The hover card waits until the pointer has rested on the icon for two seconds. */
+  if((e==NIN_POPUPOPEN||e==WM_MOUSEMOVE)&&!IsWindowVisible(pop)&&!hover_pending){hover_pending=true;SetTimer(owner,6,HOVER_DELAY_MS,NULL);}
   if(e==NIN_SELECT||e==NIN_KEYSELECT){
    hidepop();
    if(IsWindowVisible(board)&&anim_dir>=0)hide_board();

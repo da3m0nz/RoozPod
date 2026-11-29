@@ -22,6 +22,25 @@ def fetch(url):
     with urllib.request.urlopen(req, timeout=60) as r:
         return r.read()
 
+STOP = set('روز جشن شب جهانی بین‌المللی ملی و از در به با برای ها های سالروز آغاز هفته (س) (ع) (ص) حضرت ایران'.split())
+def same_day_pairs(data):
+    """Events on the same date whose titles share a significant word: possible duplicates."""
+    import re
+    def words(t):
+        t = re.sub(r'\([^)]*\)', ' ', t)
+        return {w for w in re.findall(r'[\u0600-\u06FF\u200c]+', t) if w not in STOP and len(w) > 2}
+    groups = collections.defaultdict(list)
+    for e in data['data']:
+        if e['type'] in ('Iran', 'AncientIran', 'International'):
+            groups[(e['calendar'], e.get('rule'), e.get('month'), e.get('day'), e.get('nth'), e.get('weekday'))].append(e['title'])
+    pairs = set()
+    for titles in groups.values():
+        for i, a in enumerate(titles):
+            for b in titles[i + 1:]:
+                if words(a) & words(b):
+                    pairs.add(tuple(sorted((a, b))))
+    return pairs
+
 def summary(data):
     """Holiday counts per year, titles per type, and the Iran source."""
     events = data['data']
@@ -51,6 +70,9 @@ def main():
                 print(f'- added ({kind}): {t}')
             for t in sorted(removed):
                 print(f'- removed ({kind}): {t}')
+        # A second look for the reviewer: same-day titles that may describe one occasion.
+        for a, b in sorted(same_day_pairs(new) - same_day_pairs(old)):
+            print(f'- possible duplicate: {a} | {b} (merge in tools/generate.py if they are the same)')
     tables = {}
     for name, folder in TABLES.items():
         tables[name] = fetch(CALENDAR_RAW + folder + name)

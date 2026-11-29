@@ -3,7 +3,9 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
-typedef struct {int cal,group,rule,y,m,d,nth,weekday,offset,holiday; const char *title;} Event;
+/* primary: index of the same occasion in another category, or -1; the event is
+   left out on days its primary is shown. */
+typedef struct {int cal,group,rule,y,m,d,nth,weekday,offset,holiday,primary; const char *title;} Event;
 #include "tables.h"
 #include "sky.h"
 template<class T, size_t N>
@@ -134,6 +136,10 @@ void date_label(int cal,int j,int numeric,char *out,size_t size){
  else snprintf(buf,sizeof(buf),"%d %s %d",d.d,month,d.y);
  persian_text(buf,out,size);
 }
+static bool shadowed(const Event &e,int j,unsigned mask){
+ if(e.primary<0)return false;const Event &p=events[e.primary];
+ return (mask&(1u<<group_bits[p.group]))&&matches(&p,j);
+}
 void event_search(const char *query,int start,unsigned mask,char out[RP_TEXT]){
  out[0]=0;if(!query||!*query)return;
  for(int delta=0;delta<=366;delta++){
@@ -141,7 +147,7 @@ void event_search(const char *query,int start,unsigned mask,char out[RP_TEXT]){
   auto add=[&](const char *title){char date[150],buf[1200],line[1600];date_label(0,j,0,date,sizeof(date));
    snprintf(buf,sizeof(buf),"%s، %s · %d روز دیگر — %s",week[(j+2)%7],date,delta,title);
    persian_text(buf,line,sizeof(line));append(out,line);append(out,"\n");};
-  for(const Event& e:events)if((mask&(1u<<group_bits[e.group]))&&strstr(e.title,query)&&matches(&e,j))add(e.title);
+  for(const Event& e:events)if((mask&(1u<<group_bits[e.group]))&&strstr(e.title,query)&&matches(&e,j)&&!shadowed(e,j,mask))add(e.title);
   if(mask&256)for(const Reminder& r:reminders)if(reminder_matches(&r,j)&&strstr(r.title,query))add(r.title);
   if(strlen(out)>RP_TEXT-1600)break;
  }
@@ -167,7 +173,7 @@ void summary(int j,unsigned mask,char out[RP_TEXT]){
    char copy[RP_TEXT];snprintf(copy,sizeof(copy),"%s",private_titles);
    for(char *p=copy;*p;){char *next=strchr(p,'\n');if(next)*next=0;if(*p)event_line(p);if(!next)break;p=next+1;}
   }
-  for(const Event& e:events)if(e.group==g && matches(&e,j))event_line(e.title);
+  for(const Event& e:events)if(e.group==g && matches(&e,j)&&!shadowed(e,j,mask))event_line(e.title);
  }
  /* After the events, so a long day keeps its events and shortens the sky. */
  if(!(mask&NO_SKY))sky_summary(j,out);
