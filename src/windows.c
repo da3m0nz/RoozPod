@@ -389,6 +389,13 @@ static LRESULT CALLBACK field_proc(HWND w,UINT msg,WPARAM wp,LPARAM lp){
   if(!(wp==L'\r'&&slot>=0&&multi_line(field_ids[slot])))return 0;
  }
  LRESULT r=CallWindowProcW(edit_proc,w,msg,wp,lp);
+ /* An empty multi-line field shows its placeholder itself: Windows has none for them. */
+ if(msg==WM_SETFOCUS||msg==WM_KILLFOCUS)InvalidateRect(w,NULL,TRUE);
+ if(msg==WM_PAINT&&GetWindowTextLengthW(w)==0&&GetFocus()!=w){int slot=-1;for(int i=0;i<FIELD_COUNT;i++)if(fields[i]==w)slot=i;
+  const Part *a=slot>=0?field_part(field_ids[slot]):NULL;
+  if(a&&a->id==MEMO_FIELD){HDC dc=GetDC(w);RECT rc;GetClientRect(w,&rc);wchar_t hint[256];wide(a->text,hint,256);Palette p=theme();
+   HGDIOBJ old=SelectObject(dc,face(a->size,REGULAR));SetBkMode(dc,TRANSPARENT);SetTextColor(dc,rgb(p.faint));rc.left+=scale(4);rc.right-=scale(4);rc.top+=scale(2);
+   DrawTextW(dc,hint,-1,&rc,DT_RIGHT|DT_RTLREADING|DT_WORDBREAK|DT_NOPREFIX);SelectObject(dc,old);ReleaseDC(w,dc);}}
  if(msg==WM_KEYDOWN||msg==WM_KEYUP||msg==WM_CHAR||msg==WM_SETFOCUS||msg==WM_KILLFOCUS||msg==EM_SETSEL||msg==WM_PASTE||msg==WM_CUT)update_caret();
  return r;
 }
@@ -403,7 +410,7 @@ static void sync_fields(void){
   Box b=a->bounds;
   if(!fields[i]){
    bool multi=a->flags&1,rtl=a->id==QUERY_FIELD||a->id==TITLE_FIELD||a->id==CITY_FIELD||a->id==MEMO_FIELD;
-   DWORD style=WS_CHILD|WS_VISIBLE|WS_TABSTOP|(multi?ES_MULTILINE|ES_AUTOVSCROLL|ES_WANTRETURN|WS_VSCROLL:ES_AUTOHSCROLL)|
+   DWORD style=WS_CHILD|WS_VISIBLE|WS_TABSTOP|(multi?ES_MULTILINE|ES_AUTOVSCROLL|ES_WANTRETURN|(a->id==MEMO_FIELD?0:WS_VSCROLL):ES_AUTOHSCROLL)|
     (a->align==CENTER?ES_CENTER:rtl?ES_RIGHT:ES_LEFT);
    fields[i]=CreateWindowExW(rtl?WS_EX_RTLREADING:0,L"EDIT",L"",style,0,0,0,0,board,(HMENU)(INT_PTR)(300+i),instance,NULL);
    edit_proc=(WNDPROC)SetWindowLongPtrW(fields[i],GWLP_WNDPROC,(LONG_PTR)field_proc);

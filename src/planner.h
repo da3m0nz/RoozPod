@@ -597,8 +597,9 @@ static int memos_page(unsigned mask,int y){
  y+=52;
  int ids[MAX_MEMOS],n=0;for(int i=0;i<MAX_MEMOS;i++)if(memos[i].text[0])ids[n++]=i;
  section(&y,"یادداشت‌ها");
- if(!n){card(box(MARGIN,y,CONTENT,ROW));
-  text(box(MARGIN+INSET,y,CONTENT-2*INSET,ROW),"هنوز یادداشتی ندارید. با «روی دسکتاپ»، یادداشت کنار کارهایتان می‌ماند.",FOOTNOTE,REGULAR,MUTED,LEADING);return y+ROW;}
+ if(!n){int top=y;card(box(MARGIN,y,CONTENT,0));int ci=planner.count-1;y+=12;
+  Part *t=wrapped(MARGIN+INSET,y,CONTENT-2*INSET,"هنوز یادداشتی ندارید. با «روی دسکتاپ»، یادداشت به‌صورت برگهٔ چسبان کنار کارهایتان می‌ماند.",FOOTNOTE,MUTED);
+  y+=t->bounds.h+12;planner.parts[ci].bounds.h=y-top;return y;}
  enum { PER_PAGE=3 };
  if(v->memo_page*PER_PAGE>=n)v->memo_page=0;
  int from=v->memo_page*PER_PAGE,to=from+PER_PAGE<n?from+PER_PAGE:n;
