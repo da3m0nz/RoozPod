@@ -100,7 +100,7 @@ static const wchar_t runkey[]=L"Software\\Microsoft\\Windows\\CurrentVersion\\Ru
 static void refresh(int force);
 static void board_layout(void);
 static int save_plan(void){
- DWORD v=planner.appearance|(planner.alert<<8)|((DWORD)planner.city<<9)|((DWORD)planner.method<<17)|((DWORD)planner.asr<<20)|((DWORD)planner.prayer_off<<21)|((DWORD)planner.azan<<22)|((DWORD)planner.no_update_check<<23)|((DWORD)planner.board_alpha<<24)|((DWORD)planner.hover_alpha<<26);
+ DWORD v=planner.appearance|(planner.alert<<8)|((DWORD)planner.city<<9)|((DWORD)planner.method<<17)|((DWORD)planner.asr<<20)|((DWORD)planner.prayer_off<<21)|((DWORD)planner.azan<<22)|((DWORD)planner.no_update_check<<23)|((DWORD)planner.board_alpha<<24)|((DWORD)planner.hover_alpha<<26)|((DWORD)planner.no_hotkey<<28);
  return RegSetKeyValueW(HKEY_CURRENT_USER,feed_key,L"Planner",REG_DWORD,&v,sizeof(v))==ERROR_SUCCESS &&
   RegSetKeyValueW(HKEY_CURRENT_USER,feed_key,L"Reminders",REG_BINARY,reminders,sizeof(reminders))==ERROR_SUCCESS;
 }
@@ -112,9 +112,10 @@ static int startup(int enable){
 }
 static void restore_plan(void){
  DWORD n=sizeof(reminders),v=setting(feed_key,L"Planner",0);planner.appearance=(v&255)%3;planner.alert=(v>>8)&1;
- planner.city=(int)((v>>9)&255)%CITY_COUNT;planner.method=(int)((v>>17)&7)%METHOD_COUNT;planner.asr=(v>>20)&1;planner.prayer_off=(v>>21)&1;planner.azan=(v>>22)&1;planner.no_update_check=(v>>23)&1;planner.board_alpha=(v>>24)&3;planner.hover_alpha=(v>>26)&3;
+ planner.city=(int)((v>>9)&255)%CITY_COUNT;planner.method=(int)((v>>17)&7)%METHOD_COUNT;planner.asr=(v>>20)&1;planner.prayer_off=(v>>21)&1;planner.azan=(v>>22)&1;planner.no_update_check=(v>>23)&1;planner.board_alpha=(v>>24)&3;planner.hover_alpha=(v>>26)&3;planner.no_hotkey=(v>>28)&1;
  planner.login=RegGetValueW(HKEY_CURRENT_USER,runkey,L"RoozPod",RRF_RT_REG_SZ,NULL,NULL,NULL)==ERROR_SUCCESS;
  if(RegGetValueW(HKEY_CURRENT_USER,feed_key,L"Reminders",RRF_RT_REG_BINARY,NULL,reminders,&n)!=ERROR_SUCCESS||n!=sizeof(reminders))memset(reminders,0,sizeof(reminders));
+ reminders_loaded();
 }
 static int clipboard_text(const char *s){
  wchar_t w[256];wide(s,w,256);size_t n=(wcslen(w)+1)*sizeof(wchar_t);HGLOBAL mem=GlobalAlloc(GMEM_MOVEABLE,n);
@@ -141,7 +142,34 @@ static int save_feeds(const char *urls){
 }
 static void open_url(const char *url){wchar_t w[512];wide(url,w,512);ShellExecuteW(NULL,L"open",w,NULL,NULL,SW_SHOWNORMAL);}
 static void quit_app(void){DestroyWindow(owner);}
-static Platform desktop={save_plan,startup,clipboard_text,notify_user,set_mask,save_feeds,open_url,quit_app};
+/* Ctrl+Alt+R opens or closes the calendar from anywhere. */
+static void apply_hotkey(void){
+ UnregisterHotKey(owner,1);
+ if(!planner.no_hotkey)RegisterHotKey(owner,1,MOD_CONTROL|MOD_ALT|0x4000 /* MOD_NOREPEAT */,'R');
+}
+/* The common open and save dialogs, loaded when first needed. */
+static bool dialog_open;   /* the board stays open while a dialog has the focus */
+static int file_dialog(bool save,wchar_t path[MAX_PATH]){
+ HMODULE m=LoadLibraryW(L"comdlg32.dll");if(!m)return -1;
+ BOOL (WINAPI *run)(OPENFILENAMEW*)=(BOOL (WINAPI*)(OPENFILENAMEW*))(void*)GetProcAddress(m,save?"GetSaveFileNameW":"GetOpenFileNameW");if(!run)return -1;
+ OPENFILENAMEW o={0};o.lStructSize=sizeof(o);o.hwndOwner=board;o.lpstrFilter=L"Text (*.txt)\0*.txt\0All files\0*.*\0";
+ o.lpstrFile=path;o.nMaxFile=MAX_PATH;o.lpstrDefExt=L"txt";o.Flags=OFN_NOCHANGEDIR|(save?OFN_OVERWRITEPROMPT|OFN_PATHMUSTEXIST:OFN_FILEMUSTEXIST);
+ dialog_open=true;BOOL ok=run(&o);dialog_open=false;SetForegroundWindow(board);
+ return ok?1:0;
+}
+static int export_text(const char *utf8){
+ wchar_t path[MAX_PATH]=L"RoozPod-reminders.txt";int r=file_dialog(true,path);if(r<=0)return r;
+ FILE *f=_wfopen(path,L"wb");if(!f)return -1;
+ size_t n=strlen(utf8);bool ok=fwrite(utf8,1,n,f)==n;return fclose(f)==0&&ok?1:-1;
+}
+static int import_text(char *out,size_t cap){
+ wchar_t path[MAX_PATH]=L"";int r=file_dialog(false,path);if(r<=0)return r;
+ FILE *f=_wfopen(path,L"rb");if(!f)return -1;
+ size_t n=fread(out,1,cap-1,f);fclose(f);out[n]=0;
+ if(n>=3&&(unsigned char)out[0]==0xEF&&(unsigned char)out[1]==0xBB&&(unsigned char)out[2]==0xBF)memmove(out,out+3,n-2);   /* byte order mark */
+ return 1;
+}
+static Platform desktop={save_plan,startup,clipboard_text,notify_user,set_mask,save_feeds,open_url,quit_app,apply_hotkey,export_text,import_text};
 
 /* ---------- painting ---------- */
 /* Text fields cannot be translucent, so they paint their background with a
@@ -454,7 +482,7 @@ static void hide_board(void){
 /* Rolls a date-picker column and animates it. */
 static void roll(int i,int steps,int click_y){
  planner.now_ms=GetTickCount();
- if(click_y>=0)wheel_click(i,click_y);else wheel_step(planner.parts[i].id-WHEEL_FIRST,steps);
+ if(click_y>=0)wheel_click(i,click_y);else wheel_roll(planner.parts[i].id,steps);
  board_layout();SetTimer(board,7,10,NULL);
 }
 static void track_mouse(HWND w,LPARAM lp){
@@ -464,7 +492,7 @@ static LRESULT CALLBACK board_proc(HWND w,UINT msg,WPARAM wp,LPARAM lp){
  switch(msg){
  case WM_ERASEBKGND:return 1;
  case WM_PAINT:{PAINTSTRUCT ps;HDC dc=BeginPaint(w,&ps);paint_window(w,dc);EndPaint(w,&ps);return 0;}
- case WM_ACTIVATE:if(LOWORD(wp)==WA_INACTIVE)hide_board();return 0;
+ case WM_ACTIVATE:if(LOWORD(wp)==WA_INACTIVE&&!dialog_open)hide_board();return 0;
  case WM_TIMER:
   if(wp==7){planner.now_ms=GetTickCount();InvalidateRect(w,NULL,FALSE);if(!wheel_animating())KillTimer(w,7);return 0;}
   if(wp==3){planner.caret_on=!planner.caret_on;InvalidateRect(w,NULL,FALSE);return 0;}
@@ -573,6 +601,9 @@ static LRESULT CALLBACK notice_proc(HWND w,UINT msg,WPARAM wp,LPARAM lp){
  case WM_PAINT:{PAINTSTRUCT ps;HDC dc=BeginPaint(w,&ps);paint_window(w,dc);EndPaint(w,&ps);return 0;}
  case WM_MOUSEACTIVATE:return MA_NOACTIVATE;
  case WM_LBUTTONUP:KillTimer(w,1);ShowWindow(w,SW_HIDE);
+  if(notice_snoozable(notice_kind)){
+   int h=notice_page(&measure_canvas,notice_kind,notice_title,notice_detail,theme(),false);
+   if(inside(snooze_box(h),unscale(GET_X_LPARAM(lp)),unscale(GET_Y_LPARAM(lp)))){snooze_notice(notice_title,notice_detail);return 0;}}
   if(!strcmp(notice_kind,"نسخهٔ تازه"))open_url(releases_url);else open_board(MONTH);return 0;
  case WM_SETCURSOR:SetCursor(LoadCursor(NULL,IDC_HAND));return TRUE;
  case WM_TIMER:{
@@ -678,6 +709,7 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM wp,LPARAM lp){
  if(recreated&&m==recreated&&w==owner){trayadd();return 0;}
  switch(m){
  case WM_APP+2:finish_feed((FeedJob*)lp);refresh(1);return 0;
+ case WM_HOTKEY:if(IsWindowVisible(board)&&anim_dir>=0)hide_board();else open_board(MONTH);return 0;
  case WM_APP+3:{char *body=(char*)lp;if(release_checked(body)){if(IsWindowVisible(board))board_layout();announce_update(desktop);}free(body);return 0;}
  case WM_ERASEBKGND:return 1;
  case WM_PAINT:if(w==pop){PAINTSTRUCT ps;HDC dc=BeginPaint(w,&ps);paint_window(w,dc);EndPaint(w,&ps);return 0;}break;
@@ -753,6 +785,7 @@ int WINAPI wWinMain(HINSTANCE h,HINSTANCE prev,LPWSTR cmd,int show){
  board=CreateWindowExW(WS_EX_TOOLWINDOW|WS_EX_TOPMOST|WS_EX_LAYERED|WS_EX_CONTROLPARENT,L"RoozPodBoard",L"روزپاد",WS_POPUP|WS_CLIPCHILDREN,0,0,0,0,owner,NULL,h,NULL);
  tray.cbSize=sizeof(tray);tray.hWnd=owner;tray.uID=1;tray.uFlags=NIF_MESSAGE|NIF_ICON|NIF_TIP;tray.uCallbackMessage=TRAY;
  StringCchCopyW(tray.szTip,128,L"روزپاد");tray.hIcon=LoadIconW(h,MAKEINTRESOURCEW(101));
+ apply_hotkey();
  recreated=RegisterWindowMessageW(L"TaskbarCreated");trayadd();SetTimer(owner,1,10000,NULL);SetTimer(owner,4,20000,NULL);   /* first release check after 20 s, then daily */
  /* "RoozPod.exe --show month" opens a page at launch, for screenshots and checks. */
  const wchar_t *flag=cmd?wcsstr(cmd,L"--show "):NULL;

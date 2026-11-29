@@ -210,10 +210,13 @@ static int details_block(Canvas *c,int x,int y,int w,const char *text,Palette p,
    with the day tile, what kind of notice it is, the title and a detail line. */
 enum { NOTICE_WIDTH=340 };
 static void day_two_digits(int j,char out[32]);
+/* Reminder notices carry a "later" button. */
+static bool notice_snoozable(const char *kind){return kind&&!strncmp(kind,"یادآور",strlen("یادآور"));}
+static Box snooze_box(int height){return box(MARGIN,height-14-28,112,28);}
 static int notice_page(Canvas *c,const char *kind,const char *title,const char *detail,Palette p,bool draw){
  int text_x=MARGIN,text_w=NOTICE_WIDTH-2*MARGIN-56;
  int th=type(c,box(text_x,0,text_w,0),title,BODY,BOLD,p.ink,LEADING,true);if(th<22)th=22;
- int height=14+20+th+(detail&&*detail?22:0)+14;if(height<76)height=76;
+ int height=14+20+th+(detail&&*detail?22:0)+14;if(notice_snoozable(kind))height+=38;if(height<76)height=76;
  if(!draw)return height;
  backdrop(c,box(0,0,NOTICE_WIDTH,height),p);
  fill(c,box(0,0,NOTICE_WIDTH,height),0,with_alpha(p.paper,p.dark?60:70));
@@ -226,6 +229,8 @@ static int notice_page(Canvas *c,const char *kind,const char *title,const char *
  type(c,box(text_x,y,text_w-14,20),kind,CAPTION,BOLD,p.muted,LEADING,false);y+=20;
  type(c,box(text_x,y,text_w,th),title,BODY,BOLD,p.ink,LEADING,true);y+=th;
  if(detail&&*detail)type(c,box(text_x,y+2,text_w,20),detail,FOOTNOTE,REGULAR,p.muted,LEADING,false);
+ if(notice_snoozable(kind)){Box b=snooze_box(height);fill(c,b,14,p.glass);rim(c,b,14,p.glassEdge);
+  type(c,b,"۱۰ دقیقهٔ بعد",FOOTNOTE,BOLD,p.accent,CENTER,false);}
  return height;
 }
 

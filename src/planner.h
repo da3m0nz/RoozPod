@@ -22,7 +22,8 @@ enum {
  OPEN_SOURCES, QUIT_APP, TODAY_INPUT,
  QUERY_FIELD, TITLE_FIELD, CLOCK_FIELD, DATE_FIELD, FEEDS_FIELD,
  OPEN_PRAYER, OPEN_CITIES, PRAYER_SWITCH, AZAN_SWITCH, CITY_FIELD, UPDATE_SWITCH, GET_UPDATE,
- BOARD_ALPHA_FIRST=220, HOVER_ALPHA_FIRST=224, WHEEL_FIRST=230,   /* date picker columns: day, month, year */
+ BOARD_ALPHA_FIRST=220, HOVER_ALPHA_FIRST=224, WHEEL_FIRST=230,   /* date pickers: 3 columns (day, month, year) each */
+ MODE_FIRST=240, LEAD_FIRST=244, HOTKEY_SWITCH=248, EXPORT_NOTES=249, IMPORT_NOTES=250, TODAY_INPUT2=251,
  THEME_FIRST=40, COPY_CAL_FIRST=44, REPEAT_FIRST=48, SOURCE_FIRST=52,
  DAY_FIRST=60, OPTION_FIRST=100, DELETE_FIRST=120, METHOD_FIRST=200, ASR_FIRST=210, CITY_FIRST=300, ACTION_LIMIT=500
 };
@@ -54,8 +55,11 @@ typedef struct {
  int focus,focus_id;      /* part with keyboard focus (-1 none) and its action id, kept across layouts */
  char update_tag[32];     /* newer release found on GitHub, e.g. "v1.2.0" */
  char city_query[128];
- int note_day,conv_day;   /* dates in the reminder and converter pickers (day numbers) */
- int wheel_col,wheel_dir; /* last column that rolled and its direction, for the animation */
+ int note_day,conv_day,conv_day2;   /* dates in the reminder, converter and distance pickers (day numbers) */
+ int diff_mode;           /* converter page: 0 convert, 1 distance between two dates */
+ int lead;                /* early alert for a new reminder: 0 none, 1 an hour, 2 a day */
+ int no_hotkey;           /* Ctrl+Alt+R (Control-Option-R on the Mac) does not open the calendar */
+ int wheel_id,wheel_dir;  /* last column that rolled and its direction, for the animation */
  long anim_start,now_ms;  /* milliseconds; the backend sets now_ms before painting */
  int max_height;          /* tallest window the screen allows, set by the backend (0 = no limit) */
  char feedback[256],query[256],date_input[64],result[RP_TEXT],details[RP_TEXT];
@@ -64,6 +68,7 @@ static Planner planner;
 static Canvas *measure;    /* set by the backend before planner_layout() */
 
 static const char *repeats[]={"یک‌بار","هر ماه","هر سال"};
+static const char *leads[]={"سر وقت","۱ ساعت قبل","۱ روز قبل"};
 static const char *appearances[]={"خودکار","روشن","تیره"};
 static const char *page_titles[]={"تقویم","جست‌وجو","یادآور","تبدیل","تنظیمات","تقویم‌ها","رویدادها","تقویم‌های شخصی","اوقات شرعی","انتخاب شهر"};
 static char draft_title[256],draft_clock[32]="۰۹:۰۰",draft_feeds[MAX_FEEDS*(URL_BYTES+2)];
@@ -158,9 +163,10 @@ static void nav_row(int *y,int id,const char *label){
 /* ---------- date picker ---------- */
 /* Three rolling columns (day, month, year) in the page's calendar, like
    the wheels of iOS: scroll, click the next or previous value, or use the
-   arrow keys. Days follow the month's length and wrap; so do months. */
+   arrow keys. Days follow the month's length and wrap; so do months.
+   Picker 0 is the page's date; picker 1 the second date of the distance calculator. */
 enum { WHEEL_ROW=30, WHEEL_ROWS=3, WHEEL_MS=170 };
-static int *picker_day(void){return planner.page==CONVERT?&planner.conv_day:&planner.note_day;}
+static int *picker_ref(int k){return k?&planner.conv_day2:planner.page==CONVERT?&planner.conv_day:&planner.note_day;}
 static int picker_cal(void){return planner.page==CONVERT?planner.source:PERSIAN;}
 static int month_length(int cal,int y,int m){int n=31;while(n>28&&!to_day(cal,(Date){y,m,n}))n--;return n;}
 static void month_name(int cal,int y,int m,char *out,size_t n){
@@ -169,17 +175,19 @@ static void month_name(int cal,int y,int m,char *out,size_t n){
  if(a&&b&&b>a){*b=0;snprintf(out,n,"%s",a+1);}else snprintf(out,n,"%s",label);
 }
 /* The value `steps` away from the current one in a column, as a date (0 if out of range). */
-static int wheel_shift(int col,int steps){
- int cal=picker_cal();Date d=from_day(cal,*picker_day());if(!d.y)return 0;
+static int wheel_shift(int k,int col,int steps){
+ int cal=picker_cal();Date d=from_day(cal,*picker_ref(k));if(!d.y)return 0;
  if(col==0){int len=month_length(cal,d.y,d.m);d.d=((d.d-1+steps)%len+len)%len+1;}
  else if(col==1){d.m=((d.m-1+steps)%12+12)%12+1;}
  else d.y+=steps;
  int len=month_length(cal,d.y,d.m);if(d.d>len)d.d=len;
  return to_day(cal,d);
 }
-static void wheel_step(int col,int steps){
- if(!steps)return;int j=wheel_shift(col,steps);if(!j)return;
- *picker_day()=j;planner.wheel_col=col;planner.wheel_dir=steps>0?1:-1;planner.anim_start=planner.now_ms;
+/* Rolls the column with action id `id` by `steps` rows. */
+static void wheel_roll(int id,int steps){
+ int k=(id-WHEEL_FIRST)/3,col=(id-WHEEL_FIRST)%3;
+ if(!steps)return;int j=wheel_shift(k,col,steps);if(!j)return;
+ *picker_ref(k)=j;planner.wheel_id=id;planner.wheel_dir=steps>0?1:-1;planner.anim_start=planner.now_ms;
 }
 static void wheel_label(int col,int j,char *out,size_t n){
  int cal=picker_cal();Date d=from_day(cal,j);char raw[16];
@@ -187,25 +195,25 @@ static void wheel_label(int col,int j,char *out,size_t n){
  snprintf(raw,sizeof(raw),"%d",col==0?d.d:d.y);persian_text(raw,out,n);
 }
 static bool wheel_animating(void){return planner.now_ms-planner.anim_start<WHEEL_MS;}
-static void picker(int *y){
+static void picker(int *y,int k){
  int cw[3]={70,CONTENT-2*INSET-70-96-16,96};   /* day, month, year widths */
  Box band=box(MARGIN+INSET-4,*y+WHEEL_ROW*(WHEEL_ROWS/2),CONTENT-2*INSET+8,WHEEL_ROW);
  add(TRACK,0,band);
  int x=WIDTH-MARGIN-INSET;
  for(int col=0;col<3;col++){
-  x-=cw[col];Part *p=add(WHEEL,WHEEL_FIRST+col,box(x,*y,cw[col],WHEEL_ROW*WHEEL_ROWS));
-  static const char *names[]={"روز","ماه","سال"};char value[64];wheel_label(col,*picker_day(),value,sizeof(value));
+  x-=cw[col];Part *p=add(WHEEL,WHEEL_FIRST+3*k+col,box(x,*y,cw[col],WHEEL_ROW*WHEEL_ROWS));
+  static const char *names[]={"روز","ماه","سال"};char value[64];wheel_label(col,*picker_ref(k),value,sizeof(value));
   snprintf(p->text,sizeof(p->text),"%s: %s",names[col],value);x-=8;
  }
  *y+=WHEEL_ROW*WHEEL_ROWS;
 }
 static void paint_wheel(Canvas *c,Palette p,const Part *a){
- int col=a->id-WHEEL_FIRST;Box b=a->bounds;int mid=b.y+b.h/2;
+ int k=(a->id-WHEEL_FIRST)/3,col=(a->id-WHEEL_FIRST)%3;Box b=a->bounds;int mid=b.y+b.h/2;
  float shift=0;
- if(col==planner.wheel_col&&wheel_animating()){float t=(planner.now_ms-planner.anim_start)/(float)WHEEL_MS;shift=planner.wheel_dir*(1-t)*(1-t)*WHEEL_ROW;}
- for(int k=-2;k<=2;k++){
-  int j=wheel_shift(col,k);if(!j)continue;
-  int cy=mid+k*WHEEL_ROW+(int)shift;if(cy<b.y-WHEEL_ROW/2||cy>b.y+b.h+WHEEL_ROW/2)continue;
+ if(a->id==planner.wheel_id&&wheel_animating()){float t=(planner.now_ms-planner.anim_start)/(float)WHEEL_MS;shift=planner.wheel_dir*(1-t)*(1-t)*WHEEL_ROW;}
+ for(int r=-2;r<=2;r++){
+  int j=wheel_shift(k,col,r);if(!j)continue;
+  int cy=mid+r*WHEEL_ROW+(int)shift;
   float dist=fabsf((cy-mid)/(float)WHEEL_ROW);if(dist>1.4f)continue;
   char label[64];wheel_label(col,j,label,sizeof(label));
   bool centre=dist<.5f;int color=centre?p.ink:mix_color(p.muted,p.paper,dist>1?.45f:.1f);
@@ -215,16 +223,31 @@ static void paint_wheel(Canvas *c,Palette p,const Part *a){
 /* A click on a column: the row clicked becomes the value. */
 static void wheel_click(int i,int y){
  const Part *a=&planner.parts[i];int mid=a->bounds.y+a->bounds.h/2;
- int rows=(y-mid+(y>mid?WHEEL_ROW/2:-WHEEL_ROW/2))/WHEEL_ROW;wheel_step(a->id-WHEEL_FIRST,rows);
+ int rows=(y-mid+(y>mid?WHEEL_ROW/2:-WHEEL_ROW/2))/WHEEL_ROW;wheel_roll(a->id,rows);
 }
-/* The picker's date in words, with its weekday and distance from today. */
-static void picker_caption(char *out,size_t n){
- int j=*picker_day(),cal=picker_cal();char date[128],weekday[64]="",rel[64],buf[RP_TEXT];
+/* A picker's date in words, with its weekday and distance from today. */
+static void picker_caption(int k,char *out,size_t n){
+ int j=*picker_ref(k),cal=picker_cal();char date[128],weekday[64]="",rel[64],buf[RP_TEXT];
  summary(j,0,buf);sscanf(buf,"%63[^\n]",weekday);date_label(cal,j,0,date,sizeof(date));
  int delta=j-today();
- if(delta==0)snprintf(rel,sizeof(rel),"امروز");else if(delta==1)snprintf(rel,sizeof(rel),"فردا");
+ if(delta==0)snprintf(rel,sizeof(rel),"امروز");else if(delta==1)snprintf(rel,sizeof(rel),"فردا");else if(delta==-1)snprintf(rel,sizeof(rel),"دیروز");
  else{char raw[64];snprintf(raw,sizeof(raw),"%d روز %s",abs(delta),delta>0?"دیگر":"پیش");persian_text(raw,rel,sizeof(rel));}
  snprintf(out,n,"%s، %s · %s",weekday,date,rel);
+}
+/* A picker in its own card, with the caption under it. */
+static void picker_card(int *y,int k){
+ int top=*y;card(box(MARGIN,*y,CONTENT,0));int ci=planner.count-1;*y+=8;picker(y,k);
+ char line[256];picker_caption(k,line,sizeof(line));
+ text(box(MARGIN+INSET,*y+4,CONTENT-2*INSET,24),line,FOOTNOTE,BOLD,ACCENT,CENTER);*y+=36;
+ planner.parts[ci].bounds.h=*y-top;
+}
+/* Whole years, months and days from a to b in a calendar, as people count ages. */
+static void ymd_between(int cal,int a,int b,int *years,int *months,int *days){
+ if(a>b){int t=a;a=b;b=t;}
+ Date x=from_day(cal,a),z=from_day(cal,b);
+ *years=z.y-x.y;*months=z.m-x.m;*days=z.d-x.d;
+ if(*days<0){(*months)--;int pm=z.m-1,py=z.y;if(pm<1){pm=12;py--;}*days+=month_length(cal,py,pm);}
+ if(*months<0){(*years)--;*months+=12;}
 }
 
 /* ---------- pages ---------- */
@@ -414,13 +437,10 @@ static int notes_page(unsigned mask,int y){
  Planner *v=&planner;(void)mask;
  char date[128],line[256];
  text(box(MARGIN,y-2,CONTENT,30),"یادآور تازه",TITLE,SERIF,INK,LEADING);
- y+=40;
- {int top=y;card(box(MARGIN,y,CONTENT,0));int ci=planner.count-1;y+=8;
-  picker(&y);picker_caption(line,sizeof(line));
-  text(box(MARGIN+INSET,y+4,CONTENT-2*INSET,24),line,FOOTNOTE,BOLD,ACCENT,CENTER);y+=36;
-  planner.parts[ci].bounds.h=y-top;}
+ y+=40;(void)line;
+ picker_card(&y,0);
  y+=12;
- int top=y;card(box(MARGIN,y,CONTENT,3*ROW));
+ int top=y;card(box(MARGIN,y,CONTENT,4*ROW));
  text(box(WIDTH-MARGIN-INSET-60,y,60,ROW),"عنوان",BODY,REGULAR,INK,LEADING);
  Part *f=add(EDIT,TITLE_FIELD,box(MARGIN+INSET,y+10,CONTENT-2*INSET-70,24));snprintf(f->text,sizeof(f->text),"مثلاً تمدید بیمه");
  y+=ROW;rule(y);
@@ -430,7 +450,10 @@ static int notes_page(unsigned mask,int y){
  y+=ROW;rule(y);
  text(box(WIDTH-MARGIN-INSET-60,y,60,ROW),"تکرار",BODY,REGULAR,INK,LEADING);
  segmented(box(MARGIN+INSET,y+7,190,30),REPEAT_FIRST,3,repeats,v->repeat);
- y=top+3*ROW+12;
+ y+=ROW;rule(y);
+ text(box(WIDTH-MARGIN-INSET-60,y,60,ROW),"هشدار",BODY,REGULAR,INK,LEADING);
+ segmented(box(MARGIN+INSET,y+7,230,30),LEAD_FIRST,3,leads,v->lead);
+ y=top+4*ROW+12;
  button(SAVE_NOTE,box(MARGIN,y,CONTENT,40),"افزودن یادآور",PROMINENT);
  y+=52;
  int ids[MAX_REMINDERS],n=0;
@@ -439,9 +462,9 @@ static int notes_page(unsigned mask,int y){
  if(!n){
   card(box(MARGIN,y,CONTENT,ROW));
   text(box(MARGIN+INSET,y,CONTENT-2*INSET,ROW),"هنوز یادآوری ندارید.",FOOTNOTE,REGULAR,MUTED,LEADING);
-  return y+ROW;
- }
- enum { PER_PAGE=4 };
+  y+=ROW;
+ }else{
+ enum { PER_PAGE=3 };
  if(v->note_page*PER_PAGE>=n)v->note_page=0;
  int from=v->note_page*PER_PAGE,to=from+PER_PAGE<n?from+PER_PAGE:n;
  card(box(MARGIN,y,CONTENT,(to-from)*54));
@@ -449,7 +472,8 @@ static int notes_page(unsigned mask,int y){
   Reminder *r=&reminders[ids[k]];
   if(k>from)rule(y);
   char when[300],raw[300];date_label(PERSIAN,r->day,0,date,sizeof(date));
-  snprintf(raw,sizeof(raw),"%s · %02d:%02d · %s",date,r->minute/60,r->minute%60,repeats[r->repeat]);persian_text(raw,when,sizeof(when));
+  int lead=r->lead>=0&&r->lead<=2?r->lead:0;
+  snprintf(raw,sizeof(raw),"%s · %02d:%02d · %s%s%s",date,r->minute/60,r->minute%60,repeats[r->repeat],lead?" · هشدار ":"",lead?leads[lead]:"");persian_text(raw,when,sizeof(when));
   text(box(MARGIN+INSET+44,y+6,CONTENT-2*INSET-44,24),r->title,BODY,BOLD,INK,LEADING);
   text(box(MARGIN+INSET+44,y+30,CONTENT-2*INSET-44,18),when,CAPTION,REGULAR,MUTED,LEADING);
   Part *del=icon_button(DELETE_FIRST+ids[k],box(MARGIN+8,y+11,32,32),ICON_TRASH,"حذف یادآور");del->role=RED;
@@ -459,19 +483,58 @@ static int notes_page(unsigned mask,int y){
   char more[96],fa[160];snprintf(more,sizeof(more),"صفحهٔ %d از %d · بعدی",v->note_page+1,(n+PER_PAGE-1)/PER_PAGE);persian_text(more,fa,sizeof(fa));
   button(MORE_NOTES,box(MARGIN,y+6,CONTENT,28),fa,LINK);y+=34;
  }
- return y;
+ }
+ /* Backup: all reminders to a text file and back, e.g. for a new computer. */
+ y+=14;{int w2=(CONTENT-8)/2;
+ if(n)button(EXPORT_NOTES,box(WIDTH-MARGIN-w2,y,w2,32),"ذخیرهٔ پشتیبان در فایل",PLAIN);
+ button(IMPORT_NOTES,box(MARGIN,y,w2,32),"بازیابی از فایل",PLAIN);}
+ return y+32;
+}
+
+/* Distance between two dates: days, weeks, and years-months-days (an age). */
+static int distance_section(int y){
+ Planner *v=&planner;
+ picker_card(&y,0);y+=12;
+ text(box(MARGIN+INSET+70,y,CONTENT-2*INSET-70,20),"تا تاریخ",CAPTION,BOLD,MUTED,LEADING);
+ button(TODAY_INPUT2,box(MARGIN,y-4,70,26),"امروز",LINK);
+ y+=24;
+ picker_card(&y,1);y+=12;
+ int a=v->conv_day,b=v->conv_day2,days=abs(b-a),yy,mm,dd;ymd_between(v->source,a,b,&yy,&mm,&dd);
+ char raw[3][160],fa[3][240];
+ snprintf(raw[0],sizeof(raw[0]),"%d روز",days);
+ if(days%7)snprintf(raw[1],sizeof(raw[1]),"%d هفته و %d روز",days/7,days%7);else snprintf(raw[1],sizeof(raw[1]),"%d هفته",days/7);
+ {char *s=raw[2];size_t n=sizeof(raw[2]);s[0]=0;
+  int parts[3]={yy,mm,dd};const char *units[3]={"سال","ماه","روز"};int shown=0,last=-1;
+  for(int i=0;i<3;i++)if(parts[i])last=i;
+  for(int i=0;i<3;i++)if(parts[i]){size_t l=strlen(s);snprintf(s+l,n-l,"%s%d %s",shown?(i==last?" و ":"، "):"",parts[i],units[i]);shown++;}
+  if(!shown)snprintf(s,n,"همان روز");}
+ for(int i=0;i<3;i++)persian_text(raw[i],fa[i],sizeof(fa[i]));
+ static const char *labels[]={"فاصله","به هفته","به سال و ماه"};
+ card(box(MARGIN,y,CONTENT,3*ROW));
+ for(int i=0;i<3;i++){
+  if(i)rule(y);
+  text(box(WIDTH-MARGIN-INSET-100,y,100,ROW),labels[i],BODY,REGULAR,MUTED,LEADING);
+  text(box(MARGIN+INSET,y,CONTENT-2*INSET-104,ROW),fa[i],HEADLINE,BOLD,i?INK:ACCENT,TRAILING);
+  y+=ROW;
+ }
+ text(box(MARGIN,y+8,CONTENT,20),"برای حساب سن، تاریخ تولد را در «از تاریخ» بگذارید.",CAPTION,REGULAR,MUTED,CENTER);
+ return y+30;
 }
 
 static int convert_page(unsigned mask,int y){
  Planner *v=&planner;(void)mask;
- section(&y,"تقویم مبدأ");y-=4;
+ static const char *modes[]={"تبدیل تاریخ","فاصلهٔ دو تاریخ"};
+ segmented(box(MARGIN,y,CONTENT,32),MODE_FIRST,2,modes,v->diff_mode);
+ y+=48;
+ section(&y,v->diff_mode?"تقویم":"تقویم مبدأ");y-=4;
  static const char *cals[]={"شمسی","میلادی","قمری"};
  segmented(box(MARGIN,y,CONTENT,32),SOURCE_FIRST,3,cals,v->source);
  y+=44;
- text(box(MARGIN+INSET+70,y,CONTENT-2*INSET-70,20),"تاریخ",CAPTION,BOLD,MUTED,LEADING);
+ text(box(MARGIN+INSET+70,y,CONTENT-2*INSET-70,20),v->diff_mode?"از تاریخ":"تاریخ",CAPTION,BOLD,MUTED,LEADING);
  button(TODAY_INPUT,box(MARGIN,y-4,70,26),"امروز",LINK);
  y+=24;
- {int top=y;card(box(MARGIN,y,CONTENT,0));int ci=planner.count-1;y+=8;picker(&y);y+=8;planner.parts[ci].bounds.h=y-top;}
+ if(v->diff_mode)return distance_section(y);
+ {int top=y;card(box(MARGIN,y,CONTENT,0));int ci=planner.count-1;y+=8;picker(&y,0);y+=8;planner.parts[ci].bounds.h=y-top;}
  y+=12;
  numeric_date(v->source,v->conv_day,v->date_input);
  char out[RP_TEXT];convert(v->source,v->date_input,out);
@@ -513,9 +576,14 @@ static int general_page(unsigned mask,int y){
  segmented(box(MARGIN+INSET-6,y+8,170,30),HOVER_ALPHA_FIRST,4,opacity,v->hover_alpha);
  y+=ROW+4+16;
  section(&y,"سیستم");
- card(box(MARGIN,y,CONTENT,2*ROW));
+ card(box(MARGIN,y,CONTENT,3*ROW));
  switch_row(&y,LOGIN_SWITCH,"اجرا هنگام ورود به سیستم",v->login,true);rule(y);
- switch_row(&y,ALERT_SWITCH,"اعلان ۱۰ دقیقه پیش از قرار",v->alert,true);
+ switch_row(&y,ALERT_SWITCH,"اعلان ۱۰ دقیقه پیش از قرار",v->alert,true);rule(y);
+#ifdef __APPLE__
+ switch_row(&y,HOTKEY_SWITCH,"باز کردن تقویم با ⌃⌥R",!v->no_hotkey,true);
+#else
+ switch_row(&y,HOTKEY_SWITCH,"باز کردن تقویم با Ctrl+Alt+R",!v->no_hotkey,true);
+#endif
  y+=16;
  section(&y,"تقویم و رویداد");
  card(box(MARGIN,y,CONTENT,2*ROW));
@@ -855,7 +923,7 @@ static const char *add_reminder(const char *title,const char *clock){
  int m=clock_minute(clock);
  if(!title[0]||strlen(title)>=sizeof(reminders[0].title)||m<0)return "عنوان و ساعت معتبر وارد کنید.";
  for(int i=0;i<MAX_REMINDERS;i++)if(!reminders[i].title[0]){
-  Reminder *r=&reminders[i];r->day=planner.note_day?planner.note_day:planner.day;r->minute=m;r->repeat=planner.repeat;r->last=0;
+  Reminder *r=&reminders[i];r->day=planner.note_day?planner.note_day:planner.day;r->minute=m;r->repeat=planner.repeat;r->last=0;r->lead=planner.lead;r->lead_last=0;
   memcpy(r->title,title,strlen(title)+1);return "یادآور ذخیره شد.";}
  return "فهرست یادآورها پر است.";
 }

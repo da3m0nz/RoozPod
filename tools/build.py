@@ -18,5 +18,5 @@ if target=='windows':
     run(zig,'cc','-target','x86_64-windows-gnu','-Os','-s','-municode','-Wl,--subsystem,windows','src/windows.c','src/core.cpp','src/feed.c','build/ical/duktape.c','build/icons/icons.res','-lwinhttp','-lcrypt32','-lshell32','-ladvapi32','-lgdi32','-luser32','-o','build/Windows/RoozPod.exe')
 else:
     for arch,file_arch in [('arm64','aarch64'),('x86_64','x86_64')]:
-        run('xcrun','clang','-arch',arch,'-mmacosx-version-min=12.0','-Os','-fobjc-arc','src/mac.m','src/core.cpp','src/feed.c','build/ical/duktape.c','-framework','Security','-framework','Cocoa','-framework','QuartzCore','-framework','CoreText','-o',f'build/RoozPod-{file_arch}')
+        run('xcrun','clang','-arch',arch,'-mmacosx-version-min=12.0','-Os','-fobjc-arc','src/mac.m','src/core.cpp','src/feed.c','build/ical/duktape.c','-framework','Security','-framework','Cocoa','-framework','QuartzCore','-framework','Carbon','-framework','CoreText','-o',f'build/RoozPod-{file_arch}')
 run(sys.executable,'tools/package.py',target)

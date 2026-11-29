@@ -95,16 +95,17 @@ static int save_plan(void){
  NSUserDefaults *d=NSUserDefaults.standardUserDefaults;[d setInteger:planner.appearance forKey:@"appearance"];[d setBool:planner.alert forKey:@"meetingAlert"];
  [d setInteger:planner.city forKey:@"prayerCity"];[d setInteger:planner.method forKey:@"prayerMethod"];[d setInteger:planner.asr forKey:@"prayerAsr"];
  [d setBool:planner.prayer_off forKey:@"prayerHidden"];[d setBool:planner.azan forKey:@"prayerNotice"];[d setBool:planner.no_update_check forKey:@"noUpdateCheck"];
- [d setInteger:planner.board_alpha forKey:@"boardOpacity"];[d setInteger:planner.hover_alpha forKey:@"hoverOpacity"];
+ [d setInteger:planner.board_alpha forKey:@"boardOpacity"];[d setInteger:planner.hover_alpha forKey:@"hoverOpacity"];[d setBool:planner.no_hotkey forKey:@"noHotkey"];
  [d setObject:[NSData dataWithBytes:reminders length:sizeof(reminders)] forKey:@"localReminders"];return [d synchronize];
 }
 static void restore_plan(void){
  NSUserDefaults *d=NSUserDefaults.standardUserDefaults;planner.appearance=(int)MAX(0,[d integerForKey:@"appearance"])%3;planner.alert=[d boolForKey:@"meetingAlert"];
  planner.city=(int)MAX(0,[d integerForKey:@"prayerCity"])%CITY_COUNT;planner.method=(int)MAX(0,[d integerForKey:@"prayerMethod"])%METHOD_COUNT;planner.asr=(int)[d integerForKey:@"prayerAsr"]&1;
  planner.prayer_off=[d boolForKey:@"prayerHidden"];planner.azan=[d boolForKey:@"prayerNotice"];planner.no_update_check=[d boolForKey:@"noUpdateCheck"];
- planner.board_alpha=(int)[d integerForKey:@"boardOpacity"]&3;planner.hover_alpha=(int)[d integerForKey:@"hoverOpacity"]&3;
+ planner.board_alpha=(int)[d integerForKey:@"boardOpacity"]&3;planner.hover_alpha=(int)[d integerForKey:@"hoverOpacity"]&3;planner.no_hotkey=[d boolForKey:@"noHotkey"];
  planner.login=[NSFileManager.defaultManager fileExistsAtPath:login_file().path];
  NSData *data=[d dataForKey:@"localReminders"];if(data.length==sizeof(reminders))memcpy(reminders,data.bytes,sizeof(reminders));
+ reminders_loaded();
 }
 static int clipboard_text(const char *s){NSPasteboard *pb=NSPasteboard.generalPasteboard;[pb clearContents];return [pb setString:string(s) forType:NSPasteboardTypeString];}
 static void notify_user(const char *kind,const char *title,const char *detail,int sound);
@@ -116,7 +117,47 @@ static int save_feeds(const char *urls){
 }
 static void open_url(const char *url){[NSWorkspace.sharedWorkspace openURL:[NSURL URLWithString:string(url)]];}
 static void quit_app(void){[NSApp terminate:nil];}
-static Platform desktop={save_plan,startup,clipboard_text,notify_user,set_mask,save_feeds,open_url,quit_app};
+/* Control-Option-R opens or closes the calendar from anywhere. Carbon's hot
+   keys need no accessibility permission; the few declarations are written out
+   here because Carbon's headers clash with names used by the shared code. */
+typedef struct OpaqueEventHotKeyRef *EventHotKeyRef;
+typedef struct OpaqueEventTargetRef *EventTargetRef;
+typedef struct OpaqueEventHandlerCallRef *EventHandlerCallRef;
+typedef struct OpaqueEventRef *EventRef;
+typedef struct OpaqueEventHandlerRef *EventHandlerRef;
+typedef struct {UInt32 signature,id;} EventHotKeyID;
+typedef struct {UInt32 eventClass,eventKind;} EventTypeSpec;
+typedef OSStatus (*EventHandlerUPP)(EventHandlerCallRef,EventRef,void*);
+extern OSStatus RegisterEventHotKey(UInt32,UInt32,EventHotKeyID,EventTargetRef,UInt32,EventHotKeyRef*);
+extern OSStatus UnregisterEventHotKey(EventHotKeyRef);
+extern EventTargetRef GetApplicationEventTarget(void);
+extern OSStatus InstallEventHandler(EventTargetRef,EventHandlerUPP,unsigned long,const EventTypeSpec*,void*,EventHandlerRef*);
+static OSStatus hotkey_pressed(EventHandlerCallRef h,EventRef e,void *u){
+ (void)h;(void)e;(void)u;dispatch_async(dispatch_get_main_queue(),^{[(id)NSApp.delegate performSelector:NSSelectorFromString(@"toggleBoard")];});return noErr;
+}
+static void apply_hotkey(void){
+ static EventHotKeyRef ref;static bool installed;
+ if(!installed){EventTypeSpec t={'keyb',5 /* kEventHotKeyPressed */};InstallEventHandler(GetApplicationEventTarget(),hotkey_pressed,1,&t,NULL,NULL);installed=true;}
+ if(ref){UnregisterEventHotKey(ref);ref=NULL;}
+ if(!planner.no_hotkey)RegisterEventHotKey(15 /* R */,0x1000|0x0800 /* control, option */,(EventHotKeyID){'RzPd',1},GetApplicationEventTarget(),0,&ref);
+}
+/* Open and save panels for the reminder backup. */
+static int export_text(const char *utf8){
+ NSSavePanel *panel=[NSSavePanel savePanel];panel.nameFieldStringValue=@"RoozPod-reminders.txt";
+ [NSApp activateIgnoringOtherApps:YES];
+ if([panel runModal]!=NSModalResponseOK)return 0;
+ return [[NSData dataWithBytes:utf8 length:strlen(utf8)] writeToURL:panel.URL atomically:YES]?1:-1;
+}
+static int import_text(char *out,size_t cap){
+ NSOpenPanel *panel=[NSOpenPanel openPanel];panel.canChooseDirectories=NO;panel.allowsMultipleSelection=NO;
+ [NSApp activateIgnoringOtherApps:YES];
+ if([panel runModal]!=NSModalResponseOK)return 0;
+ NSData *data=[NSData dataWithContentsOfURL:panel.URL];if(!data)return -1;
+ size_t n=MIN(data.length,cap-1);memcpy(out,data.bytes,n);out[n]=0;
+ if(n>=3&&(unsigned char)out[0]==0xEF&&(unsigned char)out[1]==0xBB&&(unsigned char)out[2]==0xBF)memmove(out,out+3,n-2);
+ return 1;
+}
+static Platform desktop={save_plan,startup,clipboard_text,notify_user,set_mask,save_feeds,open_url,quit_app,apply_hotkey,export_text,import_text};
 
 static BOOL is_dark(NSAppearance *a){return [[a bestMatchFromAppearancesWithNames:@[NSAppearanceNameAqua,NSAppearanceNameDarkAqua]] isEqual:NSAppearanceNameDarkAqua];}
 
@@ -192,7 +233,7 @@ static const int field_ids[]={QUERY_FIELD,TITLE_FIELD,CLOCK_FIELD,DATE_FIELD,FEE
 /* Rolls a date-picker column and repaints until its animation ends. */
 -(void)roll:(int)i steps:(int)steps clickY:(int)y{
  planner.now_ms=(long)(CACurrentMediaTime()*1000);
- if(y>=0)wheel_click(i,y);else wheel_step(planner.parts[i].id-WHEEL_FIRST,steps);
+ if(y>=0)wheel_click(i,y);else wheel_roll(planner.parts[i].id,steps);
  [self.controller layoutBoard];
  [NSTimer scheduledTimerWithTimeInterval:1/60.0 repeats:YES block:^(NSTimer *t){
   planner.now_ms=(long)(CACurrentMediaTime()*1000);self.needsDisplay=YES;if(!wheel_animating())[t invalidate];}];
@@ -262,6 +303,8 @@ static const int field_ids[]={QUERY_FIELD,TITLE_FIELD,CLOCK_FIELD,DATE_FIELD,FEE
 -(BOOL)isFlipped{return YES;}
 -(void)drawRect:(NSRect)r{Canvas c={0};notice_page(&c,self.kind.UTF8String,self.title.UTF8String,self.detail.UTF8String,palette(is_dark(self.effectiveAppearance)),true);}
 -(void)mouseUp:(NSEvent*)e{[self.window orderOut:nil];
+ if(notice_snoozable(self.kind.UTF8String)){NSPoint p=[self convertPoint:e.locationInWindow fromView:nil];
+  if(inside(snooze_box((int)self.bounds.size.height),(int)p.x,(int)p.y)){snooze_notice(self.title.UTF8String,self.detail.UTF8String);return;}}
  if([self.kind isEqual:@"نسخهٔ تازه"])open_url(releases_url);
  else [(id)NSApp.delegate performSelector:NSSelectorFromString(@"menuCalendar:") withObject:nil];}
 @end
@@ -375,6 +418,7 @@ static void set_mask(unsigned value){
  if(popover.shown)[popover performClose:nil];else [self openBoard:MONTH];
 }
 -(void)menuCalendar:(id)s{[self openBoard:MONTH];}
+-(void)toggleBoard{if(popover.shown)[popover performClose:nil];else [self openBoard:MONTH];}
 -(void)menuConvert:(id)s{[self openBoard:CONVERT];}
 -(void)menuSettings:(id)s{[self openBoard:GENERAL];}
 -(void)quit:(id)s{[NSApp terminate:nil];}
@@ -387,7 +431,7 @@ static void set_mask(unsigned value){
  measure=&measure_canvas;planner.mouse_x=planner.mouse_y=-1;
  NSUserDefaults *prefs=NSUserDefaults.standardUserDefaults;
  mask=[prefs objectForKey:@"display4"]?((unsigned)[prefs integerForKey:@"display4"]&PREF_MASK):([prefs objectForKey:@"display"]?((unsigned)[prefs integerForKey:@"display"]&255)|1792:ALL_OPTIONS);
- restore_plan();display_preferences(mask);restore_links();
+ restore_plan();display_preferences(mask);restore_links();apply_hotkey();
  fieldPage=-1;
  board=[[Board alloc] initWithFrame:NSMakeRect(0,0,WIDTH,500)];board.controller=self;board.hover=-1;board.pressed=-1;
  NSViewController *vc=[NSViewController new];vc.view=board;

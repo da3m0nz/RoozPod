@@ -8,6 +8,9 @@ typedef struct {
  int (*save_feeds)(const char *utf8);
  void (*open_url)(const char *url);
  void (*quit)(void);
+ void (*hotkey)(void);                     /* apply planner.no_hotkey */
+ int (*export_text)(const char *utf8);     /* save a file the user chooses; 1 saved, 0 cancelled, -1 failed */
+ int (*import_text)(char *out,size_t cap); /* read a file the user chooses; same results */
 } Platform;
 
 static void feedback(const char *s){snprintf(planner.feedback,sizeof(planner.feedback),"%s",s);}
@@ -37,11 +40,48 @@ static void announce_update(Platform p){
  p.notify("نسخهٔ تازه",title,"برای دیدن تغییرات و دریافت، کلیک کنید.",0);
 }
 
+/* Reminder backups are plain UTF-8 text, one reminder a line:
+   Persian date, time, repeat (0 once, 1 monthly, 2 yearly), early alert, title. */
+static const char backup_header[]="RoozPod reminders 1";
+static void reminders_to_text(char *out,size_t n){
+ size_t len=(size_t)snprintf(out,n,"%s\n",backup_header);
+ for(int i=0;i<MAX_REMINDERS&&len<n;i++){const Reminder *r=&reminders[i];if(!r->title[0])continue;
+  Date d=from_day(PERSIAN,r->day);
+  len+=(size_t)snprintf(out+len,n-len,"%04d/%02d/%02d\t%02d:%02d\t%d\t%d\t%s\n",d.y,d.m,d.d,r->minute/60,r->minute%60,r->repeat,r->lead>=0&&r->lead<=2?r->lead:0,r->title);}
+}
+/* Adds the reminders of a backup that are not already here; returns how many, or -1. */
+static int reminders_from_text(const char *text){
+ if(strncmp(text,backup_header,strlen(backup_header)))return -1;
+ int added=0;const char *line=strchr(text,'\n');
+ while(line&&*++line){
+  const char *end=strchr(line,'\n');size_t len=end?(size_t)(end-line):strlen(line);
+  char row[400];if(len<sizeof(row)){memcpy(row,line,len);row[len]=0;if(len&&row[len-1]=='\r')row[len-1]=0;
+   Date d;int h,m,repeat,lead,at=0;
+   if(sscanf(row,"%d/%d/%d\t%d:%d\t%d\t%d\t%n",&d.y,&d.m,&d.d,&h,&m,&repeat,&lead,&at)==7&&at&&row[at]){
+    int day=to_day(PERSIAN,d);const char *title=row+at;
+    bool known=false;for(int i=0;i<MAX_REMINDERS;i++)if(reminders[i].title[0]&&reminders[i].day==day&&reminders[i].minute==h*60+m&&!strcmp(reminders[i].title,title))known=true;
+    if(day&&h>=0&&h<24&&m>=0&&m<60&&repeat>=0&&repeat<3&&lead>=0&&lead<3&&strlen(title)<sizeof(reminders[0].title)&&!known)
+     for(int i=0;i<MAX_REMINDERS;i++)if(!reminders[i].title[0]){Reminder *r=&reminders[i];memset(r,0,sizeof(*r));
+      r->day=day;r->minute=h*60+m;r->repeat=repeat;r->lead=lead;memcpy(r->title,title,strlen(title)+1);added++;break;}
+   }}
+  line=end;
+ }
+ return added;
+}
+
+/* "Remind me later" on a reminder notice. */
+static struct {time_t at;char title[256],detail[320];} snoozed;
+enum { SNOOZE_SECONDS=600 };
+static void snooze_notice(const char *title,const char *detail){
+ snoozed.at=time(NULL)+SNOOZE_SECONDS;snprintf(snoozed.title,sizeof(snoozed.title),"%s",title);snprintf(snoozed.detail,sizeof(snoozed.detail),"%s",detail?detail:"");
+}
+
 static void open_page(int page){
  set_page(page);
  if(page==CONVERT&&!planner.conv_day)planner.conv_day=planner.day;
  /* Reminders are nearly always for later: start at tomorrow, or the day chosen in the calendar if later. */
  if(page==NOTES)planner.note_day=planner.day>today()?planner.day:today()+1;
+ if(page==CONVERT&&!planner.conv_day2)planner.conv_day2=today();
  planner.fields_dirty=true;
  if(page==FEEDS){
   draft_feeds[0]=0;
@@ -107,7 +147,26 @@ static void planner_action(Platform p,int id,unsigned mask){
  else if(id==QUIT_APP)p.quit();
  else if(id>=SOURCE_FIRST&&id<SOURCE_FIRST+3)v->source=id-SOURCE_FIRST;   /* same day, shown in the other calendar */
  else if(id==TODAY_INPUT)v->conv_day=today();
- else if(id>=WHEEL_FIRST&&id<WHEEL_FIRST+3)wheel_step(id-WHEEL_FIRST,1);   /* Space or Return on a column */
+ else if(id==TODAY_INPUT2)v->conv_day2=today();
+ else if(id>=WHEEL_FIRST&&id<WHEEL_FIRST+6)wheel_roll(id,1);   /* Space or Return on a column */
+ else if(id>=MODE_FIRST&&id<MODE_FIRST+2){v->diff_mode=id-MODE_FIRST;if(v->diff_mode&&!v->conv_day2)v->conv_day2=today();}
+ else if(id>=LEAD_FIRST&&id<LEAD_FIRST+3)v->lead=id-LEAD_FIRST;
+ else if(id==HOTKEY_SWITCH){v->no_hotkey=!v->no_hotkey;p.save();p.hotkey();}
+ else if(id==EXPORT_NOTES){
+  static char text[MAX_REMINDERS*400];reminders_to_text(text,sizeof(text));int r=p.export_text(text);
+  if(r>0)feedback("پشتیبان یادآورها ذخیره شد.");else if(r<0)feedback("ذخیرهٔ فایل انجام نشد.");
+ }
+ else if(id==IMPORT_NOTES){
+  static char text[MAX_REMINDERS*400+1];int r=p.import_text(text,sizeof(text));
+  if(r<0)feedback("خواندن فایل انجام نشد.");
+  else if(r>0){
+   Reminder backup[MAX_REMINDERS];memcpy(backup,reminders,sizeof(backup));
+   int added=reminders_from_text(text);
+   if(added<0)feedback("این فایل پشتیبان روزپاد نیست.");
+   else if(added&&!p.save()){memcpy(reminders,backup,sizeof(backup));feedback("ذخیره انجام نشد.");}
+   else{char raw[96];snprintf(raw,sizeof(raw),"%d یادآور بازیابی شد.",added);persian_text(raw,v->feedback,sizeof(v->feedback));}
+  }
+ }
  else if(id>=OPTION_FIRST&&id<OPTION_FIRST+14)p.set_mask(mask^(1u<<(id-OPTION_FIRST)));
 }
 
@@ -126,6 +185,16 @@ static void planner_tick(Platform p,unsigned mask,time_t now){
   snprintf(raw,sizeof(raw),"ساعت %02d:%02d",t.tm_hour,t.tm_min);persian_text(raw,detail,sizeof(detail));
   p.notify("۱۰ دقیقه تا قرار بعدی",next_title,detail,1);notified=next_start;}
  struct tm t=*localtime(&now);int minute=t.tm_hour*60+t.tm_min;
+ if(snoozed.at&&now>=snoozed.at){snoozed.at=0;p.notify("یادآور",snoozed.title,snoozed.detail,1);}
+ /* Early alerts: an hour or a day before; within the first half hour of that moment. */
+ for(int i=0;i<MAX_REMINDERS;i++){Reminder *r=&reminders[i];int lead=r->lead>=0&&r->lead<=2?r->lead:0;if(!lead)continue;
+  int before=lead==1?60:1440;long now_m=(long)j*1440+minute;
+  for(int o=j;o<=j+1;o++){long at=(long)o*1440+r->minute;
+   if(reminder_matches(r,o)&&r->lead_last!=o&&now_m>=at-before&&now_m<at-before+30&&now_m<at){
+    r->lead_last=o;p.save();
+    char date[128],raw[200],detail[300];date_label(PERSIAN,o,0,date,sizeof(date));
+    snprintf(raw,sizeof(raw),"%s · ساعت %02d:%02d",date,r->minute/60,r->minute%60);persian_text(raw,detail,sizeof(detail));
+    p.notify(lead==1?"یادآور · یک ساعت دیگر":"یادآور · فردا",r->title,detail,1);}}}
  for(int i=0;i<MAX_REMINDERS;i++){Reminder *r=&reminders[i];
   if(reminder_matches(r,j)&&r->last!=j&&minute>=r->minute){
    r->last=j;p.save();

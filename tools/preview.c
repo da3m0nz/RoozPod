@@ -85,8 +85,10 @@ int main(int argc,char **argv){
   if(getenv("RP_MOUSE")){planner.mouse_x=200;planner.mouse_y=atoi(getenv("RP_MOUSE"));}
   open_page(pg);
   if(argc>6){if(pg==CITIES)snprintf(planner.city_query,sizeof(planner.city_query),"%s",argv[6]);else snprintf(planner.query,sizeof(planner.query),"%s",argv[6]);}
+  if(getenv("RP_DIFF")){planner.diff_mode=1;planner.conv_day=start-atoi(getenv("RP_DIFF"));planner.conv_day2=start;}
   if(getenv("RP_METHOD"))planner.method=atoi(getenv("RP_METHOD"));
   if(getenv("RP_CITY"))planner.city=atoi(getenv("RP_CITY"));
+  if(pg==NOTES){planner.lead=1;reminders[0].lead=2;}
   if(pg==NOTES)snprintf(draft_title,sizeof(draft_title),"قرار دندان‌پزشکی");
   FILE *log=c.log;c.log=NULL;planner_layout(mask);c.log=log;
   c.r.w=WIDTH*2;c.r.h=planner.height*2;c.r.px=calloc((size_t)c.r.w*c.r.h,4);

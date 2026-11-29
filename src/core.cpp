@@ -114,6 +114,9 @@ static int matches(const Event *e,int j){
  }
 }
 Reminder reminders[MAX_REMINDERS]={};
+void reminders_loaded(void){
+ for(Reminder &r:reminders){r.title[sizeof(r.title)-1]=0;if(r.lead<0||r.lead>2){r.lead=0;r.lead_last=0;}}
+}
 int reminder_matches(const Reminder *r,int j){
  if(!r->title[0]||j<r->day)return 0;
  if(!r->repeat)return j==r->day;

@@ -16,7 +16,9 @@ Date from_day(int cal,int j);
 int to_day(int cal,Date date);
 int today(void);
 void day_number(int j,char out[32]);
-typedef struct {int day,repeat,minute,last;char title[244];} Reminder;
+/* 260 bytes, as in 1.2: lead and lead_last took the last 8 bytes of the title. */
+typedef struct {int day,repeat,minute,last;char title[236];int lead,lead_last;} Reminder;
+void reminders_loaded(void);   /* call after reading saved reminders */
 enum { MAX_REMINDERS=64 };
 extern Reminder reminders[MAX_REMINDERS];
 int reminder_matches(const Reminder *r,int j);
