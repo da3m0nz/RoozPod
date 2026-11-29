@@ -10,7 +10,7 @@ Two sources, best first:
 Events announced only days ahead (State of Play, Nintendo Direct) cannot be
 foreseen; add them to assets/entertainment-overrides.tsv.
 """
-import datetime, urllib.parse
+import datetime, json, urllib.parse
 
 DEBUG = []   # what was found, published for checking
 
@@ -109,6 +109,8 @@ def world_events(fetch, Release, start, end, log=print):
                 r = fetch('https://query.wikidata.org/sparql?' + urllib.parse.urlencode({'query': query, 'format': 'json'}))
                 rows += r['results']['bindings']
             DEBUG.append(f"sparql rows: {len(rows)}")
+            DEBUG.append('query: ' + queries[0][-700:])
+            for b in rows[:4]: DEBUG.append('row: ' + json.dumps(b, ensure_ascii=False)[:600])
             # One edition can come back in several rows (one per place or label); merge them.
             places = {}
             for b in rows:
