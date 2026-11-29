@@ -100,6 +100,8 @@ def world_events(fetch, Release, start, end, log=print):
   ?item rdfs:label ?label FILTER(lang(?label)="en")
   OPTIONAL {{ ?item wdt:P276 ?where. ?where rdfs:label ?city FILTER(lang(?city)="fa") }}
   OPTIONAL {{ ?item wdt:P17 ?land. ?land rdfs:label ?country FILTER(lang(?country)="fa") }}
+  OPTIONAL {{ ?item wdt:P17 ?land2. ?land2 rdfs:label ?countryEn FILTER(lang(?countryEn)="en") }}
+  OPTIONAL {{ ?item wdt:P276 ?where2. ?where2 rdfs:label ?cityEn FILTER(lang(?cityEn)="en") }}
 }}''' for prop in ('P580', 'P585')]
         try:
             rows = []
@@ -115,7 +117,8 @@ def world_events(fetch, Release, start, end, log=print):
                 cat, title, name, rule, place = series[b['series']['value'].rsplit('/', 1)[1]]
                 first = datetime.date.fromisoformat(b['start']['value'][:10])
                 last = datetime.date.fromisoformat(b['end']['value'][:10]) if 'end' in b else None
-                where = b.get('city', b.get('country', {})).get('value', '') or place   # in Persian, else the usual place
+                # The city or country in Persian, else in English, else the usual place.
+                where = next((b[k]['value'] for k in ('city', 'country', 'countryEn', 'cityEn') if k in b), '') or place
                 found.append((cat, name, qid, b['label']['value'], first, last, where))
                 DEBUG.append(f"edition {name}: {qid} {b['label']['value']} {first} {last}")
         except Exception as e:
