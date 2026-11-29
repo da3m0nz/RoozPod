@@ -220,6 +220,17 @@ static void read_field(int slot){
 }
 static WNDPROC edit_proc;
 static void perform(int id);
+/* Where the text cursor is, for the board to draw. */
+enum { CARET_BLINK_MS=530 };
+static void update_caret(void){
+ HWND f=GetFocus();int slot=-1;for(int i=0;i<FIELD_COUNT;i++)if(fields[i]&&fields[i]==f)slot=i;
+ if(slot<0||field_ids[slot]==FEEDS_FIELD){if(planner.caret_id){planner.caret_id=0;KillTimer(board,3);InvalidateRect(board,NULL,FALSE);}return;}
+ static wchar_t text[512];int n=GetWindowTextW(f,text,512);DWORD a=0,b=0;SendMessageW(f,EM_GETSEL,(WPARAM)&a,(LPARAM)&b);
+ if((int)b>n)b=(DWORD)n;
+ planner.caret_id=field_ids[slot];planner.select_all=n>0&&a==0&&(int)b==n;
+ planner.caret_byte=b?WideCharToMultiByte(CP_UTF8,0,text,(int)b,NULL,0,NULL,NULL):0;
+ planner.caret_on=true;SetTimer(board,3,CARET_BLINK_MS,NULL);InvalidateRect(board,NULL,FALSE);
+}
 static LRESULT CALLBACK field_proc(HWND w,UINT msg,WPARAM wp,LPARAM lp){
  if(msg==WM_KEYDOWN){
   int slot=-1;for(int i=0;i<FIELD_COUNT;i++)if(fields[i]==w)slot=i;
@@ -231,7 +242,9 @@ static LRESULT CALLBACK field_proc(HWND w,UINT msg,WPARAM wp,LPARAM lp){
   int slot=-1;for(int i=0;i<FIELD_COUNT;i++)if(fields[i]==w)slot=i;
   if(!(wp==L'\r'&&slot>=0&&field_ids[slot]==FEEDS_FIELD))return 0;
  }
- return CallWindowProcW(edit_proc,w,msg,wp,lp);
+ LRESULT r=CallWindowProcW(edit_proc,w,msg,wp,lp);
+ if(msg==WM_KEYDOWN||msg==WM_KEYUP||msg==WM_CHAR||msg==WM_SETFOCUS||msg==WM_KILLFOCUS||msg==EM_SETSEL||msg==WM_PASTE||msg==WM_CUT)update_caret();
+ return r;
 }
 /* True while the program itself writes into fields, so EN_CHANGE is ignored. */
 static bool syncing;
@@ -261,6 +274,9 @@ static void sync_fields(void){
    if(GetTextMetricsW(dc,&tm)&&tm.tmHeight+2<h){y+=(h-tm.tmHeight-2)/2;h=tm.tmHeight+2;}
    SelectObject(dc,old);ReleaseDC(fields[i],dc);
   }
+  /* Single-line fields are drawn by the board; the edit only takes input (and stays
+     readable by screen readers), so it has no size. */
+  if(!(a->flags&1))w=h=0;
   SetWindowPos(fields[i],NULL,x,y,w,h,SWP_NOZORDER|SWP_NOACTIVATE);
  }
  planner.fields_dirty=false;
@@ -440,6 +456,7 @@ static LRESULT CALLBACK board_proc(HWND w,UINT msg,WPARAM wp,LPARAM lp){
  case WM_PAINT:{PAINTSTRUCT ps;HDC dc=BeginPaint(w,&ps);paint_window(w,dc);EndPaint(w,&ps);return 0;}
  case WM_ACTIVATE:if(LOWORD(wp)==WA_INACTIVE)hide_board();return 0;
  case WM_TIMER:
+  if(wp==3){planner.caret_on=!planner.caret_on;InvalidateRect(w,NULL,FALSE);return 0;}
   if(wp==2){
    place_board();InvalidateRect(w,NULL,FALSE);
    if(GetTickCount()-trans_start>=PAGE_MS){KillTimer(w,2);free(trans_bits);trans_bits=NULL;place_board();InvalidateRect(w,NULL,FALSE);}
@@ -457,10 +474,17 @@ static LRESULT CALLBACK board_proc(HWND w,UINT msg,WPARAM wp,LPARAM lp){
   int hit=planner_hit(planner.mouse_x,planner.mouse_y);
   hover_part=hit;InvalidateRect(w,NULL,FALSE);
   TRACKMOUSEEVENT t={sizeof(t),TME_LEAVE,w,0};TrackMouseEvent(&t);
-  SetCursor(LoadCursor(NULL,hit>=0?IDC_HAND:IDC_ARROW));return 0;}
+  bool over_field=false;for(int i=0;i<planner.count;i++){const Part *a=&planner.parts[i];if(a->kind==EDIT&&!(a->flags&1)&&inside(a->bounds,planner.mouse_x,planner.mouse_y))over_field=true;}
+  SetCursor(LoadCursor(NULL,hit>=0?IDC_HAND:over_field?IDC_IBEAM:IDC_ARROW));return 0;}
  case WM_SETCURSOR:if(LOWORD(lp)==HTCLIENT&&(HWND)wp==w)return TRUE;break;
  case WM_MOUSELEAVE:hover_part=-1;planner.mouse_x=planner.mouse_y=-1;InvalidateRect(w,NULL,FALSE);return 0;
- case WM_LBUTTONDOWN:pressed_part=planner_hit(unscale(GET_X_LPARAM(lp)),unscale(GET_Y_LPARAM(lp)));planner.focus=-1;planner.focus_id=0;SetFocus(w);return 0;
+ case WM_LBUTTONDOWN:{
+  int x=unscale(GET_X_LPARAM(lp)),y=unscale(GET_Y_LPARAM(lp));
+  /* A click on a drawn field focuses its edit, with the cursor at the end. */
+  for(int i=0;i<planner.count;i++){const Part *a=&planner.parts[i];
+   if(a->kind==EDIT&&!(a->flags&1)&&inside(a->bounds,x,y)){int slot=field_slot(a->id);
+    if(slot>=0&&fields[slot]){SetFocus(fields[slot]);int n=GetWindowTextLengthW(fields[slot]);SendMessageW(fields[slot],EM_SETSEL,n,n);update_caret();return 0;}}}
+  pressed_part=planner_hit(x,y);planner.focus=-1;planner.focus_id=0;SetFocus(w);update_caret();return 0;}
  case WM_LBUTTONUP:{
   int hit=planner_hit(unscale(GET_X_LPARAM(lp)),unscale(GET_Y_LPARAM(lp)));
   if(hit>=0&&hit==pressed_part)perform(planner.parts[hit].id);
@@ -493,22 +517,19 @@ static LRESULT CALLBACK board_proc(HWND w,UINT msg,WPARAM wp,LPARAM lp){
   if(HIWORD(wp)==EN_CHANGE&&!syncing){int slot=LOWORD(wp)-300;
    if(slot>=0&&slot<FIELD_COUNT){
     size_t cap;const char *before=field_buffer(field_ids[slot],&cap);bool was_empty=!before||!before[0];
-    read_field(slot);InvalidateRect((HWND)lp,NULL,TRUE);
+    read_field(slot);InvalidateRect((HWND)lp,NULL,TRUE);update_caret();
     const char *after=field_buffer(field_ids[slot],&cap);
     /* The placeholder lives in the board image the field shows through. */
     if(was_empty!=(!after||!after[0])){renew_field_brush();InvalidateRect(w,NULL,FALSE);}
     if(planner_field_changed(field_ids[slot])){planner_layout(mask);sync_fields();sync_proxies();place_board();renew_field_brush();InvalidateRect(w,NULL,FALSE);}}}
   return 0;
  case WM_CTLCOLOREDIT:{Palette p=theme();HDC dc=(HDC)wp;HWND field=(HWND)lp;
-  SetTextColor(dc,rgb(p.ink));
-  if(field_brush){
-   POINT at={0,0};MapWindowPoints(field,board,&at,1);SetBrushOrgEx(dc,-at.x,-at.y,NULL);
-   /* Typed text is drawn on an opaque colour: take it from the board under the field. */
-   RECT fr;GetClientRect(field,&fr);int px=at.x+2,py=at.y+fr.bottom/2;   /* the edge, away from any placeholder text */
-   if(field_bits&&px>=0&&py>=0&&px<field_bits_w&&py<field_bits_h)SetBkColor(dc,rgb((int)(field_bits[(size_t)py*field_bits_w+px]&0xffffff)));
-   SetBkMode(dc,OPAQUE);return (LRESULT)field_brush;
-  }
-  int bg=field_background(field);SetBkColor(dc,rgb(bg));SetDCBrushColor(dc,rgb(bg));return (LRESULT)GetStockObject(DC_BRUSH);}
+  /* Only the multi-line feeds field is visible: one flat colour taken from the board under it. */
+  SetTextColor(dc,rgb(p.ink));int bg=field_background(field);
+  POINT at={0,0};MapWindowPoints(field,board,&at,1);RECT fr;GetClientRect(field,&fr);
+  int px=at.x+fr.right/2,py=at.y+fr.bottom/2;
+  if(field_bits&&px>=0&&py>=0&&px<field_bits_w&&py<field_bits_h)bg=(int)(field_bits[(size_t)py*field_bits_w+px]&0xffffff);
+  SetBkColor(dc,rgb(bg));SetDCBrushColor(dc,rgb(bg));return (LRESULT)GetStockObject(DC_BRUSH);}
  case WM_CLOSE:hide_board();return 0;
  }
  return DefWindowProcW(w,msg,wp,lp);
@@ -692,7 +713,7 @@ int WINAPI wWinMain(HINSTANCE h,HINSTANCE prev,LPWSTR cmd,int show){
  }
  wchar_t atlaspath[MAX_PATH];GetModuleFileNameW(NULL,atlaspath,MAX_PATH);wchar_t *end=wcsrchr(atlaspath,L'\\');
  if(end&&SUCCEEDED(StringCchCopyW(end+1,MAX_PATH-(end+1-atlaspath),L"type.bin")))load_atlas(_wfopen(atlaspath,L"rb"));
- measure_canvas.dc=CreateCompatibleDC(NULL);measure=&measure_canvas;planner.paint_placeholders=true;planner.mouse_x=planner.mouse_y=-1;
+ measure_canvas.dc=CreateCompatibleDC(NULL);measure=&measure_canvas;planner.paint_placeholders=true;planner.paint_fields=true;planner.mouse_x=planner.mouse_y=-1;
  mask=setting(feed_key,L"Display4",(setting(feed_key,L"Display",255)&255)|1792)&PREF_MASK;
  restore_plan();display_preferences(mask);restore_links();
  WNDCLASSW cls={.lpfnWndProc=proc,.hInstance=h,.hCursor=LoadCursor(NULL,IDC_ARROW),.lpszClassName=L"RoozPodWindow",.style=CS_DROPSHADOW};

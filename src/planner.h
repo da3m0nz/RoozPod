@@ -44,6 +44,10 @@ typedef struct {
  int mouse_x,mouse_y;     /* pointer in logical points, -1 when outside */
  bool fields_dirty;       /* an action rewrote a field buffer; backends refresh their controls */
  bool paint_placeholders; /* the backend's text fields show the board behind them (Windows) */
+ bool paint_fields;       /* the board draws single-line fields itself; the native field only takes input (Windows) */
+ int caret_id;            /* field with the text cursor, 0 for none */
+ int caret_byte;          /* cursor position as a byte offset into the field's text */
+ bool caret_on,select_all;
  int city,method,asr,prayer_off,azan;   /* prayer times: city index, method, Hanafi asr, hidden, silent adhan notices */
  int no_update_check;     /* do not look for new releases */
  int board_alpha,hover_alpha;   /* window opacity steps: 0 100%, 1 90%, 2 80%, 3 70% */
@@ -718,8 +722,26 @@ static void planner_paint(Canvas *c,Palette p,int hover){
    continue;}
   /* Placeholder of an empty field, seen through the transparent field. */
   const char *value=field_buffer(a->id,NULL);
-  if(planner.paint_placeholders&&value&&!value[0]&&a->text[0])
-   type(c,box(a->bounds.x+3,a->bounds.y,a->bounds.w-6,a->bounds.h),a->text,a->size,REGULAR,p.muted,a->align==CENTER?CENTER:LEADING,false);
+  Box fb=box(a->bounds.x+3,a->bounds.y,a->bounds.w-6,a->bounds.h);
+  if(planner.paint_fields&&!(a->flags&1)&&value){
+   /* The field drawn on the glass: text or placeholder, selection and cursor. */
+   bool centred=a->align==CENTER,focused=planner.caret_id==a->id;
+   int width=value[0]?text_width(c,value,a->size,a->bold):0;if(width>fb.w)width=fb.w;
+   int start=centred?fb.x+(fb.w-width)/2:fb.x+fb.w-width;
+   if(focused&&planner.select_all&&value[0])fill(c,box(start-3,fb.y+3,width+6,fb.h-6),5,p.tint);
+   if(value[0])type(c,fb,value,a->size,a->bold,p.ink,centred?CENTER:LEADING,false);
+   else if(a->text[0])type(c,fb,a->text,a->size,REGULAR,p.muted,centred?CENTER:LEADING,false);
+   if(focused&&planner.caret_on&&!planner.select_all){
+    char prefix[256];int n=planner.caret_byte;if(n<0)n=0;if(n>(int)strlen(value))n=(int)strlen(value);if(n>255)n=255;
+    memcpy(prefix,value,n);prefix[n]=0;int pw=n?text_width(c,prefix,a->size,a->bold):0;
+    /* Persian fields grow leftwards from the right edge; centred ones are numbers, left to right. */
+    int x=centred?start+pw:(value[0]?start+width-pw:fb.x+fb.w);
+    if(x<fb.x)x=fb.x;if(x>fb.x+fb.w)x=fb.x+fb.w;
+    fill(c,box(x,fb.y+5,2,fb.h-10),1,p.accent);
+   }
+  }
+  else if(planner.paint_placeholders&&value&&!value[0]&&a->text[0])
+   type(c,fb,a->text,a->size,REGULAR,p.muted,a->align==CENTER?CENTER:LEADING,false);
  }
 }
 static int planner_hit(int x,int y){
