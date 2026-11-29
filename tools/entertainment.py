@@ -24,7 +24,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 AGENT = 'RoozPod-data/1.0 (https://github.com/da3m0nz/RoozPod)'
 # The most anticipated releases of each month, per category.
-PER_MONTH = {'game': 15, 'film': 12, 'series': 12, 'music': 8}
+PER_MONTH = {'game': 12, 'film': 10, 'series': 12, 'music': 10}
 FA_DIGITS = str.maketrans('0123456789', '۰۱۲۳۴۵۶۷۸۹')
 
 def log(*a): print(*a, file=sys.stderr, flush=True)
@@ -60,22 +60,33 @@ def tmdb(path, **params):
     return fetch(url, headers={'Authorization': 'Bearer ' + os.environ['TMDB_TOKEN']})
 
 def tmdb_films(start, end):
+    """Films opening in US cinemas (wide or limited), dated by that release."""
     out = []
     for page in range(1, 16):
-        r = tmdb('/discover/movie', **{'primary_release_date.gte': start.isoformat(), 'primary_release_date.lte': end.isoformat(),
-                 'sort_by': 'popularity.desc', 'include_adult': 'false', 'include_video': 'false', 'page': page})
+        r = tmdb('/discover/movie', **{'region': 'US', 'with_release_type': '2|3', 'release_date.gte': start.isoformat(),
+                 'release_date.lte': end.isoformat(), 'without_genres': '10770', 'sort_by': 'popularity.desc',
+                 'include_adult': 'false', 'include_video': 'false', 'page': page})
         for m in r.get('results', []):
             if m.get('release_date') and m.get('title'):
                 out.append(Release(f"tmdb:movie:{m['id']}", 'film', datetime.date.fromisoformat(m['release_date']), m['title'], '', m.get('popularity', 0)))
         if page >= r.get('total_pages', 0): break
     return out
 
+def tmdb_us_date(release):
+    """The US cinema date of a chosen film (the discover list gives the first date anywhere)."""
+    movie = release.key.rsplit(':', 1)[1]
+    for country in tmdb(f'/movie/{movie}/release_dates').get('results', []):
+        if country.get('iso_3166_1') != 'US': continue
+        days = sorted(d['release_date'][:10] for d in country.get('release_dates', []) if d.get('type') in (2, 3) and d.get('release_date'))
+        if days: return datetime.date.fromisoformat(days[0])
+    return release.date
+
 def tmdb_series(start, end):
     """Premieres of new seasons (and new shows) among the most popular series."""
     shows = []
-    for page in range(1, 11):
+    for page in range(1, 21):
         r = tmdb('/discover/tv', **{'air_date.gte': start.isoformat(), 'air_date.lte': end.isoformat(),
-                 'sort_by': 'popularity.desc', 'include_adult': 'false', 'page': page})
+                 'without_genres': '10762|10763|10764|10766|10767', 'sort_by': 'popularity.desc', 'include_adult': 'false', 'page': page})
         shows += r.get('results', [])
         if page >= r.get('total_pages', 0): break
     out = []
@@ -104,7 +115,7 @@ def igdb_games(start, end):
     while offset < 2000:
         query = ('fields name,hypes,first_release_date,release_dates.date,release_dates.date_format,release_dates.category,'
                  'release_dates.platform.abbreviation;'
-                 f' where release_dates.date >= {a} & release_dates.date <= {b} & hypes >= 3 & version_parent = null;'
+                 f' where release_dates.date >= {a} & release_dates.date <= {b} & hypes >= 8 & version_parent = null;'
                  f' sort hypes desc; limit 500; offset {offset};')
         games = fetch('https://api.igdb.com/v4/games', data=query.encode(), headers=headers)
         for g in games:
@@ -162,6 +173,49 @@ def wikidata(cat, start, end):
         if qid not in best or day < best[qid].date: best[qid] = rel
     return list(best.values())
 
+# ---------- Wikipedia album lists ----------
+MONTHS = {m: i for i, m in enumerate(['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august',
+                                      'september', 'october', 'november', 'december'], 1)}
+def wiki_plain(text):
+    text = re.sub(r'<ref[^>]*/>', '', text)
+    text = re.sub(r'<ref[^>]*>.*?</ref>', '', text, flags=re.S)
+    text = re.sub(r'<[^>]+>', '', text)
+    for _ in range(3): text = re.sub(r'\{\{[^{}]*\}\}', '', text)
+    text = re.sub(r'\[\[(?:[^|\]]*\|)?([^\]]*)\]\]', r'\1', text)
+    text = re.sub(r"'{2,}", '', text)
+    return re.sub(r'\s+', ' ', text).strip(' |')
+
+def wikipedia_albums(start, end):
+    """Wikipedia's "List of YYYY albums": notable albums, curated by editors.
+    An album or artist with its own article ranks higher."""
+    out = []
+    for year in sorted({start.year, end.year}):
+        r = fetch('https://en.wikipedia.org/w/api.php?' + urllib.parse.urlencode(
+            {'action': 'parse', 'page': f'List of {year} albums', 'prop': 'wikitext', 'format': 'json', 'formatversion': 2}))
+        wikitext = r.get('parse', {}).get('wikitext', '')
+        day, cells = None, []
+        def flush():
+            if day and len(cells) >= 2:
+                artist, album = cells[0], cells[1]
+                score = (2 if '[[' in album else 0) + (1 if '[[' in artist else 0)
+                a, b = wiki_plain(artist), wiki_plain(album)
+                if a and b and start <= day <= end:
+                    out.append(Release('wp:' + norm(a) + ':' + norm(b), 'music', day, b, a, score))
+        for line in wikitext.splitlines():
+            line = line.strip()
+            if line.startswith('|-') or line.startswith('|}'):
+                flush(); cells = []; continue
+            if line.startswith('!'):
+                m = re.search(r'\|\s*([A-Z][a-z]+)\s+(\d{1,2})\s*$', line) or re.search(r'!\s*([A-Z][a-z]+)\s+(\d{1,2})\s*$', line)
+                if m and m.group(1).lower() in MONTHS:
+                    try: day = datetime.date(year, MONTHS[m.group(1).lower()], int(m.group(2)))
+                    except ValueError: day = None
+                continue
+            if line.startswith('|') and not line.startswith('|+'):
+                cells += [c.strip() for c in line[1:].split('||')]
+        flush()
+    return out
+
 # ---------- assembly ----------
 def overrides():
     path = ROOT / 'assets/entertainment-overrides.tsv'
@@ -193,6 +247,7 @@ def main():
     have_films = collect('tmdb', 'film', tmdb_films) if os.environ.get('TMDB_TOKEN') else False
     have_series = collect('tmdb', 'series', tmdb_series) if os.environ.get('TMDB_TOKEN') else False
     have_games = collect('igdb', 'game', igdb_games) if os.environ.get('TWITCH_CLIENT_ID') else False
+    collect('wikipedia', 'music', wikipedia_albums)
     for cat, covered in (('film', have_films), ('series', have_series), ('game', have_games), ('music', False)):
         if not covered: collect('wikidata', cat, lambda a, b, c=cat: wikidata(c, a, b))
 
@@ -208,6 +263,12 @@ def main():
         for r in seen.values(): by_month[(r.date.year, r.date.month)].append(r)
         for month in by_month.values():
             month.sort(key=lambda r: -r.score); releases += month[:PER_MONTH[cat]]
+
+    for r in releases:
+        if r.key.startswith('tmdb:movie:'):
+            try: r.date = tmdb_us_date(r)
+            except Exception as e: log('tmdb date', r.key, e)
+    releases = [r for r in releases if start <= r.date <= end]
 
     # Corrections: remove, date (move), add.
     for action, cat, date, title, detail in overrides():
@@ -240,6 +301,7 @@ def main():
     lines = ['RoozPod entertainment 1', '# ' + today.isoformat() + ' ' + ' '.join(sources)]
     lines += [f'{r.date.isoformat()}\t{r.cat}\t{int(r.postponed)}\t{clean(r.title)}\t{clean(r.detail)}' for r in releases]
     (out / 'entertainment.tsv').write_text('\n'.join(lines) + '\n', encoding='utf-8')
+    (out / 'debug.tsv').write_text(''.join(f'{r.date}\t{r.cat}\t{r.score:.1f}\t{r.key}\t{clean(r.title)}\n' for r in releases), encoding='utf-8')
     (out / 'history.tsv').write_text(''.join(f'{k}\t{d}\t{int(p)}\n' for k, (d, p) in sorted(history.items())), encoding='utf-8')
     counts = defaultdict(int)
     for r in releases: counts[r.cat] += 1
