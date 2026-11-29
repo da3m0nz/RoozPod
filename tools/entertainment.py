@@ -192,11 +192,18 @@ def wikipedia_albums(start, end):
     """Wikipedia's "List of YYYY albums": notable albums, curated by editors.
     An album or artist with its own article ranks higher."""
     out = []
-    for year in sorted({start.year, end.year}):
+    def page(title):
         r = fetch('https://en.wikipedia.org/w/api.php?' + urllib.parse.urlencode(
-            {'action': 'parse', 'page': f'List of {year} albums', 'prop': 'wikitext', 'format': 'json', 'formatversion': 2}))
-        wikitext = r.get('parse', {}).get('wikitext', '')
-        WIKI_SAMPLE.append(f'== List of {year} albums ({len(wikitext)} chars)\n' + wikitext[:6000])
+            {'action': 'parse', 'page': title, 'prop': 'wikitext', 'format': 'json', 'formatversion': 2}))
+        return r.get('parse', {}).get('wikitext', '')
+    pages = []
+    for year in sorted({start.year, end.year}):
+        text = page(f'List of {year} albums')
+        # A busy year is split into parts, e.g. "List of 2026 albums (January–June)".
+        parts = re.findall(r'\[\[(List of %d albums \([^)\]]+\))\]\]' % year, text) if len(text) < 5000 else []
+        pages += [(year, page(t)) for t in dict.fromkeys(parts)] or [(year, text)]
+    for year, wikitext in pages:
+        WIKI_SAMPLE.append(f'== {year} ({len(wikitext)} chars)\n' + wikitext[:3000])
         day, cells = None, []
         def flush():
             if day and len(cells) >= 2:
@@ -210,6 +217,7 @@ def wikipedia_albums(start, end):
             if line.startswith('|-') or line.startswith('|}'):
                 flush(); cells = []; continue
             if line.startswith('!'):
+                line = re.sub(r'<br\s*/?>', ' ', line, flags=re.I)
                 m = re.search(r'\|\s*([A-Z][a-z]+)\s+(\d{1,2})\s*$', line) or re.search(r'!\s*([A-Z][a-z]+)\s+(\d{1,2})\s*$', line)
                 if m and m.group(1).lower() in MONTHS:
                     try: day = datetime.date(year, MONTHS[m.group(1).lower()], int(m.group(2)))
