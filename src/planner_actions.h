@@ -167,6 +167,8 @@ static void planner_action(Platform p,int id,unsigned mask){
  else if(id==OPEN_CLOCK2||id==OPEN_CLOCK3){v->city_pick=id==OPEN_CLOCK2?2:3;v->city_query[0]=0;open_page(CITIES);}
  else if(id==CLOCK_SWITCH){v->no_clocks=!v->no_clocks;p.save();}
  else if(id==QUIT_APP)p.quit();
+ else if(id==OPEN_THEMES)open_page(THEMES);
+ else if(id>=THEME_FIRST_ID&&id<THEME_FIRST_ID+THEME_COUNT){v->theme=id-THEME_FIRST_ID;ui_theme=v->theme;p.save();}
  else if(id==MEMO_SAVE){
   if(!draft_memo[0]){feedback("متن یادداشت را بنویسید.");return;}
   int i=v->memo_editing-1;

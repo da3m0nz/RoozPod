@@ -105,6 +105,7 @@ static int save_plan(void){
  DWORD v=planner.appearance|(planner.alert<<8)|((DWORD)planner.city<<9)|((DWORD)planner.method<<17)|((DWORD)planner.asr<<20)|((DWORD)planner.prayer_off<<21)|((DWORD)planner.azan<<22)|((DWORD)planner.no_update_check<<23)|((DWORD)planner.board_alpha<<24)|((DWORD)planner.hover_alpha<<26)|((DWORD)planner.no_hotkey<<28)|((DWORD)planner.onboarded<<29);
  DWORD clocks=(DWORD)planner.clock2|((DWORD)planner.clock3<<9)|((DWORD)planner.no_clocks<<18);
  RegSetKeyValueW(HKEY_CURRENT_USER,feed_key,L"Clocks",REG_DWORD,&clocks,sizeof(clocks));
+ DWORD look=(DWORD)planner.theme;RegSetKeyValueW(HKEY_CURRENT_USER,feed_key,L"Theme",REG_DWORD,&look,sizeof(look));
  return RegSetKeyValueW(HKEY_CURRENT_USER,feed_key,L"Planner",REG_DWORD,&v,sizeof(v))==ERROR_SUCCESS &&
   RegSetKeyValueW(HKEY_CURRENT_USER,feed_key,L"Reminders",REG_BINARY,reminders,sizeof(reminders))==ERROR_SUCCESS &&
   RegSetKeyValueW(HKEY_CURRENT_USER,feed_key,L"Notes",REG_BINARY,memos,sizeof(memos))==ERROR_SUCCESS;
@@ -123,6 +124,7 @@ static void restore_plan(void){
  reminders_loaded();
  {DWORD size=sizeof(memos);if(RegGetValueW(HKEY_CURRENT_USER,feed_key,L"Notes",RRF_RT_REG_BINARY,NULL,memos,&size)!=ERROR_SUCCESS||size!=sizeof(memos))memset(memos,0,sizeof(memos));
   for(int i=0;i<MAX_MEMOS;i++){memos[i].text[MEMO_TEXT-1]=0;memos[i].color&=3;}}
+ planner.theme=(int)setting(feed_key,L"Theme",0)%THEME_COUNT;ui_theme=planner.theme;
  DWORD clocks=setting(feed_key,L"Clocks",0);planner.clock2=(int)(clocks&511)%(CITY_COUNT+1);planner.clock3=(int)((clocks>>9)&511)%(CITY_COUNT+1);planner.no_clocks=(clocks>>18)&1;
 }
 static int clipboard_text(const char *s){
@@ -969,7 +971,7 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM wp,LPARAM lp){
 }
 
 static int page_named(const wchar_t *s){
- static const wchar_t *names[]={L"month",L"upcoming",L"search",L"notes",L"memos",L"convert",L"general",L"calendars",L"events",L"feeds",L"prayer",L"cities",L"fun",L"onboard"};
+ static const wchar_t *names[]={L"month",L"upcoming",L"search",L"notes",L"memos",L"convert",L"general",L"calendars",L"events",L"feeds",L"prayer",L"cities",L"fun",L"onboard",L"themes"};
  for(int i=0;i<PAGE_COUNT;i++)if(!wcscmp(s,names[i]))return i;return -1;
 }
 int WINAPI wWinMain(HINSTANCE h,HINSTANCE prev,LPWSTR cmd,int show){

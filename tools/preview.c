@@ -64,7 +64,8 @@ int main(int argc,char **argv){
  unsigned mask=ALL_OPTIONS;display_preferences(mask);
  if(getenv("RP_FUN")){FILE *f=fopen(getenv("RP_FUN"),"rb");static char buf[1<<20];size_t n=f?fread(buf,1,sizeof(buf)-1,f):0;if(f)fclose(f);
   buf[n]=0;if(entertainment_load(buf,n)>=0){mask|=FUN_ALL;planner.fun_time=(long long)time(NULL);}}
- Palette p=season_palette(season,dark);
+ if(getenv("RP_THEME")){ui_theme=atoi(getenv("RP_THEME"));planner.theme=ui_theme;}
+ Palette p=theme_palette(ui_theme,season,dark);
  int start=to_day(GREGORIAN,(Date){2026,11,28});
  /* Sample reminders. */
  Reminder *r=&reminders[0];r->day=start+3;r->minute=9*60;r->repeat=2;snprintf(r->title,sizeof(r->title),"تمدید بیمهٔ خودرو");
@@ -90,7 +91,7 @@ int main(int argc,char **argv){
   FILE *log=c.log;c.log=NULL;h=hover_page(&c,snap,p,false);c.log=log;
   c.r.w=WIDTH*2;c.r.h=h*2;c.r.px=calloc((size_t)c.r.w*c.r.h,4);hover_page(&c,snap,p,true);
  }else{
-  static const char *names[]={"month","upcoming","search","notes","memos","convert","general","calendars","events","feeds","prayer","cities","fun","onboard"};
+  static const char *names[]={"month","upcoming","search","notes","memos","convert","general","calendars","events","feeds","prayer","cities","fun","onboard","themes"};
   int pg=MONTH;for(int i=0;i<PAGE_COUNT;i++)if(!strcmp(page,names[i]))pg=i;
   planner.day=start;planner.max_height=getenv("RP_HEIGHT")?atoi(getenv("RP_HEIGHT")):1000;planner.appearance=0;planner.alert=1;planner.mouse_x=planner.mouse_y=-1;
   if(getenv("RP_CAL"))planner.cal=atoi(getenv("RP_CAL"));
@@ -104,6 +105,7 @@ int main(int argc,char **argv){
   if(getenv("RP_AGE")){planner.diff_mode=2;planner.birth_day=start-atoi(getenv("RP_AGE"));}
   if(getenv("RP_STEP"))planner.onboard_step=atoi(getenv("RP_STEP"));
   if(getenv("RP_CLOCKS"))sscanf(getenv("RP_CLOCKS"),"%d,%d",&planner.clock2,&planner.clock3);
+  if(getenv("RP_THEME")){planner.theme=atoi(getenv("RP_THEME"));ui_theme=planner.theme;}
   if(getenv("RP_METHOD"))planner.method=atoi(getenv("RP_METHOD"));
   if(getenv("RP_CITY"))planner.city=atoi(getenv("RP_CITY"));
   if(pg==NOTES){planner.lead=1;reminders[0].lead=2;}

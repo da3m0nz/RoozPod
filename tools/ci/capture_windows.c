@@ -13,9 +13,9 @@ static void take(HWND w,const char *name){
  FILE *f=fopen(name,"wb");fwrite(&header,sizeof(header),1,f);fwrite(&info.bmiHeader,sizeof(BITMAPINFOHEADER),1,f);fwrite(pixels,4,width*height,f);fclose(f);
  SelectObject(dc,old);DeleteObject(bitmap);DeleteDC(dc);ReleaseDC(NULL,screen);
 }
-static const int pages[]={MONTH,UPCOMING,SEARCH,NOTES,MEMOS,CONVERT,GENERAL,EVENTS,ONBOARD};
-static const char *names[]={"month","upcoming","search","notes","memos","convert","general","events","onboard"};
-enum { N=9 };
+static const int pages[]={MONTH,UPCOMING,SEARCH,NOTES,MEMOS,CONVERT,GENERAL,EVENTS,ONBOARD,THEMES};
+static const char *names[]={"month","upcoming","search","notes","memos","convert","general","events","onboard","themes"};
+enum { N=10 };
 static void CALLBACK capture(HWND w,UINT m,UINT_PTR id,DWORD ticks){
  static int step=-1;
  if(step<0)KillTimer(owner,10);   /* no first-run setup opening by itself between captures */

@@ -10,6 +10,7 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include "theme.h"
+#include "raster.h"
 #include "version.h"
 
 enum { WIDTH=400, CONTENT=WIDTH-2*MARGIN };
@@ -20,6 +21,7 @@ static void fill(Canvas*,Box,int radius,int rgb);
 static void stroke(Canvas*,int,int,int,int,int rgb,int width);
 /* A one-point border just inside a rounded rectangle. */
 static void rim(Canvas*,Box,int radius,int rgb);
+static int pixel_density(Canvas*);
 /* Soft radial light centred on (cx,cy), clipped to a rounded rectangle; with
    `ring` only the border of that rectangle is lit. */
 static void glow(Canvas*,Box clip,int radius,int cx,int cy,int reach,int rgb,bool ring);
@@ -31,30 +33,184 @@ static void clip_end(Canvas*);
 static Box box(int x,int y,int w,int h){return (Box){x,y,w,h};}
 static bool inside(Box b,int x,int y){return x>=b.x&&y>=b.y&&x<b.x+b.w&&y<b.y+b.h;}
 
-/* Colour fields behind the glass: two large, very soft blobs on the paper. */
-static void backdrop(Canvas *c,Box b,Palette p){
- static uint32_t *px;static int cw,ch,key=-1;
- int k=p.season*2+p.dark;
- if(!px||cw!=b.w||ch!=b.h||key!=k){
-  uint32_t *n=(uint32_t*)realloc(px,(size_t)b.w*b.h*4);if(!n){fill(c,b,0,p.paper);return;}
-  px=n;cw=b.w;ch=b.h;key=k;
-  float r=b.w*1.05f,ax=b.w*.08f,ay=-b.w*.25f,bx=b.w*1.02f,by=b.h+b.w*.12f;
-  for(int y=0;y<b.h;y++)for(int x=0;x<b.w;x++){
-   float d1=((x-ax)*(x-ax)+(y-ay)*(y-ay))/(r*r),d2=((x-bx)*(x-bx)+(y-by)*(y-by))/(r*r);
-   float w1=expf(-2.4f*d1)*p.fieldAlpha/255.f,w2=expf(-2.4f*d2)*p.fieldAlpha/255.f*.85f;
-   int col=mix_color(p.paper,p.field[0],w1);col=mix_color(col,p.field[1],w2);
-   px[y*b.w+x]=0xff000000u|(unsigned)col;
+/* ---------- theme art ---------- */
+/* Each theme's backdrop is painted once per size, in device pixels, then kept. */
+static uint32_t art_seed;
+static float art_rand(void){art_seed=art_seed*1664525u+1013904223u;return (float)((art_seed>>8)&0xffff)/65535.f;}
+static void art_fill(Raster *r,int rgb){for(int i=0;i<r->w*r->h;i++)r->px[i]=(uint32_t)rgb&0xffffff;}
+/* A vertical gradient through three colours, the middle one at `mid` (0..1). */
+static void art_gradient(Raster *r,int top,int middle,int bottom,float mid){
+ for(int y=0;y<r->h;y++){float t=(float)y/(r->h>1?r->h-1:1);
+  int col=t<mid?mix_color(top,middle,t/mid):mix_color(middle,bottom,(t-mid)/(1-mid));
+  for(int x=0;x<r->w;x++)r->px[y*r->w+x]=(uint32_t)col;}
+}
+/* A soft round light, strongest at its centre. */
+static void art_glow(Raster *r,float cx,float cy,float radius,int rgb,float strength){
+ int x0=(int)(cx-radius*1.6f),x1=(int)(cx+radius*1.6f),y0=(int)(cy-radius*1.6f),y1=(int)(cy+radius*1.6f);
+ if(x0<0)x0=0;if(y0<0)y0=0;if(x1>r->w)x1=r->w;if(y1>r->h)y1=r->h;
+ for(int y=y0;y<y1;y++)for(int x=x0;x<x1;x++){float d=((x-cx)*(x-cx)+(y-cy)*(y-cy))/(radius*radius);
+  float a=strength*expf(-2.6f*d);if(a>.003f)raster_blend(r,x,y,rgb,a);}
+}
+static void art_disc(Raster *r,float cx,float cy,float radius,int rgb){raster_round_rect(r,cx-radius,cy-radius,2*radius,2*radius,radius,rgb);}
+/* Paper over the art, so text stays easy to read. */
+static void art_veil(Raster *r,int paper,float amount){
+ for(int i=0;i<r->w*r->h;i++)r->px[i]=(uint32_t)mix_color((int)(r->px[i]&0xffffff),paper,amount);
+}
+static void art_grain(Raster *r,int amount){
+ for(int i=0;i<r->w*r->h;i++){int n=(int)(art_rand()*2*amount)-amount;uint32_t c=r->px[i];int out=0;
+  for(int k=0;k<24;k+=8){int v=(int)((c>>k)&255)+n;out|=(v<0?0:v>255?255:v)<<k;}r->px[i]=(uint32_t)out;}
+}
+/* Brush strokes that follow swirling currents, as in The Starry Night. */
+static void art_swirls(Raster *r,float u,float x0,float y0,float x1,float y1,const int *colors,int ncolors,int count,float length){
+ static const float vortex[][3]={{.64f,.20f,.20f},{.30f,.34f,.14f},{.80f,.46f,.10f}};
+ for(int n=0;n<count;n++){
+  float x=(x0+(x1-x0)*art_rand())*r->w,y=(y0+(y1-y0)*art_rand())*r->h;
+  int col=colors[(int)(art_rand()*ncolors)%ncolors];
+  for(int k=0;k<8;k++){
+   float vx=1,vy=.35f*sinf(y/r->h*9+x/r->w*4);
+   for(int v=0;v<3;v++){float dx=x/r->w-vortex[v][0],dy=(y/r->h-vortex[v][1])*.5f,d=sqrtf(dx*dx+dy*dy)+.02f,w=vortex[v][2]/d;vx+=-dy/d*w*2.2f;vy+=dx/d*w*2.2f;}
+   float m=sqrtf(vx*vx+vy*vy);vx/=m;vy/=m;
+   float nx=x+vx*length*u,ny=y+vy*length*u;
+   raster_line(r,x,y,nx,ny,1.5f*u,with_alpha(col,190));x=nx;y=ny;
   }
  }
- image_pixels(c,b,px,cw,ch);
 }
-/* Frosted panel: soft shadow, translucent fill and a bright edge. */
+static void art_cypress(Raster *r,float u,float base_x,float base_y,float height,int rgb){
+ for(int k=0;k<36;k++){float t=k/35.f,w=(1-t)*(1-t*.3f)*24*u+2*u,y=base_y-t*height,x=base_x+sinf(t*9)*4*u;
+  raster_round_rect(r,x-w/2,y-14*u,w,28*u,w/2,rgb);}
+}
+static void art_palm(Raster *r,float u,float bx,float by,float h,float lean,int rgb){
+ float x=bx,y=by;
+ for(int k=0;k<24;k++){float t=k/23.f,nx=bx+lean*h*t*t,ny=by-h*t;raster_line(r,x,y,nx,ny,(7-4*t)*u,rgb);x=nx;y=ny;}
+ for(int f=0;f<8;f++){float a=-2.9f+f*.75f,len=h*.42f,px=x,py=y;
+  for(int k=1;k<=10;k++){float t=k/10.f,qx=x+cosf(a)*len*t,qy=y+sinf(a)*len*t+len*.55f*t*t;raster_line(r,px,py,qx,qy,(3.2f-2*t)*u,rgb);px=qx;py=qy;}}
+}
+static void paint_art(Raster *r,Palette p,float u){
+ int W=r->w,H=r->h;art_seed=1234567u+p.theme*7919u+p.dark*31u;
+ switch(p.theme){
+ case THEME_MINIMAL:art_fill(r,p.paper);return;
+ case THEME_GLASS:{
+  art_fill(r,p.paper);
+  static const int light[]={0x7fd1ff,0xb59cff,0xff9ec7,0x8cf5d2},deep[]={0x2b6cff,0x8a2be2,0xff3d8b,0x00c2a8};
+  static const float spot[][3]={{.12f,.08f,.62f},{.92f,.32f,.55f},{.18f,.70f,.62f},{.86f,.96f,.60f}};
+  for(int k=0;k<4;k++)art_glow(r,spot[k][0]*W,spot[k][1]*H,spot[k][2]*W,p.dark?deep[k]:light[k],p.dark?.75f:.85f);
+  art_grain(r,3);return;}
+ case THEME_STARRY:
+  if(p.dark){
+   art_gradient(r,0x0a1838,0x15306b,0x0f2452,.55f);
+   static const int blues[]={0x2a56a8,0x3f74c9,0x6fa0e0,0x1b3b7a,0x5a8ad6,0xc9dbf2};
+   art_swirls(r,u,0,0,1,.8f,blues,6,W*H/(int)(140*u*u),3.2f);
+   art_glow(r,.9f*W,.035f*H,26*u,0xf8d84a,.45f);art_disc(r,.9f*W,.035f*H,13*u,0xf8d84a);art_disc(r,.9f*W+5*u,.035f*H-4*u,12*u,0x10265a);
+   for(int s=0;s<6;s++){float sx=(.06f+.82f*art_rand())*W,sy=(.16f+.36f*art_rand())*H;
+    art_glow(r,sx,sy,18*u,0xf6d55c,.22f);art_disc(r,sx,sy,2.4f*u,0xfffbe0);}
+   for(int k=0;k<W;k+=(int)u){float t=(float)k/W,hy=H*(.88f-.05f*sinf(t*7));for(int y=(int)hy;y<H;y++)raster_blend(r,k,y,0x0c1a3a,.95f);}
+   for(int w=0;w<26;w++){float wx=(.35f+.6f*art_rand())*W,wy=H*(.9f+.07f*art_rand());raster_round_rect(r,wx,wy,3*u,3*u,u,0xf6d55c);}
+   art_cypress(r,u,.12f*W,(float)H,.55f*H,0x07130e);
+   art_veil(r,p.paper,.33f);
+  }else{
+   art_gradient(r,0xb9d1f2,0xdbe7f8,0xe9c85a,.66f);
+   static const int sky[]={0x9fbfe9,0xbcd3f2,0x7da7e0,0xe9f1fb,0x6b98d8};
+   art_swirls(r,u,0,0,1,.62f,sky,5,W*H/(int)(170*u*u),3.f);
+   static const int wheat[]={0xe8c14f,0xd49a2e,0xf1d77a,0xc9892a};
+   for(int n=0;n<W*H/(int)(260*u*u);n++){float x=art_rand()*W,y=(.66f+.34f*art_rand())*H,a=-1.3f+art_rand()*.5f;
+    raster_line(r,x,y,x+cosf(a)*9*u,y+sinf(a)*9*u,1.6f*u,with_alpha(wheat[n%4],200));}
+   art_glow(r,.2f*W,.1f*H,46*u,0xffe066,.7f);art_disc(r,.2f*W,.1f*H,18*u,0xffe680);
+   for(int k=1;k<4;k++)raster_outline(r,.2f*W-(18+k*9)*u,.1f*H-(18+k*9)*u,2*(18+k*9)*u,2*(18+k*9)*u,(18+k*9)*u,1.6f*u,with_alpha(0xf3c94a,170-k*35));
+   art_cypress(r,u,.88f*W,(float)H,.5f*H,0x1f3b2a);
+   art_veil(r,p.paper,.4f);
+  }
+  return;
+ case THEME_MEADOW:
+  if(p.dark){
+   art_gradient(r,0x0a1e30,0x163d55,0x1d4a60,.55f);
+   for(int s=0;s<120;s++){float sx=art_rand()*W,sy=art_rand()*.6f*H;art_disc(r,sx,sy,(.6f+art_rand())*u,with_alpha(0xffffff,120+(int)(art_rand()*120)));}
+   art_glow(r,.88f*W,.04f*H,40*u,0xf3f0d8,.3f);art_disc(r,.88f*W,.04f*H,15*u,0xf3f0d8);
+  }else art_gradient(r,0x5fb6ea,0xa9dcf5,0xdff3fb,.5f);
+  {static const float cloud[][3]={{.2f,.05f,.8f},{.62f,.025f,.55f},{.1f,.6f,.9f},{.85f,.66f,.75f}};
+   for(int c=0;c<4;c++){float cx=cloud[c][0]*W,cy=cloud[c][1]*H,s=cloud[c][2]*u;
+    int shade=p.dark?0x223f52:0xd6e4ef,white=p.dark?0x35596e:0xffffff;
+    for(int pass=0;pass<2;pass++)for(int k=0;k<12;k++){float a=k/12.f*3.14159f,rx=cx+cosf(a)*46*s*(k%2?1:.7f),ry=cy-sinf(a)*18*s,rad=(14+art_rand()*12)*s;
+     art_disc(r,rx+(pass?0:3*s),ry+(pass?0:6*s),rad,pass?white:shade);}
+    raster_round_rect(r,cx-50*s,cy-4*s,100*s,22*s,11*s,p.dark?0x35596e:0xffffff);}}
+  {static const int light[]={0xa7d276,0x7fb85b,0x5e9a43},deep[]={0x1f3d2c,0x183324,0x122a1c};
+   for(int layer=0;layer<3;layer++){float base=(.74f+layer*.08f)*H,amp=(18-layer*4)*u,freq=2.f+layer*1.3f;
+    for(int x=0;x<W;x++){int top=(int)(base+amp*sinf((float)x/W*freq*3.14159f+layer));for(int y=top<0?0:top;y<H;y++)r->px[y*W+x]=(uint32_t)(p.dark?deep[layer]:light[layer]);}}}
+  if(p.dark)for(int f=0;f<34;f++){float fx=art_rand()*W,fy=(.6f+.38f*art_rand())*H;art_glow(r,fx,fy,7*u,0xd9f27a,.7f);art_disc(r,fx,fy,1.4f*u,0xf4ffb0);}
+  else for(int f=0;f<90;f++){static const int petals[]={0xffffff,0xffe066,0xff9ec7};float fx=art_rand()*W,fy=(.86f+.14f*art_rand())*H;art_disc(r,fx,fy,1.7f*u,petals[f%3]);}
+  art_veil(r,p.paper,p.dark?.22f:.28f);
+  return;
+ case THEME_YORHA:{
+  art_fill(r,p.paper);art_grain(r,4);
+  int ink=p.ink,step=(int)(12*u);
+  for(int y=0;y<H;y+=step)for(int x=0;x<W;x++)raster_blend(r,x,y,ink,y%(step*4)?.05f:.11f);
+  for(int x=0;x<W;x+=step)for(int y=0;y<H;y++)raster_blend(r,x,y,ink,x%(step*4)?.05f:.11f);
+  for(int k=-H;k<W;k+=(int)(7*u))raster_line(r,(float)k,0,(float)k+14*u,14*u,u,with_alpha(ink,40));   /* hatching along the top */
+  for(int c=0;c<4;c++){float cx=c%2?W-14*u:14*u,cy=c/2?H-14*u:22*u,sx=c%2?-1:1,sy=c/2?-1:1;   /* corner brackets */
+   raster_line(r,cx,cy,cx+sx*26*u,cy,1.6f*u,ink);raster_line(r,cx,cy,cx,cy+sy*26*u,1.6f*u,ink);}
+  for(int m=0;m<10;m++){float mx=(.1f+.8f*art_rand())*W,my=(.1f+.8f*art_rand())*H;raster_round_rect(r,mx,my,4*u,4*u,0,with_alpha(ink,90));}
+  return;}
+ case THEME_NEON:{
+  float horizon=.64f*H;
+  if(p.dark)art_gradient(r,0x120827,0x4a1460,0xff5e7e,.64f);else art_gradient(r,0xa98bff,0xff8fb8,0xffd29e,.64f);
+  for(int s=0;p.dark&&s<70;s++)art_disc(r,art_rand()*W,art_rand()*.45f*H,(.5f+art_rand()*.8f)*u,with_alpha(0xffffff,150));
+  /* The sun, striped in its lower half. */
+  float sx=.5f*W,sy=horizon,sr=.3f*W;
+  art_glow(r,sx,sy-sr*.3f,sr*1.3f,p.dark?0xff3d8b:0xff6fae,.45f);
+  for(int y=(int)(sy-sr);y<(int)sy;y++){if(y<0)continue;float t=(y-(sy-sr))/sr;
+   if(t>.45f&&fmodf((sy-y)/u,(1-t)*22+4)<(t-.45f)*9)continue;
+   int col=mix_color(0xffe27a,0xff3d8b,t);float half=sqrtf(fmaxf(0,sr*sr-(sy-y)*(sy-y)));
+   for(int x=(int)(sx-half);x<(int)(sx+half);x++)if(x>=0&&x<W)r->px[y*W+x]=(uint32_t)col;}
+  /* The floor: a neon grid running to the horizon. */
+  for(int y=(int)horizon;y<H;y++)for(int x=0;x<W;x++)r->px[y*W+x]=(uint32_t)(p.dark?0x12062a:0xf5d3ee);
+  int line=p.dark?0x2de2e6:0xff4fa3;
+  for(int k=1;k<14;k++){float y=horizon+(H-horizon)*powf(k/13.f,1.8f);raster_line(r,0,y,(float)W,y,1.2f*u,with_alpha(line,170));}
+  for(int k=-12;k<=12;k++){raster_line(r,sx,horizon,sx+k*W*.16f,(float)H,1.2f*u,with_alpha(line,150));}
+  int palm=p.dark?0x10041c:0x4a1d6b;
+  art_palm(r,u,.1f*W,.95f*H,.42f*H,.25f,palm);art_palm(r,u,.92f*W,.97f*H,.34f*H,-.2f,palm);
+  art_veil(r,p.paper,p.dark?.18f:.26f);
+  return;}
+ default:{   /* the seasons: two large, very soft colour fields on the paper */
+  float rr=W*1.05f,ax=W*.08f,ay=-W*.25f,bx=W*1.02f,by=H+W*.12f;
+  for(int y=0;y<H;y++)for(int x=0;x<W;x++){
+   float d1=((x-ax)*(x-ax)+(y-ay)*(y-ay))/(rr*rr),d2=((x-bx)*(x-bx)+(y-by)*(y-by))/(rr*rr);
+   float w1=expf(-2.4f*d1)*p.fieldAlpha/255.f,w2=expf(-2.4f*d2)*p.fieldAlpha/255.f*.85f;
+   int col=mix_color(p.paper,p.field[0],w1);col=mix_color(col,p.field[1],w2);r->px[y*W+x]=(uint32_t)col;}
+  return;}
+ }
+}
+/* The backdrop for a palette at a size: painted once, then kept (a few sizes at a time). */
+static void backdrop(Canvas *c,Box b,Palette p){
+ enum { SLOTS=12 };
+ static struct {uint32_t *px;int w,h,key;} cache[SLOTS];static int next;
+ int d=pixel_density(c)>=2?2:1,w=b.w*d,h=b.h*d,key=(p.theme*8+p.season)*2+p.dark;
+ for(int i=0;i<SLOTS;i++)if(cache[i].px&&cache[i].w==w&&cache[i].h==h&&cache[i].key==key){image_pixels(c,b,cache[i].px,w,h);return;}
+ uint32_t *px=(uint32_t*)malloc((size_t)w*h*4);if(!px){fill(c,b,0,p.paper);return;}
+ Raster r={px,w,h};paint_art(&r,p,(float)d);
+ for(int i=0;i<w*h;i++)px[i]|=0xff000000u;
+ free(cache[next].px);cache[next].px=px;cache[next].w=w;cache[next].h=h;cache[next].key=key;next=(next+1)%SLOTS;
+ image_pixels(c,b,px,w,h);
+}
+/* Panels: each theme its own. */
 static void glass(Canvas *c,Box b,int radius,Palette p){
- for(int i=3;i>=1;i--)fill(c,box(b.x-i*2,b.y+i*3,b.w+i*4,b.h+i*2),radius+i*2,with_alpha(p.shade,p.dark?16:7));
- fill(c,b,radius,p.glass);
- rim(c,b,radius,p.glassEdge);
+ radius=radius_of(p,radius);
+ switch(p.theme){
+ case THEME_MINIMAL:fill(c,b,radius,p.glass);rim(c,b,radius,p.glassEdge);return;
+ case THEME_YORHA:   /* square, outlined, with small marks at the corners */
+  fill(c,b,radius,p.glass);rim(c,b,radius,p.glassEdge);
+  fill(c,box(b.x-1,b.y-1,7,2),0,p.ink);fill(c,box(b.x-1,b.y-1,2,7),0,p.ink);
+  fill(c,box(b.x+b.w-6,b.y+b.h-1,7,2),0,p.ink);fill(c,box(b.x+b.w-1,b.y+b.h-6,2,7),0,p.ink);return;
+ case THEME_NEON:    /* a neon edge that glows */
+  for(int i=3;i>=1;i--)rim(c,box(b.x-i*2,b.y-i*2,b.w+i*4,b.h+i*4),radius+i*2,with_alpha(p.accent,p.dark?22:16));
+  fill(c,b,radius,p.glass);rim(c,b,radius,p.glassEdge);return;
+ case THEME_GLASS:   /* clear glass: a soft shadow, a bright top edge */
+  for(int i=3;i>=1;i--)fill(c,box(b.x-i*2,b.y+i*3,b.w+i*4,b.h+i*2),radius+i*2,with_alpha(0x0a0f1e,p.dark?20:9));
+  fill(c,b,radius,p.glass);fill(c,box(b.x+radius,b.y+1,b.w-2*radius,1),0,with_alpha(0xffffff,p.dark?90:230));rim(c,b,radius,p.glassEdge);return;
+ default:
+  for(int i=3;i>=1;i--)fill(c,box(b.x-i*2,b.y+i*3,b.w+i*4,b.h+i*2),radius+i*2,with_alpha(p.shade,p.dark?16:7));
+  fill(c,b,radius,p.glass);rim(c,b,radius,p.glassEdge);
+ }
 }
-static void glass_thin(Canvas *c,Box b,int radius,Palette p){fill(c,b,radius,p.glassThin);rim(c,b,radius,p.glassEdge);}
+static void glass_thin(Canvas *c,Box b,int radius,Palette p){radius=radius_of(p,radius);fill(c,b,radius,p.glassThin);rim(c,b,radius,p.glassEdge);}
 
 static void circle(Canvas *c,int cx,int cy,int r,int rgb){fill(c,box(cx-r,cy-r,2*r,2*r),r,rgb);}
 static void divider(Canvas *c,int x,int y,int w,int rgb){fill(c,box(x,y,w,1),0,rgb);}

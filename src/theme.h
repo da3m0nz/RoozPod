@@ -14,6 +14,7 @@
 static int with_alpha(int rgb,int a){if(a<=0)a=1;if(a>=255)return rgb&0xffffff;return (int)(((unsigned)a<<24)|((unsigned)rgb&0xffffff));}
 static int opacity_of(int color){unsigned a=((unsigned)color>>24)&255;return a?(int)a:255;}
 
+#define THEME_SEASON_ID 0
 typedef struct {
  int paper;      /* window base */
  int ink;        /* primary text */
@@ -31,6 +32,7 @@ typedef struct {
  int field[2];   /* backdrop colour fields */
  int fieldAlpha;
  int season;     /* 0 spring, 1 summer, 2 autumn, 3 winter */
+ int theme;      /* THEME_SEASON … THEME_NEON */
  bool dark;
 } Palette;
 
@@ -54,7 +56,7 @@ static Palette season_palette(int season,bool dark){
  static const int dark_accent[]={0x86cf9f,0xe7bb5a,0xe0896a,0x93b9ec};
  static const int fields[4][2]={{0x8fd3a4,0xf2c6d8},{0xf6cf72,0xf3a76b},{0xf09a6c,0xf5cf8e},{0x93bdf0,0xc6b9ee}};
  Palette p;
- p.season=season&3;p.dark=dark;
+ p.season=season&3;p.dark=dark;p.theme=THEME_SEASON_ID;
  p.field[0]=fields[p.season][0];p.field[1]=fields[p.season][1];
  if(dark){
   p.paper=0x1f1e1c;p.ink=0xede9e1;p.muted=0xa39d94;p.faint=0x6f6a63;
@@ -74,7 +76,49 @@ static Palette season_palette(int season,bool dark){
  return p;
 }
 
-static Palette palette(bool dark){return season_palette(season_of(from_day(PERSIAN,today()).m),dark);}
+/* ---------- themes ---------- */
+/* Seasons (the original), Minimal, Glass, Starry Night (after Van Gogh),
+   Meadow (after Studio Ghibli's skies), YoRHa (after NieR:Automata) and
+   Neon (after Vice City's sunsets). Each changes the colours here and, in
+   design.h, the backdrop and the panels. */
+enum { THEME_SEASON, THEME_MINIMAL, THEME_GLASS, THEME_STARRY, THEME_MEADOW, THEME_YORHA, THEME_NEON, THEME_COUNT };
+static int ui_theme;   /* the chosen theme, set by the backend */
+static Palette theme_palette(int theme,int season,bool dark){
+ Palette p=season_palette(season,dark);p.theme=theme<0||theme>=THEME_COUNT?0:theme;
+ #define SET(paper_,ink_,muted_,faint_,accent_,on_) do{p.paper=paper_;p.ink=ink_;p.muted=muted_;p.faint=faint_;p.accent=accent_;p.onAccent=on_;}while(0)
+ switch(p.theme){
+ case THEME_MINIMAL:   /* a particular white and black, with a deep red */
+  if(dark){SET(0x0d0d0d,0xf3f1ed,0x9a9895,0x5f5d5a,0xc9413f,0x0d0d0d);p.glass=with_alpha(0x1a1a1a,245);p.glassEdge=with_alpha(0xffffff,22);p.glassThin=with_alpha(0xffffff,14);p.raised=with_alpha(0xffffff,30);p.edge=with_alpha(0xffffff,18);p.red=0xe0605a;}
+  else{SET(0xf5f3ef,0x121212,0x5c5b58,0x9e9c98,0x8c1c1c,0xf5f3ef);p.glass=with_alpha(0xffffff,250);p.glassEdge=with_alpha(0x000000,26);p.glassThin=with_alpha(0x000000,10);p.raised=0xffffff;p.edge=with_alpha(0x000000,20);p.red=0x8c1c1c;}
+  p.shade=0x000000;p.spot=with_alpha(dark?0xffffff:0x000000,dark?10:6);p.fieldAlpha=0;break;
+ case THEME_GLASS:     /* clear frosted glass over an aurora */
+  if(dark){SET(0x0a0f1e,0xf1f4ff,0xa7b0cc,0x6c7594,0x8ea6ff,0x0a0f1e);p.glass=with_alpha(0xffffff,24);p.glassEdge=with_alpha(0xffffff,70);p.glassThin=with_alpha(0xffffff,20);p.raised=with_alpha(0xffffff,46);p.edge=with_alpha(0xffffff,26);}
+  else{SET(0xe9eef8,0x1b2033,0x5d6581,0x9aa1b8,0x3d5afe,0xffffff);p.glass=with_alpha(0xffffff,92);p.glassEdge=with_alpha(0xffffff,235);p.glassThin=with_alpha(0xffffff,90);p.raised=with_alpha(0xffffff,210);p.edge=with_alpha(0x1b2033,20);}
+  p.fieldAlpha=dark?170:150;p.spot=with_alpha(0xffffff,dark?40:150);break;
+ case THEME_STARRY:    /* Van Gogh's night: deep blues, gold */
+  if(dark){SET(0x0d1d47,0xf4ecd2,0xb6b9cf,0x7c84a8,0xf2c94c,0x0d1d47);p.glass=with_alpha(0x0f2257,200);p.glassEdge=with_alpha(0xf2c94c,70);p.glassThin=with_alpha(0xffffff,22);p.raised=with_alpha(0xffffff,40);p.edge=with_alpha(0xf4ecd2,24);p.red=0xff8a6b;}
+  else{SET(0xe6edf7,0x1c2a4a,0x51607f,0x8f9ab3,0x2c5aa0,0xffffff);p.glass=with_alpha(0xf8fbff,205);p.glassEdge=with_alpha(0xffffff,230);p.glassThin=with_alpha(0xffffff,140);p.raised=0xffffff;p.edge=with_alpha(0x1c2a4a,22);}
+  break;
+ case THEME_MEADOW:    /* a summer sky over green hills */
+  if(dark){SET(0x10283a,0xeef4e6,0xaebfb0,0x748a7c,0xb9e07a,0x10283a);p.glass=with_alpha(0x15344a,195);p.glassEdge=with_alpha(0xffffff,40);p.glassThin=with_alpha(0xffffff,20);p.raised=with_alpha(0xffffff,40);p.edge=with_alpha(0xffffff,22);}
+  else{SET(0xeef7fb,0x26352b,0x5b6b5e,0x9aa89b,0x3f8a3b,0xffffff);p.glass=with_alpha(0xfffdf6,210);p.glassEdge=with_alpha(0xffffff,240);p.glassThin=with_alpha(0xffffff,150);p.raised=0xffffff;p.edge=with_alpha(0x26352b,22);}
+  break;
+ case THEME_YORHA:     /* khaki and dark brown, square panels */
+  if(dark){SET(0x2a2924,0xdcd7c0,0x9d9884,0x6b675a,0xdcd7c0,0x2a2924);p.glass=with_alpha(0x34322c,235);p.glassEdge=with_alpha(0xdcd7c0,90);p.glassThin=with_alpha(0xdcd7c0,20);p.raised=with_alpha(0xdcd7c0,50);p.edge=with_alpha(0xdcd7c0,40);p.red=0xd2765f;}
+  else{SET(0xd3ceb8,0x4b483f,0x6f6b5d,0x9a9584,0x4b483f,0xd3ceb8);p.glass=with_alpha(0xdcd8c4,235);p.glassEdge=with_alpha(0x4b483f,110);p.glassThin=with_alpha(0x4b483f,22);p.raised=with_alpha(0xe8e4d2,255);p.edge=with_alpha(0x4b483f,50);p.red=0xa34a3b;}
+  p.shade=0x000000;p.fieldAlpha=0;p.spot=with_alpha(dark?0xdcd7c0:0x4b483f,14);p.off=with_alpha(p.ink,50);p.knob=p.paper;break;
+ case THEME_NEON:      /* a Miami sunset: magenta, violet, cyan */
+  if(dark){SET(0x140a2e,0xfbf1ff,0xc7b3dc,0x8a79a6,0xff4fa3,0x140a2e);p.glass=with_alpha(0x1d0f3d,205);p.glassEdge=with_alpha(0xff4fa3,150);p.glassThin=with_alpha(0xffffff,22);p.raised=with_alpha(0xffffff,40);p.edge=with_alpha(0xff4fa3,50);p.red=0xff6b6b;}
+  else{SET(0xffe9f3,0x2a1240,0x6d4c86,0xa58db8,0xd81b7a,0xffffff);p.glass=with_alpha(0xffffff,228);p.glassEdge=with_alpha(0xff4fa3,170);p.glassThin=with_alpha(0xffffff,150);p.raised=0xffffff;p.edge=with_alpha(0x2a1240,26);}
+  break;
+ }
+ #undef SET
+ p.tint=with_alpha(p.accent,dark?60:40);p.redTint=with_alpha(p.red,dark?50:30);
+ return p;
+}
+/* Corner radii: YoRHa's panels are square. */
+static int radius_of(Palette p,int r){return p.theme==THEME_YORHA?(r>3?2:r):r;}
+static Palette palette(bool dark){return theme_palette(ui_theme,season_of(from_day(PERSIAN,today()).m),dark);}
 
 /* Typography: weights for type(). Text is Vazirmatn; SERIF selects Doran Bold for headings. */
 enum { REGULAR=0, BOLD=1, SERIF=2 };

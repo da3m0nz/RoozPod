@@ -10,8 +10,8 @@
 #include "prayer.h"
 #include "cities.h"
 
-enum { MONTH, UPCOMING, SEARCH, NOTES, MEMOS, CONVERT, GENERAL, CALENDARS, EVENTS, FEEDS, PRAYER, CITIES, FUN, ONBOARD, PAGE_COUNT };
-enum { TEXT, BUTTON, EDIT, CARD, RULE, DAY, SWITCH, TRACK, DETAILS, GLYPH, WHEEL, TILE, DOTS };
+enum { MONTH, UPCOMING, SEARCH, NOTES, MEMOS, CONVERT, GENERAL, CALENDARS, EVENTS, FEEDS, PRAYER, CITIES, FUN, ONBOARD, THEMES, PAGE_COUNT };
+enum { TEXT, BUTTON, EDIT, CARD, RULE, DAY, SWITCH, TRACK, DETAILS, GLYPH, WHEEL, TILE, DOTS, THUMB };
 enum { PLAIN, PROMINENT, TINTED, LINK, DANGER, SEGMENT, NAV_ROW, ICON_BUTTON };
 enum { INK, MUTED, ACCENT, RED, FAINT };
 
@@ -27,7 +27,7 @@ enum {
  UP_PREV=258, UP_TODAY=259, UP_NEXT=260, UP_FILTER_FIRST=262, OPEN_UPCOMING_DAY=270,
  CLOCK_SWITCH=271, OPEN_CLOCK2=272, OPEN_CLOCK3=273, CLOCK_NONE=274, MEMO_SAVE=275, MEMO_CANCEL=276, MEMO_COLOR_FIRST=277, MEMO_MORE=281,
  MEMO_FORMAT_FIRST=282,   /* 5: bold, underline, strike, list, checklist */
- MEMO_PIN_FIRST=500, MEMO_EDIT_FIRST=530, MEMO_DELETE_FIRST=560,
+ MEMO_PIN_FIRST=500, MEMO_EDIT_FIRST=530, MEMO_DELETE_FIRST=560, THEME_FIRST_ID=586, OPEN_THEMES=594,
  THEME_FIRST=40, COPY_CAL_FIRST=44, REPEAT_FIRST=48, SOURCE_FIRST=52,
  DAY_FIRST=60, OPTION_FIRST=100, DELETE_FIRST=130, METHOD_FIRST=200, ASR_FIRST=210, CITY_FIRST=300, ACTION_LIMIT=600
 };
@@ -79,6 +79,7 @@ typedef struct {
  int clock2,clock3;       /* the second and third clocks: city index + 1, 0 for none (the first is the chosen city's) */
  int no_clocks;           /* hide the clocks */
  int city_pick;           /* the city list is choosing the second (2) or third (3) clock, not the prayer city */
+ int theme;               /* THEME_SEASON … THEME_NEON */
  int memo_color,memo_editing,memo_page;   /* the note being written: its colour, the note it replaces plus one (0 a new one), the page of the list */
  int wheel_id,wheel_dir;  /* last column that rolled and its direction, for the animation */
  long anim_start,now_ms;  /* milliseconds; the backend sets now_ms before painting */
@@ -92,7 +93,7 @@ static Canvas *measure;    /* set by the backend before planner_layout() */
 static const char *repeats[]={"یک‌بار","هر ماه","هر سال"};
 static const char *leads[]={"سر وقت","۱ ساعت قبل","۱ روز قبل"};
 static const char *appearances[]={"خودکار","روشن","تیره"};
-static const char *page_titles[]={"تقویم","پیش رو","جست‌وجو","یادآور","یادداشت","تبدیل","تنظیمات","تقویم‌ها","رویدادها","تقویم‌های شخصی","اوقات شرعی","انتخاب شهر","دنیای سرگرمی","راه‌اندازی"};
+static const char *page_titles[]={"تقویم","پیش رو","جست‌وجو","یادآور","یادداشت","تبدیل","تنظیمات","تقویم‌ها","رویدادها","تقویم‌های شخصی","اوقات شرعی","انتخاب شهر","دنیای سرگرمی","راه‌اندازی","تم‌ها"};
 /* ---------- notes ---------- */
 /* Notes are kept on this computer; a pinned note also stays on the desktop as a sticky note. */
 enum { MAX_MEMOS=24, MEMO_TEXT=1000, STICKY_WIDTH=230 };
@@ -100,12 +101,14 @@ typedef struct {char text[MEMO_TEXT];int color,pinned,x,y;} Memo;   /* x, y: whe
 static Memo memos[MAX_MEMOS];
 static char draft_memo[MEMO_TEXT];
 static void plain_note(const char *s,char *out,size_t n);
+static const char *theme_names[THEME_COUNT]={"فصل","مینیمال","شیشه‌ای","شب پرستاره","گیبلی","یورها","وایس‌سیتی"};
 static const char *memo_colors[]={"زرد","صورتی","آبی","سبز"};
 static char draft_title[256],draft_clock[32]="۰۹:۰۰",draft_feeds[MAX_FEEDS*(URL_BYTES+2)];
 
 static int parent_page(int page){
  if(page==GENERAL)return MONTH;
  if(page==ONBOARD)return -1;
+ if(page==THEMES)return planner.onboarded?GENERAL:ONBOARD;
  /* During the first-run setup, the city list and personal calendars return to it. */
  if(page==FEEDS)return planner.onboarded?EVENTS:ONBOARD;
  if(page==CITIES)return planner.city_pick?GENERAL:planner.onboarded?PRAYER:ONBOARD;
@@ -965,7 +968,8 @@ static int convert_page(unsigned mask,int y){
 static int general_page(unsigned mask,int y){
  Planner *v=&planner;(void)mask;
  section(&y,"ظاهر");
- card(box(MARGIN,y,CONTENT,3*(ROW+4)));
+ card(box(MARGIN,y,CONTENT,3*(ROW+4)+ROW));
+ {char label[160];snprintf(label,sizeof(label),"تم ـ %s",theme_names[v->theme]);nav_row(&y,OPEN_THEMES,label);rule(y);}
  text(box(WIDTH-MARGIN-INSET-140,y,140,ROW+4),"حالت نمایش",BODY,REGULAR,INK,LEADING);
  segmented(box(MARGIN+INSET-6,y+8,170,30),THEME_FIRST,3,appearances,v->appearance);
  y+=ROW+4;rule(y);
@@ -1151,6 +1155,8 @@ static int onboard_page(unsigned mask,int y){
   text(box(WIDTH-MARGIN-INSET-120,y,120,ROW+4),"حالت نمایش",BODY,REGULAR,INK,LEADING);
   segmented(box(MARGIN+INSET-6,y+8,170,30),THEME_FIRST,3,appearances,v->appearance);
   y+=ROW+4;
+  y+=10;card(box(MARGIN,y,CONTENT,ROW));
+  {char label[160];snprintf(label,sizeof(label),"تم ـ %s",theme_names[v->theme]);nav_row(&y,OPEN_THEMES,label);}
  }else if(step==2){
   step_title(&y,"رویدادها","کدام رویدادها در کارت روز و جست‌وجو بیایند.");
   bool on=(mask&8)!=0;
@@ -1206,6 +1212,34 @@ static int onboard_page(unsigned mask,int y){
  button(ONB_NEXT,box(MARGIN,y,CONTENT,44),"ادامه",PROMINENT);y+=50;
  button(ONB_BACK,box(MARGIN,y,CONTENT,26),"مرحلهٔ قبل",LINK);
  return y+28;
+}
+
+/* ---------- themes ---------- */
+static const char *theme_notes[THEME_COUNT]={
+ "حال‌وهوای برنامه با هر فصل عوض می‌شود: سبز و صورتی بهار، طلایی تابستان، نارنجی خاکی پاییز و آبی زمستان.",
+ "سفید و مشکی خاص با قرمز تیره؛ بی‌گرادیان و بی‌سایه، فقط آنچه لازم است.",
+ "شیشهٔ مات و شفاف روی شفقی از آبی، بنفش و صورتی، با لبه‌های درخشان.",
+ "با الهام از «شب پرستاره»ی ونگوگ: آسمان چرخان از ضربه‌های قلم، ستاره‌های هاله‌دار، ماه و سرو. در حالت روشن، آسمان روز بر فراز گندمزار.",
+ "با الهام از آسمان انیمه‌های استودیو گیبلی: ابرهای پنبه‌ای و تپه‌های سبز پرگل؛ شب‌ها ماه بزرگ و کرم‌های شب‌تاب.",
+ "با الهام از نیر: اتوماتا: خاکی و قهوه‌ای، شبکهٔ ظریف، پنل‌های چهارگوش و نشانه‌های گوشه.",
+ "با الهام از غروب‌های وایس‌سیتی: خورشید راه‌راه، کف نئونی، نخل‌ها و رنگ‌های صورتی و بنفش."};
+static int themes_page(unsigned mask,int y){
+ Planner *v=&planner;(void)mask;
+ /* The chosen theme, described. */
+ {int top=y;card(box(MARGIN,y,CONTENT,0));int ci=planner.count-1;y+=12;
+  text(box(MARGIN+INSET,y,CONTENT-2*INSET,28),theme_names[v->theme],TITLE,SERIF,INK,LEADING);y+=32;
+  Part *d=wrapped(MARGIN+INSET,y,CONTENT-2*INSET,theme_notes[v->theme],FOOTNOTE,MUTED);y+=d->bounds.h+12;
+  planner.parts[ci].bounds.h=y-top;}
+ y+=16;
+ /* Every theme as a small window: its own backdrop and a panel, light or dark as the system is. */
+ int cw=(CONTENT-12)/2,th=96;
+ for(int t=0;t<THEME_COUNT;t++){
+  int x=t%2==0?WIDTH-MARGIN-cw:MARGIN,ty=y+(t/2)*(th+40);
+  Part *pic=add(THUMB,0,box(x,ty,cw,th));pic->glyph=t;pic->on=t==v->theme;
+  text(box(x,ty+th+6,cw,22),theme_names[t],FOOTNOTE,BOLD,t==v->theme?ACCENT:INK,CENTER);
+  Part *hit=button(THEME_FIRST_ID+t,box(x,ty,cw,th+28),theme_names[t],NAV_ROW);hit->style=99;hit->on=t==v->theme;
+ }
+ return y+((THEME_COUNT+1)/2)*(th+40);
 }
 
 static int prayer_page(unsigned mask,int y){
@@ -1295,6 +1329,7 @@ static void planner_layout(unsigned mask){
   case CITIES:end=cities_page(mask,y);break;
   case FUN:end=fun_page(mask,y);break;
   case ONBOARD:end=onboard_page(mask,y);break;
+  case THEMES:end=themes_page(mask,y);break;
   default:end=general_page(mask,y);break;
  }
  if(v->feedback[0]){text(box(MARGIN,end+8,CONTENT,20),v->feedback,CAPTION,REGULAR,MUTED,CENTER);end+=28;}
@@ -1342,6 +1377,14 @@ static void paint_part(Canvas *c,Palette p,const Part *a,int hover){
   if(a->glyph){fill(c,b,b.w*5/18,p.accent);icon(c,a->glyph,b.x+b.w/2,b.y+b.h/2,p.onAccent,p.accent);}
   else{glass(c,b,b.w*5/18,p);type(c,b,a->text,a->size,SERIF,p.accent,CENTER,false);}
   break;
+ case THUMB:{   /* a theme in small: its backdrop, a panel with lines of text, a button */
+  Palette tp=theme_palette(a->glyph,p.season,p.dark);
+  backdrop(c,b,tp);
+  Box panel=box(b.x+12,b.y+18,b.w-24,b.h-36);glass(c,panel,radius_of(tp,10),tp);
+  fill(c,box(panel.x+panel.w-56,panel.y+10,44,6),3,tp.ink);fill(c,box(panel.x+panel.w-80,panel.y+22,68,4),2,tp.muted);
+  fill(c,box(panel.x+10,panel.y+panel.h-20,40,12),radius_of(tp,6),tp.accent);
+  rim(c,b,4,a->on?p.accent:p.edge);if(a->on)rim(c,box(b.x-2,b.y-2,b.w+4,b.h+4),6,p.accent);
+  break;}
  case DOTS:   /* progress of the setup: flags is the number of steps, role the current one */
   for(int k=0;k<a->flags;k++){int cx=b.x+b.w/2+(a->flags-1-2*k)*8;bool now=k==a->role;
    fill(c,box(now?cx-7:cx-3,b.y,now?14:6,6),3,now?p.accent:mix_color(p.muted,p.paper,.55f));}
@@ -1369,22 +1412,23 @@ static void paint_part(Canvas *c,Palette p,const Part *a,int hover){
   }else type(c,box(cx-16,cy-16,32,32),a->text,BODY,weight,color,CENTER,false);
   if(f&DAY_REMINDER)circle(c,cx,b.y+b.h-5,2,p.accent);
   break;}
- case BUTTON:{
+ case BUTTON:if(a->style==99){if(hover)fill(c,a->bounds,6,p.spot);break;}
+{
   int fg=p.ink;
   switch(a->style){
    case PROMINENT:{int bg=hover?mix_color(p.accent,p.dark?0xffffff:0x000000,.1f):p.accent;
-    for(int i=2;i>=1;i--)fill(c,box(b.x,b.y+i*2,b.w,b.h),RADIUS_CONTROL,with_alpha(p.accent,p.dark?30:40));
-    fill(c,b,RADIUS_CONTROL,bg);fg=p.onAccent;break;}
-   case TINTED:fill(c,b,RADIUS_CONTROL,p.tint);fg=p.accent;break;
+    for(int i=2;i>=1;i--)fill(c,box(b.x,b.y+i*2,b.w,b.h),radius_of(p,RADIUS_CONTROL),with_alpha(p.accent,p.dark?30:40));
+    fill(c,b,radius_of(p,RADIUS_CONTROL),bg);fg=p.onAccent;break;}
+   case TINTED:fill(c,b,radius_of(p,RADIUS_CONTROL),p.tint);fg=p.accent;break;
    case LINK:fg=hover?mix_color(p.accent,p.ink,.3f):p.accent;break;
-   case DANGER:glass(c,b,RADIUS_CONTROL,p);if(hover)fill(c,b,RADIUS_CONTROL,p.redTint);fg=p.red;break;
+   case DANGER:glass(c,b,RADIUS_CONTROL,p);if(hover)fill(c,b,radius_of(p,RADIUS_CONTROL),p.redTint);fg=p.red;break;
    case SEGMENT:
     if(a->on){fill(c,box(b.x,b.y+1,b.w,b.h),8,with_alpha(p.shade,p.dark?60:18));fill(c,b,8,p.raised);rim(c,b,8,p.glassEdge);}
     else if(hover)fill(c,b,8,p.glassThin);
     fg=a->on?p.ink:p.muted;break;
    case NAV_ROW:if(hover)fill(c,b,RADIUS_CARD,p.glassThin);break;
    case ICON_BUTTON:glass_thin(c,b,b.h/2,p);if(hover)fill(c,b,b.h/2,p.glassThin);fg=a->role==RED?p.red:p.muted;break;
-   default:glass_thin(c,b,RADIUS_CONTROL,p);if(hover)fill(c,b,RADIUS_CONTROL,p.glassThin);break;
+   default:glass_thin(c,b,RADIUS_CONTROL,p);if(hover)fill(c,b,radius_of(p,RADIUS_CONTROL),p.glassThin);break;
   }
   if(a->style==ICON_BUTTON){icon(c,a->glyph,b.x+b.w/2,b.y+b.h/2,fg,mix_color(p.paper,0xffffff,p.dark?.08f:.7f));break;}
   if(a->style==NAV_ROW){
@@ -1459,7 +1503,7 @@ static void planner_paint(Canvas *c,Palette p,int hover){
    paint_part(c,p,a,i==hover);
    if(i==planner.focus){Box f=a->bounds;
     if(a->kind==DAY){int cx=f.x+f.w/2,cy=f.y+(a->glyph?19:18),r=a->glyph?20:18;f=box(cx-r,cy-r,2*r,2*r);}
-    int rad=a->kind==SWITCH||a->kind==DAY?f.h/2:a->style==ICON_BUTTON?f.h/2:RADIUS_CONTROL;
+    int rad=a->kind==SWITCH||a->kind==DAY?f.h/2:a->style==ICON_BUTTON?f.h/2:radius_of(p,RADIUS_CONTROL);
     rim(c,box(f.x-3,f.y-3,f.w+6,f.h+6),rad+3,p.accent);rim(c,box(f.x-2,f.y-2,f.w+4,f.h+4),rad+2,p.accent);}
    continue;}
   /* Placeholder of an empty field, seen through the transparent field. */
