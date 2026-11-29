@@ -189,6 +189,7 @@ static void fetch_fun(void){
 /* A pinned note is a small panel on the desktop: drag it anywhere, "×" takes it
    off, a double click opens it for editing. */
 static void sync_stickies(void);
+static BOOL is_dark(NSAppearance *a);
 @interface StickyView : NSView
 @property int index;
 @end
