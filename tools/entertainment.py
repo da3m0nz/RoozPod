@@ -25,6 +25,9 @@ ROOT = Path(__file__).resolve().parents[1]
 AGENT = 'RoozPod-data/1.0 (https://github.com/da3m0nz/RoozPod)'
 # The most anticipated releases of each month, per category.
 PER_MONTH = {'game': 12, 'film': 10, 'series': 12, 'music': 10}
+# Below these scores a release is too little known (TMDB popularity, IGDB hypes).
+MIN_SCORE = {'film': 8, 'series': 20, 'game': 12, 'music': 0}
+WIKI_SAMPLE = []   # the start of each album list page, published for checking the parser
 FA_DIGITS = str.maketrans('0123456789', '۰۱۲۳۴۵۶۷۸۹')
 
 def log(*a): print(*a, file=sys.stderr, flush=True)
@@ -193,6 +196,7 @@ def wikipedia_albums(start, end):
         r = fetch('https://en.wikipedia.org/w/api.php?' + urllib.parse.urlencode(
             {'action': 'parse', 'page': f'List of {year} albums', 'prop': 'wikitext', 'format': 'json', 'formatversion': 2}))
         wikitext = r.get('parse', {}).get('wikitext', '')
+        WIKI_SAMPLE.append(f'== List of {year} albums ({len(wikitext)} chars)\n' + wikitext[:6000])
         day, cells = None, []
         def flush():
             if day and len(cells) >= 2:
@@ -242,7 +246,7 @@ def main():
         except KeyError as e:
             log(name, cat, 'skipped, no', e); return False
         except Exception as e:
-            log(name, cat, 'failed:', repr(e)); return False
+            log(name, cat, 'failed:', repr(e)); sources.append(f'{name}:{cat}:failed'); return False
 
     have_films = collect('tmdb', 'film', tmdb_films) if os.environ.get('TMDB_TOKEN') else False
     have_series = collect('tmdb', 'series', tmdb_series) if os.environ.get('TMDB_TOKEN') else False
@@ -256,6 +260,7 @@ def main():
     for cat, items in found.items():
         seen = {}
         for r in items:
+            if r.key.split(':')[0] in ('tmdb', 'igdb') and r.score < MIN_SCORE[cat]: continue
             k = (cat, norm(r.title), r.detail if cat == 'series' else '')
             if k not in seen: seen[k] = r
         # The most anticipated of each month.
@@ -301,6 +306,7 @@ def main():
     lines = ['RoozPod entertainment 1', '# ' + today.isoformat() + ' ' + ' '.join(sources)]
     lines += [f'{r.date.isoformat()}\t{r.cat}\t{int(r.postponed)}\t{clean(r.title)}\t{clean(r.detail)}' for r in releases]
     (out / 'entertainment.tsv').write_text('\n'.join(lines) + '\n', encoding='utf-8')
+    (out / 'wiki-sample.txt').write_text('\n\n'.join(WIKI_SAMPLE), encoding='utf-8')
     (out / 'debug.tsv').write_text(''.join(f'{r.date}\t{r.cat}\t{r.score:.1f}\t{r.key}\t{clean(r.title)}\n' for r in releases), encoding='utf-8')
     (out / 'history.tsv').write_text(''.join(f'{k}\t{d}\t{int(p)}\n' for k, (d, p) in sorted(history.items())), encoding='utf-8')
     counts = defaultdict(int)
