@@ -10,8 +10,8 @@
 #include "prayer.h"
 #include "cities.h"
 
-enum { MONTH, SEARCH, NOTES, CONVERT, GENERAL, CALENDARS, EVENTS, FEEDS, PRAYER, CITIES, FUN, PAGE_COUNT };
-enum { TEXT, BUTTON, EDIT, CARD, RULE, DAY, SWITCH, TRACK, DETAILS, GLYPH, WHEEL };
+enum { MONTH, SEARCH, NOTES, CONVERT, GENERAL, CALENDARS, EVENTS, FEEDS, PRAYER, CITIES, FUN, ONBOARD, PAGE_COUNT };
+enum { TEXT, BUTTON, EDIT, CARD, RULE, DAY, SWITCH, TRACK, DETAILS, GLYPH, WHEEL, TILE, DOTS };
 enum { PLAIN, PROMINENT, TINTED, LINK, DANGER, SEGMENT, NAV_ROW, ICON_BUTTON };
 enum { INK, MUTED, ACCENT, RED, FAINT };
 
@@ -23,7 +23,7 @@ enum {
  QUERY_FIELD, TITLE_FIELD, CLOCK_FIELD, DATE_FIELD, FEEDS_FIELD,
  OPEN_PRAYER, OPEN_CITIES, PRAYER_SWITCH, AZAN_SWITCH, CITY_FIELD, UPDATE_SWITCH, GET_UPDATE,
  BOARD_ALPHA_FIRST=220, HOVER_ALPHA_FIRST=224, WHEEL_FIRST=230,   /* date pickers: 3 columns (day, month, year) each */
- MODE_FIRST=240, LEAD_FIRST=244, HOTKEY_SWITCH=248, EXPORT_NOTES=249, IMPORT_NOTES=250, TODAY_INPUT2=251, OPEN_FUN=252, FUN_REFRESH=253,
+ MODE_FIRST=240, LEAD_FIRST=244, HOTKEY_SWITCH=248, EXPORT_NOTES=249, IMPORT_NOTES=250, TODAY_INPUT2=251, OPEN_FUN=252, FUN_REFRESH=253, ONB_NEXT=254, ONB_BACK=255, ONB_SKIP=256, ONB_FINISH=257,
  THEME_FIRST=40, COPY_CAL_FIRST=44, REPEAT_FIRST=48, SOURCE_FIRST=52,
  DAY_FIRST=60, OPTION_FIRST=100, DELETE_FIRST=120, METHOD_FIRST=200, ASR_FIRST=210, CITY_FIRST=300, ACTION_LIMIT=500
 };
@@ -61,6 +61,8 @@ typedef struct {
  int no_hotkey;           /* Ctrl+Alt+R (Control-Option-R on the Mac) does not open the calendar */
  int fun_busy,fun_failed; /* entertainment calendar download in progress, last one failed */
  long long fun_time;      /* when the entertainment calendar was last received (0 never) */
+ int onboarded;           /* the first-run setup was completed */
+ int onboard_step;        /* its current step */
  int wheel_id,wheel_dir;  /* last column that rolled and its direction, for the animation */
  long anim_start,now_ms;  /* milliseconds; the backend sets now_ms before painting */
  int max_height;          /* tallest window the screen allows, set by the backend (0 = no limit) */
@@ -72,13 +74,15 @@ static Canvas *measure;    /* set by the backend before planner_layout() */
 static const char *repeats[]={"یک‌بار","هر ماه","هر سال"};
 static const char *leads[]={"سر وقت","۱ ساعت قبل","۱ روز قبل"};
 static const char *appearances[]={"خودکار","روشن","تیره"};
-static const char *page_titles[]={"تقویم","جست‌وجو","یادآور","تبدیل","تنظیمات","تقویم‌ها","رویدادها","تقویم‌های شخصی","اوقات شرعی","انتخاب شهر","تقویم سرگرمی"};
+static const char *page_titles[]={"تقویم","جست‌وجو","یادآور","تبدیل","تنظیمات","تقویم‌ها","رویدادها","تقویم‌های شخصی","اوقات شرعی","انتخاب شهر","تقویم سرگرمی","راه‌اندازی"};
 static char draft_title[256],draft_clock[32]="۰۹:۰۰",draft_feeds[MAX_FEEDS*(URL_BYTES+2)];
 
 static int parent_page(int page){
  if(page==GENERAL)return MONTH;
- if(page==FEEDS)return EVENTS;
- if(page==CITIES)return PRAYER;
+ if(page==ONBOARD)return -1;
+ /* During the first-run setup, the city list and personal calendars return to it. */
+ if(page==FEEDS)return planner.onboarded?EVENTS:ONBOARD;
+ if(page==CITIES)return planner.onboarded?PRAYER:ONBOARD;
  return page>GENERAL?GENERAL:-1;
 }
 static void set_page(int page){
@@ -139,6 +143,7 @@ static void segmented(Box b,int first,int n,const char *const *labels,int select
 }
 static void toolbar(void){
  Planner *v=&planner;
+ if(v->page==ONBOARD)return;
  if(v->page<GENERAL){
   static const char *tabs[]={"تقویم","جست‌وجو","یادآور","تبدیل"};
   segmented(box(56,12,WIDTH-56-MARGIN,32),TAB_MONTH,4,tabs,v->page);
@@ -746,6 +751,110 @@ static int fun_page(unsigned mask,int y){
  return y+60;
 }
 
+/* ---------- first-run setup ---------- */
+/* Shown once, in the board, when RoozPod first starts: a welcome in the
+   manner of Apple's, then a few pages of the choices that matter most. Each
+   switch is the same one as in Settings and takes effect at once. */
+enum { ONBOARD_STEPS=7 };
+static void step_title(int *y,const char *title,const char *subtitle){
+ text(box(MARGIN,*y,CONTENT,34),title,LARGE,SERIF,INK,CENTER);*y+=38;
+ Part *s=wrapped(MARGIN+12,*y,CONTENT-24,subtitle,FOOTNOTE,MUTED);s->align=CENTER;*y+=s->bounds.h+16;
+}
+static void feature(int *y,int glyph,const char *title,const char *detail){
+ Part *t=add(TILE,0,box(WIDTH-MARGIN-44,*y+2,40,40));t->glyph=glyph;
+ text(box(MARGIN,*y,CONTENT-56,22),title,BODY,BOLD,INK,LEADING);
+ Part *d=wrapped(MARGIN,*y+22,CONTENT-56,detail,FOOTNOTE,MUTED);
+ *y+=22+d->bounds.h+14;
+}
+static int onboard_page(unsigned mask,int y){
+ Planner *v=&planner;int step=v->onboard_step;if(step<0||step>=ONBOARD_STEPS)step=v->onboard_step=0;
+ Part *dots=add(DOTS,0,box(MARGIN,y+4,CONTENT,6));dots->flags=ONBOARD_STEPS;dots->role=step;
+ if(step>0&&step<ONBOARD_STEPS-1)button(ONB_SKIP,box(MARGIN-6,y-6,70,26),"رد شدن",LINK);
+ y+=30;
+ if(step==0){
+  char number[32];day_two_digits(today(),number);
+  Part *tile=add(TILE,0,box(WIDTH/2-40,y,80,80));snprintf(tile->text,sizeof(tile->text),"%s",number);tile->size=HERO-6;
+  y+=96;
+  step_title(&y,"به روزپاد خوش آمدید","تقویم فارسی، همیشه کنار ساعت سیستم.");
+  y+=4;
+  feature(&y,ICON_CALENDAR,"سه تقویم در یک نگاه","شمسی، میلادی و قمری، با رویدادها و تعطیلات رسمی.");
+  feature(&y,ICON_MOON,"اوقات شرعی و آسمان","اذان به وقت شهر شما، ماه و خورشید و برج‌ها.");
+  feature(&y,ICON_CLOCK,"یادآور و تبدیل تاریخ","یادآور با هشدار زودتر، تبدیل و فاصلهٔ تاریخ‌ها و حساب سن.");
+  feature(&y,ICON_STAR,"تقویم سرگرمی","تاریخ انتشار بازی‌ها، فیلم‌ها، سریال‌ها و آلبوم‌های مهم.");
+  y+=6;
+  button(ONB_NEXT,box(MARGIN,y,CONTENT,44),"شروع راه‌اندازی",PROMINENT);y+=52;
+  text(box(MARGIN,y,CONTENT,18),"کمتر از یک دقیقه؛ همه را بعداً هم در تنظیمات می‌توانید تغییر دهید.",CAPTION,REGULAR,MUTED,CENTER);
+  return y+22;
+ }
+ if(step==1){
+  step_title(&y,"تقویم‌ها و ظاهر","کدام تاریخ‌ها در کارت روز دیده شوند و روزپاد چه رنگی داشته باشد.");
+  section(&y,"تاریخ‌ها");
+  card(box(MARGIN,y,CONTENT,3*ROW));
+  for(int i=0;i<3;i++){if(i)rule(y);switch_row(&y,OPTION_FIRST+i,setting_names[i],(mask>>i)&1,true);}
+  y+=14;section(&y,"نام ماه‌ها");
+  card(box(MARGIN,y,CONTENT,2*ROW));
+  switch_row(&y,OPTION_FIRST+11,setting_names[11],(mask>>11)&1,true);rule(y);
+  switch_row(&y,OPTION_FIRST+12,setting_names[12],(mask>>12)&1,true);
+  y+=14;section(&y,"ظاهر");
+  card(box(MARGIN,y,CONTENT,ROW+4));
+  text(box(WIDTH-MARGIN-INSET-120,y,120,ROW+4),"حالت نمایش",BODY,REGULAR,INK,LEADING);
+  segmented(box(MARGIN+INSET-6,y+8,170,30),THEME_FIRST,3,appearances,v->appearance);
+  y+=ROW+4;
+ }else if(step==2){
+  step_title(&y,"رویدادها","کدام رویدادها در کارت روز و جست‌وجو بیایند.");
+  bool on=(mask&8)!=0;
+  card(box(MARGIN,y,CONTENT,ROW));switch_row(&y,OPTION_FIRST+3,setting_names[3],on,true);
+  y+=14;
+  static const int options[]={4,5,6,9,10,8,7};
+  card(box(MARGIN,y,CONTENT,7*ROW));
+  for(int k=0;k<7;k++){int i=options[k];if(k)rule(y);switch_row(&y,OPTION_FIRST+i,setting_names[i],(mask>>i)&1,i==7||on);}
+ }else if(step==3){
+  step_title(&y,"اوقات شرعی و آسمان","اوقات به وقت محلی شهری که انتخاب می‌کنید حساب می‌شود.");
+  card(box(MARGIN,y,CONTENT,2*ROW));
+  switch_row(&y,PRAYER_SWITCH,"نمایش اوقات شرعی",!v->prayer_off,true);rule(y);
+  switch_row(&y,AZAN_SWITCH,"اعلان بی‌صدا هنگام اذان",v->azan,!v->prayer_off);
+  y+=14;section(&y,"شهر");
+  card(box(MARGIN,y,CONTENT,ROW));
+  {char label[160];snprintf(label,sizeof(label),"%s",current_city()->fa);nav_row(&y,OPEN_CITIES,label);}
+  y+=14;section(&y,"آسمان");
+  card(box(MARGIN,y,CONTENT,ROW));
+  switch_row(&y,OPTION_FIRST+13,setting_names[13],!((mask>>13)&1),true);
+ }else if(step==4){
+  step_title(&y,"تقویم سرگرمی","تاریخ انتشار آثار مهم تا یک سال آینده. با روشن کردن هر دسته، فهرست از اینترنت دریافت و برای استفادهٔ بدون اینترنت نگه داشته می‌شود.");
+  card(box(MARGIN,y,CONTENT,4*ROW));
+  for(int c=0;c<4;c++){if(c)rule(y);switch_row(&y,OPTION_FIRST+14+c,fun_names[c],(mask>>(14+c))&1,true);}
+  y+=8;text(box(MARGIN,y,CONTENT,18),"داده‌ها از TMDB، IGDB و Wikidata",CAPTION,REGULAR,FAINT,CENTER);y+=18;
+ }else if(step==5){
+  step_title(&y,"سیستم و تقویم‌های شخصی","رفتار روزپاد روی این کامپیوتر.");
+  card(box(MARGIN,y,CONTENT,4*ROW));
+  switch_row(&y,LOGIN_SWITCH,"اجرا هنگام ورود به سیستم",v->login,true);rule(y);
+#ifdef __APPLE__
+  switch_row(&y,HOTKEY_SWITCH,"باز کردن تقویم با Control+Option+R",!v->no_hotkey,true);rule(y);
+#else
+  switch_row(&y,HOTKEY_SWITCH,"باز کردن تقویم با Ctrl+Alt+R",!v->no_hotkey,true);rule(y);
+#endif
+  switch_row(&y,ALERT_SWITCH,"اعلان ۱۰ دقیقه پیش از قرار",v->alert,true);rule(y);
+  switch_row(&y,UPDATE_SWITCH,"بررسی خودکار نسخهٔ تازه",!v->no_update_check,true);
+  y+=14;section(&y,"تقویم‌های شخصی");
+  card(box(MARGIN,y,CONTENT,ROW));
+  nav_row(&y,OPEN_FEEDS,"اتصال Google Calendar یا iCal");
+  text(box(MARGIN+INSET,y+4,CONTENT-2*INSET,18),feed_status(),CAPTION,REGULAR,MUTED,LEADING);y+=22;
+ }else{
+  y+=10;
+  Part *tile=add(TILE,0,box(WIDTH/2-40,y,80,80));tile->glyph=ICON_CHECK;y+=96;
+  step_title(&y,"همه چیز آماده است","روزپاد کنار ساعت سیستم منتظر شماست.");
+  feature(&y,ICON_CALENDAR,"کلیک روی آیکون","تقویم، جست‌وجو، یادآور و تبدیل تاریخ باز می‌شود.");
+  feature(&y,ICON_CLOCK,"نگه داشتن نشانگر روی آیکون","پس از دو ثانیه، کارت امروز نمایش داده می‌شود.");
+  feature(&y,ICON_GEAR,"تنظیمات","هر انتخاب این راه‌اندازی را از چرخ‌دندهٔ بالای تقویم می‌توانید تغییر دهید.");
+  button(ONB_FINISH,box(MARGIN,y+4,CONTENT,44),"شروع استفاده",PROMINENT);
+  return y+52;
+ }
+ y+=20;
+ button(ONB_NEXT,box(MARGIN,y,CONTENT,44),"ادامه",PROMINENT);y+=50;
+ button(ONB_BACK,box(MARGIN,y,CONTENT,26),"مرحلهٔ قبل",LINK);
+ return y+28;
+}
+
 static int prayer_page(unsigned mask,int y){
  Planner *v=&planner;(void)mask;
  card(box(MARGIN,y,CONTENT,2*ROW));
@@ -816,7 +925,7 @@ static void planner_layout(unsigned mask){
  Planner *v=&planner;v->count=0;
  if(!v->day)v->day=today();
  toolbar();
- int y=60,end;
+ int y=v->page==ONBOARD?14:60,end;
  switch(v->page){
   case MONTH:end=month_page(mask,y);break;
   case SEARCH:end=search_page(mask,y);break;
@@ -828,6 +937,7 @@ static void planner_layout(unsigned mask){
   case PRAYER:end=prayer_page(mask,y);break;
   case CITIES:end=cities_page(mask,y);break;
   case FUN:end=fun_page(mask,y);break;
+  case ONBOARD:end=onboard_page(mask,y);break;
   default:end=general_page(mask,y);break;
  }
  if(v->feedback[0]){text(box(MARGIN,end+8,CONTENT,20),v->feedback,CAPTION,REGULAR,MUTED,CENTER);end+=28;}
@@ -861,6 +971,14 @@ static void paint_part(Canvas *c,Palette p,const Part *a,int hover){
   break;
  case GLYPH:fill(c,b,b.h/2,p.tint);type(c,b,a->text,a->size,a->bold,p.accent,CENTER,false);break;
  case DETAILS:details_block(c,b.x,b.y,b.w,planner.details,p,true,b.h);break;
+ case TILE:   /* an app-icon tile: accent square with a white glyph, or a glass square with Doran digits */
+  if(a->glyph){fill(c,b,b.w*5/18,p.accent);icon(c,a->glyph,b.x+b.w/2,b.y+b.h/2,p.onAccent,p.accent);}
+  else{glass(c,b,b.w*5/18,p);type(c,b,a->text,a->size,SERIF,p.accent,CENTER,false);}
+  break;
+ case DOTS:   /* progress of the setup: flags is the number of steps, role the current one */
+  for(int k=0;k<a->flags;k++){int cx=b.x+b.w/2+(a->flags-1-2*k)*8;bool now=k==a->role;
+   fill(c,box(now?cx-7:cx-3,b.y,now?14:6,6),3,now?p.accent:mix_color(p.muted,p.paper,.55f));}
+  break;
  case WHEEL:paint_wheel(c,p,a);break;
  case SWITCH:{
   int track=a->on?p.accent:p.off;if(!a->enabled)track=with_alpha(track&0xffffff,70);

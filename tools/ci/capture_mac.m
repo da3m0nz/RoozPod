@@ -4,18 +4,18 @@
 static NSArray *names;
 static void save(int i){
  id d=NSApp.delegate;NSPopover *pop=[d valueForKey:@"popover"];NSView *v=pop.contentViewController.view;
- NSString *path=[NSString stringWithFormat:@"mac-%@-%@.png",names[i%6],i>=6?@"dark":@"light"];
+ NSString *path=[NSString stringWithFormat:@"mac-%@-%@.png",names[i%7],i>=7?@"dark":@"light"];
  NSBitmapImageRep *rep=[v bitmapImageRepForCachingDisplayInRect:v.bounds];[v cacheDisplayInRect:v.bounds toBitmapImageRep:rep];
  [[rep representationUsingType:NSBitmapImageFileTypePNG properties:@{}] writeToFile:path atomically:YES];
 }
 static void show(int i){
- id d=NSApp.delegate;static const int pages[]={0,1,2,3,4,6};
- NSApp.appearance=[NSAppearance appearanceNamed:i>=6?NSAppearanceNameDarkAqua:NSAppearanceNameAqua];
- ((void(*)(id,SEL,int))objc_msgSend)(d,NSSelectorFromString(@"openBoard:"),pages[i%6]);
+ id d=NSApp.delegate;static const int pages[]={0,1,2,3,4,6,11};   /* 11: the first-run setup */
+ NSApp.appearance=[NSAppearance appearanceNamed:i>=7?NSAppearanceNameDarkAqua:NSAppearanceNameAqua];
+ ((void(*)(id,SEL,int))objc_msgSend)(d,NSSelectorFromString(@"openBoard:"),pages[i%7]);
  NSPopover *pop=[d valueForKey:@"popover"];pop.appearance=NSApp.appearance;pop.contentViewController.view.appearance=NSApp.appearance;
- dispatch_after(dispatch_time(DISPATCH_TIME_NOW,NSEC_PER_SEC),dispatch_get_main_queue(),^{save(i);if(i==11)exit(0);show(i+1);});
+ dispatch_after(dispatch_time(DISPATCH_TIME_NOW,NSEC_PER_SEC),dispatch_get_main_queue(),^{save(i);if(i==13)exit(0);show(i+1);});
 }
 __attribute__((constructor)) static void start(void){
- names=@[@"month",@"search",@"notes",@"convert",@"general",@"events"];
+ names=@[@"month",@"search",@"notes",@"convert",@"general",@"events",@"onboard"];
  dispatch_after(dispatch_time(DISPATCH_TIME_NOW,3*NSEC_PER_SEC),dispatch_get_main_queue(),^{show(0);});
 }

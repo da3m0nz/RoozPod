@@ -144,7 +144,7 @@ static void planner_action(Platform p,int id,unsigned mask){
  else if(id==OPEN_EVENTS)open_page(EVENTS);
  else if(id==OPEN_FEEDS)open_page(FEEDS);
  else if(id==SAVE_FEEDS){
-  if(p.save_feeds(draft_feeds)){open_page(EVENTS);feedback("نشانی‌ها ذخیره شد.");}
+  if(p.save_feeds(draft_feeds)){open_page(v->onboarded?EVENTS:ONBOARD);feedback("نشانی‌ها ذخیره شد.");}
   else feedback("تا پنج نشانی HTTPS معتبر، هر کدام در یک سطر وارد کنید.");
  }
  else if(id==OPEN_SOURCES)p.open_url(sources_url);
@@ -158,8 +158,12 @@ static void planner_action(Platform p,int id,unsigned mask){
  else if(id==GET_UPDATE)p.open_url(releases_url);
  else if(id>=METHOD_FIRST&&id<METHOD_FIRST+METHOD_COUNT){v->method=id-METHOD_FIRST;p.save();}
  else if(id>=ASR_FIRST&&id<ASR_FIRST+2){v->asr=id-ASR_FIRST;p.save();}
- else if(id>=CITY_FIRST&&id<CITY_FIRST+CITY_COUNT){v->city=id-CITY_FIRST;p.save();open_page(PRAYER);}
+ else if(id>=CITY_FIRST&&id<CITY_FIRST+CITY_COUNT){v->city=id-CITY_FIRST;p.save();open_page(v->onboarded?PRAYER:ONBOARD);}
  else if(id==QUIT_APP)p.quit();
+ else if(id==ONB_NEXT){if(v->onboard_step<ONBOARD_STEPS-1)v->onboard_step++;}
+ else if(id==ONB_BACK){if(v->onboard_step>0)v->onboard_step--;}
+ else if(id==ONB_SKIP)v->onboard_step=ONBOARD_STEPS-1;
+ else if(id==ONB_FINISH){v->onboarded=1;p.save();open_page(MONTH);}
  else if(id>=SOURCE_FIRST&&id<SOURCE_FIRST+3)v->source=id-SOURCE_FIRST;   /* same day, shown in the other calendar */
  else if(id==TODAY_INPUT)v->conv_day=today();
  else if(id==TODAY_INPUT2)v->conv_day2=today();

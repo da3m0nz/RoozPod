@@ -95,14 +95,14 @@ static int save_plan(void){
  NSUserDefaults *d=NSUserDefaults.standardUserDefaults;[d setInteger:planner.appearance forKey:@"appearance"];[d setBool:planner.alert forKey:@"meetingAlert"];
  [d setInteger:planner.city forKey:@"prayerCity"];[d setInteger:planner.method forKey:@"prayerMethod"];[d setInteger:planner.asr forKey:@"prayerAsr"];
  [d setBool:planner.prayer_off forKey:@"prayerHidden"];[d setBool:planner.azan forKey:@"prayerNotice"];[d setBool:planner.no_update_check forKey:@"noUpdateCheck"];
- [d setInteger:planner.board_alpha forKey:@"boardOpacity"];[d setInteger:planner.hover_alpha forKey:@"hoverOpacity"];[d setBool:planner.no_hotkey forKey:@"noHotkey"];
+ [d setInteger:planner.board_alpha forKey:@"boardOpacity"];[d setInteger:planner.hover_alpha forKey:@"hoverOpacity"];[d setBool:planner.no_hotkey forKey:@"noHotkey"];[d setBool:planner.onboarded forKey:@"onboarded"];
  [d setObject:[NSData dataWithBytes:reminders length:sizeof(reminders)] forKey:@"localReminders"];return [d synchronize];
 }
 static void restore_plan(void){
  NSUserDefaults *d=NSUserDefaults.standardUserDefaults;planner.appearance=(int)MAX(0,[d integerForKey:@"appearance"])%3;planner.alert=[d boolForKey:@"meetingAlert"];
  planner.city=(int)MAX(0,[d integerForKey:@"prayerCity"])%CITY_COUNT;planner.method=(int)MAX(0,[d integerForKey:@"prayerMethod"])%METHOD_COUNT;planner.asr=(int)[d integerForKey:@"prayerAsr"]&1;
  planner.prayer_off=[d boolForKey:@"prayerHidden"];planner.azan=[d boolForKey:@"prayerNotice"];planner.no_update_check=[d boolForKey:@"noUpdateCheck"];
- planner.board_alpha=(int)[d integerForKey:@"boardOpacity"]&3;planner.hover_alpha=(int)[d integerForKey:@"hoverOpacity"]&3;planner.no_hotkey=[d boolForKey:@"noHotkey"];
+ planner.board_alpha=(int)[d integerForKey:@"boardOpacity"]&3;planner.hover_alpha=(int)[d integerForKey:@"hoverOpacity"]&3;planner.no_hotkey=[d boolForKey:@"noHotkey"];planner.onboarded=[d boolForKey:@"onboarded"];
  planner.login=[NSFileManager.defaultManager fileExistsAtPath:login_file().path];
  NSData *data=[d dataForKey:@"localReminders"];if(data.length==sizeof(reminders))memcpy(reminders,data.bytes,sizeof(reminders));
  reminders_loaded();
@@ -440,10 +440,10 @@ static void set_mask(unsigned value){
  if(NSApp.currentEvent.type==NSEventTypeRightMouseUp||(NSApp.currentEvent.modifierFlags&NSEventModifierFlagControl)){
   [popover performClose:nil];[menu popUpMenuPositioningItem:nil atLocation:NSMakePoint(0,-3) inView:item.button];return;
  }
- if(popover.shown)[popover performClose:nil];else [self openBoard:MONTH];
+ if(popover.shown)[popover performClose:nil];else [self openBoard:planner.onboarded?MONTH:ONBOARD];
 }
 -(void)menuCalendar:(id)s{[self openBoard:MONTH];}
--(void)toggleBoard{if(popover.shown)[popover performClose:nil];else [self openBoard:MONTH];}
+-(void)toggleBoard{if(popover.shown)[popover performClose:nil];else [self openBoard:planner.onboarded?MONTH:ONBOARD];}
 -(void)menuConvert:(id)s{[self openBoard:CONVERT];}
 -(void)menuSettings:(id)s{[self openBoard:GENERAL];}
 -(void)quit:(id)s{[NSApp terminate:nil];}
@@ -490,10 +490,11 @@ static void set_mask(unsigned value){
  /* "RoozPod --show month" opens a page at launch, for screenshots and checks. */
  NSArray *args=NSProcessInfo.processInfo.arguments;NSUInteger at=[args indexOfObject:@"--show"];
  if(at!=NSNotFound&&at+1<args.count){
-  NSArray *names=@[@"month",@"search",@"notes",@"convert",@"general",@"calendars",@"events",@"feeds",@"prayer",@"cities",@"fun"];
+  NSArray *names=@[@"month",@"search",@"notes",@"convert",@"general",@"calendars",@"events",@"feeds",@"prayer",@"cities",@"fun",@"onboard"];
   NSUInteger page=[names indexOfObject:args[at+1]];
   if(page!=NSNotFound)dispatch_async(dispatch_get_main_queue(),^{[self openBoard:(int)page];});
- }
+ }else if(!planner.onboarded)   /* first run: the setup opens by itself */
+  dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)(1.5*NSEC_PER_SEC)),dispatch_get_main_queue(),^{if(!self->popover.shown)[self openBoard:ONBOARD];});
 }
 -(void)funArrived{[self refresh:YES];if(popover.shown)[self layoutBoard];}
 -(void)checkRelease{

@@ -77,7 +77,7 @@ int main(int argc,char **argv){
   FILE *log=c.log;c.log=NULL;h=hover_page(&c,snap,p,false);c.log=log;
   c.r.w=WIDTH*2;c.r.h=h*2;c.r.px=calloc((size_t)c.r.w*c.r.h,4);hover_page(&c,snap,p,true);
  }else{
-  static const char *names[]={"month","search","notes","convert","general","calendars","events","feeds","prayer","cities","fun"};
+  static const char *names[]={"month","search","notes","convert","general","calendars","events","feeds","prayer","cities","fun","onboard"};
   int pg=MONTH;for(int i=0;i<PAGE_COUNT;i++)if(!strcmp(page,names[i]))pg=i;
   planner.day=start;planner.max_height=getenv("RP_HEIGHT")?atoi(getenv("RP_HEIGHT")):1000;planner.appearance=0;planner.alert=1;planner.mouse_x=planner.mouse_y=-1;
   if(getenv("RP_CAL"))planner.cal=atoi(getenv("RP_CAL"));
@@ -89,6 +89,7 @@ int main(int argc,char **argv){
   if(argc>6){if(pg==CITIES)snprintf(planner.city_query,sizeof(planner.city_query),"%s",argv[6]);else snprintf(planner.query,sizeof(planner.query),"%s",argv[6]);}
   if(getenv("RP_DIFF")){planner.diff_mode=1;planner.conv_day=start-atoi(getenv("RP_DIFF"));planner.conv_day2=start;}
   if(getenv("RP_AGE")){planner.diff_mode=2;planner.birth_day=start-atoi(getenv("RP_AGE"));}
+  if(getenv("RP_STEP"))planner.onboard_step=atoi(getenv("RP_STEP"));
   if(getenv("RP_METHOD"))planner.method=atoi(getenv("RP_METHOD"));
   if(getenv("RP_CITY"))planner.city=atoi(getenv("RP_CITY"));
   if(pg==NOTES){planner.lead=1;reminders[0].lead=2;}

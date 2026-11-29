@@ -58,7 +58,7 @@ static void circle(Canvas *c,int cx,int cy,int r,int rgb){fill(c,box(cx-r,cy-r,2
 static void divider(Canvas *c,int x,int y,int w,int rgb){fill(c,box(x,y,w,1),0,rgb);}
 
 /* Glyphs drawn with strokes so they look identical on both systems. */
-enum { ICON_NONE, ICON_GEAR, ICON_FORWARD, ICON_BACKWARD, ICON_SEARCH, ICON_CLOSE, ICON_TRASH };
+enum { ICON_NONE, ICON_GEAR, ICON_FORWARD, ICON_BACKWARD, ICON_SEARCH, ICON_CLOSE, ICON_TRASH, ICON_CALENDAR, ICON_MOON, ICON_CLOCK, ICON_STAR, ICON_CHECK };
 static void chevron(Canvas *c,int cx,int cy,int dir,int rgb){
  /* dir>0 points right, dir<0 points left. */
  stroke(c,cx-3*dir,cy-6,cx+3*dir,cy,rgb,2);
@@ -85,6 +85,19 @@ static void icon(Canvas *c,int kind,int cx,int cy,int rgb,int background){
   fill(c,box(cx-6,cy-6,12,2),1,rgb);fill(c,box(cx-2,cy-8,4,2),1,rgb);
   for(int k=0;k<2;k++)rim(c,box(cx-5+k,cy-3+k,10-2*k,11-2*k),2,rgb);
   fill(c,box(cx-1,cy-1,2,6),1,rgb);
+ }else if(kind==ICON_CALENDAR){
+  for(int k=0;k<2;k++)rim(c,box(cx-10+k,cy-9+k,20-2*k,19-2*k),4-k,rgb);
+  fill(c,box(cx-10,cy-9,20,6),3,rgb);fill(c,box(cx-6,cy-12,2,5),1,rgb);fill(c,box(cx+4,cy-12,2,5),1,rgb);
+  for(int r=0;r<2;r++)for(int k=0;k<3;k++)fill(c,box(cx-6+k*5,cy+r*5,3,3),1,rgb);
+ }else if(kind==ICON_MOON){
+  circle(c,cx,cy,10,rgb);circle(c,cx+5,cy-4,9,background);
+ }else if(kind==ICON_CLOCK){
+  ring(c,cx,cy,10,2,rgb);stroke(c,cx,cy,cx,cy-6,rgb,2);stroke(c,cx,cy,cx+5,cy+2,rgb,2);
+ }else if(kind==ICON_STAR){
+  /* A four-pointed sparkle with curved sides. */
+  for(int dy=-11;dy<=11;dy++){float t=1-fabsf((float)dy)/11;int w=(int)(11*t*t*t+.5f);if(w<1)w=1;fill(c,box(cx-w,cy+dy,2*w,1),0,rgb);}
+ }else if(kind==ICON_CHECK){
+  stroke(c,cx-8,cy,cx-2,cy+6,rgb,3);stroke(c,cx-2,cy+6,cx+9,cy-6,rgb,3);
  }
 }
 
