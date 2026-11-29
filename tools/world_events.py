@@ -110,10 +110,16 @@ def world_events(fetch, Release, start, end, log=print):
                 rows += r['results']['bindings']
             DEBUG.append(f"sparql rows: {len(rows)}")
             # One edition can come back in several rows (one per place or label); merge them.
-            places = {}
+            # A single venue or city names the place; a tournament in several cities names its country.
+            places, venues = {}, {}
             for b in rows:
                 qid = b['item']['value'].rsplit('/', 1)[1]
-                for k, rank in (('city', 0), ('country', 1), ('countryEn', 2), ('cityEn', 3)):
+                if 'cityEn' in b: venues.setdefault(qid, set()).add(b['cityEn']['value'])
+            for b in rows:
+                qid = b['item']['value'].rsplit('/', 1)[1]
+                order = (('country', 0), ('countryEn', 1), ('city', 2), ('cityEn', 3)) if len(venues.get(qid, ())) > 1 else \
+                        (('city', 0), ('country', 1), ('cityEn', 2), ('countryEn', 3))
+                for k, rank in order:
                     if k in b and (qid not in places or places[qid][0] > rank): places[qid] = (rank, b[k]['value'])
             seen = set()
             for b in rows:
@@ -123,8 +129,8 @@ def world_events(fetch, Release, start, end, log=print):
                 cat, title, name, rule, place = series[b['series']['value'].rsplit('/', 1)[1]]
                 first = datetime.date.fromisoformat(b['start']['value'][:10])
                 last = datetime.date.fromisoformat(b['end']['value'][:10]) if 'end' in b else None
-                # The city or country in Persian, else in English, else the usual place.
-                where = places.get(qid, (0, ''))[1] or place
+                # The usual city when the event always meets there; otherwise Wikidata's place, Persian first.
+                where = place or places.get(qid, (0, ''))[1]
                 found.append((cat, name, qid, b['label']['value'], first, last, where))
                 DEBUG.append(f"edition {name}: {qid} {b['label']['value']} {first} {last} place={where!r}")
         except Exception as e:
