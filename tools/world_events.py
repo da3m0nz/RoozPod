@@ -10,7 +10,7 @@ Two sources, best first:
 Events announced only days ahead (State of Play, Nintendo Direct) cannot be
 foreseen; add them to assets/entertainment-overrides.tsv.
 """
-import datetime, json, urllib.parse
+import datetime, urllib.parse
 
 DEBUG = []   # what was found, published for checking
 
@@ -91,7 +91,7 @@ def world_events(fetch, Release, start, end, log=print):
     if series:
         values = ' '.join('wd:' + q for q in series)
         # Editions name their series in one of these; the same form as the queries for works.
-        queries = [f'''SELECT ?series ?item ?label ?start ?end WHERE {{
+        queries = [f'''SELECT ?series ?item ?label ?start ?end ?city ?country ?countryEn ?cityEn WHERE {{
   VALUES ?series {{ {values} }}
   ?item wdt:P31|wdt:P179|wdt:P361|wdt:P3450 ?series.
   ?item p:{prop} ?st. ?st psv:{prop} [wikibase:timeValue ?start; wikibase:timePrecision 11].
@@ -109,8 +109,6 @@ def world_events(fetch, Release, start, end, log=print):
                 r = fetch('https://query.wikidata.org/sparql?' + urllib.parse.urlencode({'query': query, 'format': 'json'}))
                 rows += r['results']['bindings']
             DEBUG.append(f"sparql rows: {len(rows)}")
-            DEBUG.append('query: ' + queries[0][-700:])
-            for b in rows[:4]: DEBUG.append('row: ' + json.dumps(b, ensure_ascii=False)[:600])
             # One edition can come back in several rows (one per place or label); merge them.
             places = {}
             for b in rows:
