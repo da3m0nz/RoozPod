@@ -120,7 +120,7 @@ def world_events(fetch, Release, start, end, log=print):
                 # The city or country in Persian, else in English, else the usual place.
                 where = next((b[k]['value'] for k in ('city', 'country', 'countryEn', 'cityEn') if k in b), '') or place
                 found.append((cat, name, qid, b['label']['value'], first, last, where))
-                DEBUG.append(f"edition {name}: {qid} {b['label']['value']} {first} {last}")
+                DEBUG.append(f"edition {name}: {qid} {b['label']['value']} {first} {last} place={where!r} keys={sorted(b)}")
         except Exception as e:
             log('wikidata events', repr(e)); DEBUG.append(f'sparql: {e!r}')
     out = []
