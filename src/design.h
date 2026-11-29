@@ -254,7 +254,7 @@ static int hover_page(Canvas *c,const char *data,Palette p,bool draw){
  fill(c,box(0,0,WIDTH,height),0,with_alpha(p.paper,p.dark?60:70));
  char number[32];day_two_digits(today(),number);
  fill(c,box(MARGIN,16,72,72),20,p.glass);rim(c,box(MARGIN,16,72,72),20,p.glassEdge);
- type(c,box(MARGIN,16,72,72),number,HERO-6,BOLD,p.accent,CENTER,false);
+ type(c,box(MARGIN,16,72,72),number,HERO-6,SERIF,p.accent,CENTER,false);
  type(c,box(104,14,WIDTH-104-MARGIN,32),weekday,TITLE,SERIF,p.ink,LEADING,false);
  int ry=50;
  for(int i=0;i<nr;i++){

@@ -311,7 +311,7 @@ static int month_page(unsigned mask,int y){
  /* Named month navigation, right to left: previous, today, next. */
  {int w3=(CONTENT-16)/3;
   Part *prev=button(PREV_MONTH,box(WIDTH-MARGIN-w3,y,w3,32),"ماه قبل",PLAIN);prev->glyph=ICON_BACKWARD;
-  button(TODAY_BTN,box(MARGIN+w3+8,y,w3,32),"امروز",PLAIN);
+  button(TODAY_BTN,box(MARGIN+w3+8,y,w3,32),"امروز",PLAIN)->bold=true;
   Part *next=button(NEXT_MONTH,box(MARGIN,y,w3,32),"ماه بعد",PLAIN);next->glyph=ICON_FORWARD;}
  y+=46;
  static const char *wd[]={"ش","ی","د","س","چ","پ","ج"};
