@@ -152,7 +152,8 @@ static uint32_t *field_bits;static int field_bits_w,field_bits_h;
 static bool field_brush_stale=true;
 static void paint_window(HWND w,HDC target);
 static void refresh_field_brush(HDC target){
- RECT rc;GetClientRect(board,&rc);if(rc.right<=0||rc.bottom<=0)return;
+ /* The whole page at its final size, even while the window is still easing to it. */
+ RECT rc={0,0,scale(WIDTH),scale(planner.height)};if(rc.right<=0||rc.bottom<=0)return;
  BITMAPINFO info={0};info.bmiHeader.biSize=sizeof(BITMAPINFOHEADER);info.bmiHeader.biWidth=rc.right;info.bmiHeader.biHeight=-rc.bottom;
  info.bmiHeader.biPlanes=1;info.bmiHeader.biBitCount=32;info.bmiHeader.biCompression=BI_RGB;
  void *bits=NULL;HBITMAP bmp=CreateDIBSection(target,&info,DIB_RGB_COLORS,&bits,NULL,0);if(!bmp)return;
@@ -370,10 +371,17 @@ static void sync_proxies(void){
  rebuilding_proxies=false;
  if(had_focus){if(planner.focus>=0&&proxies[planner.focus])SetFocus(proxies[planner.focus]);else SetFocus(board);}
 }
+/* Fields paint as soon as they exist or change: give them the current page's brush first. */
+static void renew_field_brush(void){
+ HDC dc=GetDC(board);refresh_field_brush(dc);ReleaseDC(board,dc);
+ for(int i=0;i<FIELD_COUNT;i++)if(fields[i])InvalidateRect(fields[i],NULL,TRUE);
+}
 static void board_layout(void){
  planner_layout(mask);field_brush_stale=true;
  if(hover_part>=planner.count)hover_part=-1;
- sync_fields();sync_proxies();place_board();InvalidateRect(board,NULL,FALSE);
+ sync_fields();sync_proxies();place_board();
+ renew_field_brush();
+ InvalidateRect(board,NULL,FALSE);
 }
 static void animate(int dir){
  anim_dir=dir;anim_start=GetTickCount();SetTimer(board,1,10,NULL);place_board();
@@ -488,8 +496,8 @@ static LRESULT CALLBACK board_proc(HWND w,UINT msg,WPARAM wp,LPARAM lp){
     read_field(slot);InvalidateRect((HWND)lp,NULL,TRUE);
     const char *after=field_buffer(field_ids[slot],&cap);
     /* The placeholder lives in the board image the field shows through. */
-    if(was_empty!=(!after||!after[0])){field_brush_stale=true;InvalidateRect(w,NULL,FALSE);}
-    if(planner_field_changed(field_ids[slot])){planner_layout(mask);field_brush_stale=true;sync_fields();place_board();InvalidateRect(w,NULL,FALSE);}}}
+    if(was_empty!=(!after||!after[0])){renew_field_brush();InvalidateRect(w,NULL,FALSE);}
+    if(planner_field_changed(field_ids[slot])){planner_layout(mask);sync_fields();sync_proxies();place_board();renew_field_brush();InvalidateRect(w,NULL,FALSE);}}}
   return 0;
  case WM_CTLCOLOREDIT:{Palette p=theme();HDC dc=(HDC)wp;HWND field=(HWND)lp;
   SetTextColor(dc,rgb(p.ink));
