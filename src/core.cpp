@@ -184,8 +184,8 @@ static void release_title(const Release &r,char *out,size_t n){
  else snprintf(out,n,"%s | %s",r.title,r.detail);
 }
 void entertainment_status(int flags,char *out,size_t n){
- snprintf(out,n,"%s%s%s%s",flags&FUN_FIRST_DAY?" · آغاز":"",flags&FUN_LAST_DAY?" · روز پایانی":"",
-  flags&FUN_ESTIMATED?" · تاریخ تقریبی":"",flags&FUN_POSTPONED?" · به تعویق افتاد":"");
+ snprintf(out,n,"%s%s%s%s",flags&FUN_FIRST_DAY?" ـ آغاز":"",flags&FUN_LAST_DAY?" ـ روز پایانی":"",
+  flags&FUN_ESTIMATED?" ـ تاریخ تقریبی":"",flags&FUN_POSTPONED?" ـ به تعویق افتاد":"");
 }
 static void release_line(const Release &r,char *out,size_t n){
  char title[400],status[160];release_title(r,title,sizeof(title));entertainment_status(r.postponed,status,sizeof(status));
@@ -205,7 +205,7 @@ void entertainment_counts(int j,unsigned mask,char *out,size_t n){
  for(int i=0;i<release_count;i++){const Release &r=releases[i];if(r.day==j&&(mask&(FUN_GAMES<<r.cat)))count[r.cat<4?r.cat:4]++;}
  static const char *units[5]={"بازی","فیلم","سریال","آلبوم","رویداد"};
  char raw[200]="";size_t w=0;
- for(int k=0;k<5;k++)if(count[k]){int len=snprintf(raw+w,sizeof(raw)-w,"%s%d %s",w?" · ":"",count[k],units[k]);if(len>0&&w+(size_t)len<sizeof(raw))w+=(size_t)len;}
+ for(int k=0;k<5;k++)if(count[k]){int len=snprintf(raw+w,sizeof(raw)-w,"%s%d %s",w?" ـ ":"",count[k],units[k]);if(len>0&&w+(size_t)len<sizeof(raw))w+=(size_t)len;}
  persian_text(raw,out,n);
 }
 /* Case-insensitive for Latin letters: titles are in their original language. */
@@ -223,7 +223,7 @@ void event_search(const char *query,int start,unsigned mask,char out[RP_TEXT]){
  for(int delta=0;delta<=731;delta++){   /* two years: tournaments are announced early */
   int j=start+delta;if(!from_day(PERSIAN,j).y)break;
   auto add=[&](const char *title){char date[150],buf[1200],line[1600];date_label(0,j,0,date,sizeof(date));
-   snprintf(buf,sizeof(buf),"%s، %s · %d روز دیگر — %s",week[(j+2)%7],date,delta,title);
+   snprintf(buf,sizeof(buf),"%s، %s ـ %d روز دیگر — %s",week[(j+2)%7],date,delta,title);
    persian_text(buf,line,sizeof(line));append(out,line);append(out,"\n");};
   for(const Event& e:events)if((mask&(1u<<group_bits[e.group]))&&strstr(e.title,query)&&matches(&e,j)&&!shadowed(e,j,mask))add(e.title);
   if(mask&256)for(const Reminder& r:reminders)if(reminder_matches(&r,j)&&strstr(r.title,query))add(r.title);
@@ -316,11 +316,11 @@ void sky_summary(int j,char out[RP_TEXT]){
  }
  int lit=(int)lround((1-cos(sky::rad(e)))*50);
  if(named){clock_text(when,a,sizeof(a));snprintf(line,sizeof(line),"\x01%03d%s در ساعت %s",(int)e,named,a);}
- else snprintf(line,sizeof(line),"\x01%03d%s · %d٪ روشن",(int)e,phases[(int)(sky::norm(e+22.5)/45)%8],lit);
+ else snprintf(line,sizeof(line),"\x01%03d%s ـ %d٪ روشن",(int)e,phases[(int)(sky::norm(e+22.5)/45)%8],lit);
  {char fa[512];persian_text(line+4,fa,sizeof(fa));char head[8];memcpy(head,line,4);head[4]=0;
   append(out,"• ");append(out,head);append(out,fa);append(out,"\n");}
  /* Sun's sign follows the Solar Hijri month; the animal year turns at Nowruz. */
- snprintf(line,sizeof(line),"خورشید در برج %s · سال %s",signs[p.m-1],animals[(p.y+5)%12]);sky_line(out,line);
+ snprintf(line,sizeof(line),"خورشید در برج %s ـ سال %s",signs[p.m-1],animals[(p.y+5)%12]);sky_line(out,line);
  sky_line(out,moon_line);
 }
 

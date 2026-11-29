@@ -12,6 +12,7 @@ typedef struct {
  int (*export_text)(const char *utf8);     /* save a file the user chooses; 1 saved, 0 cancelled, -1 failed */
  int (*import_text)(char *out,size_t cap); /* read a file the user chooses; same results */
  void (*fetch_fun)(void);                  /* download the entertainment calendar now */
+ void (*stickies)(void);                   /* show, move or remove the sticky notes to match the notes */
 } Platform;
 
 static void feedback(const char *s){snprintf(planner.feedback,sizeof(planner.feedback),"%s",s);}
@@ -165,6 +166,25 @@ static void planner_action(Platform p,int id,unsigned mask){
  else if(id==OPEN_CLOCK2||id==OPEN_CLOCK3){v->city_pick=id==OPEN_CLOCK2?2:3;v->city_query[0]=0;open_page(CITIES);}
  else if(id==CLOCK_SWITCH){v->no_clocks=!v->no_clocks;p.save();}
  else if(id==QUIT_APP)p.quit();
+ else if(id==MEMO_SAVE){
+  if(!draft_memo[0]){feedback("متن یادداشت را بنویسید.");return;}
+  int i=v->memo_editing-1;
+  if(i<0||i>=MAX_MEMOS||!memos[i].text[0]){i=-1;for(int k=0;k<MAX_MEMOS;k++)if(!memos[k].text[0]){i=k;break;}}
+  if(i<0){feedback("فهرست یادداشت‌ها پر است.");return;}
+  bool fresh=!memos[i].text[0];snprintf(memos[i].text,sizeof(memos[i].text),"%s",draft_memo);memos[i].color=v->memo_color;
+  if(fresh){memos[i].pinned=0;memos[i].x=memos[i].y=0;}
+  draft_memo[0]=0;v->memo_editing=0;v->fields_dirty=true;
+  feedback(p.save()?(fresh?"یادداشت ذخیره شد.":"تغییرات ذخیره شد."):"ذخیره انجام نشد.");if(p.stickies)p.stickies();
+ }
+ else if(id==MEMO_CANCEL){v->memo_editing=0;draft_memo[0]=0;v->fields_dirty=true;}
+ else if(id>=MEMO_COLOR_FIRST&&id<MEMO_COLOR_FIRST+4)v->memo_color=id-MEMO_COLOR_FIRST;
+ else if(id==MEMO_MORE)v->memo_page++;
+ else if(id>=MEMO_EDIT_FIRST&&id<MEMO_EDIT_FIRST+MAX_MEMOS){int i=id-MEMO_EDIT_FIRST;
+  v->memo_editing=i+1;snprintf(draft_memo,sizeof(draft_memo),"%s",memos[i].text);v->memo_color=memos[i].color;v->fields_dirty=true;}
+ else if(id>=MEMO_PIN_FIRST&&id<MEMO_PIN_FIRST+MAX_MEMOS){int i=id-MEMO_PIN_FIRST;memos[i].pinned=!memos[i].pinned;p.save();if(p.stickies)p.stickies();}
+ else if(id>=MEMO_DELETE_FIRST&&id<MEMO_DELETE_FIRST+MAX_MEMOS){int i=id-MEMO_DELETE_FIRST;
+  memset(&memos[i],0,sizeof(memos[i]));if(v->memo_editing==i+1){v->memo_editing=0;draft_memo[0]=0;v->fields_dirty=true;}
+  feedback(p.save()?"یادداشت حذف شد.":"حذف انجام نشد.");if(p.stickies)p.stickies();}
  else if(id==UP_PREV)v->up_start=(v->up_start?v->up_start:today())-7;
  else if(id==UP_NEXT)v->up_start=(v->up_start?v->up_start:today())+7;
  else if(id==UP_TODAY)v->up_start=today();
@@ -227,13 +247,13 @@ static void planner_tick(Platform p,unsigned mask,time_t now){
    if(reminder_matches(r,o)&&r->lead_last!=o&&now_m>=at-before&&now_m<at-before+30&&now_m<at){
     r->lead_last=o;p.save();
     char date[128],raw[200],detail[300];date_label(PERSIAN,o,0,date,sizeof(date));
-    snprintf(raw,sizeof(raw),"%s · ساعت %02d:%02d",date,r->minute/60,r->minute%60);persian_text(raw,detail,sizeof(detail));
-    p.notify(lead==1?"یادآور · یک ساعت دیگر":"یادآور · فردا",r->title,detail,1);}}}
+    snprintf(raw,sizeof(raw),"%s ـ ساعت %02d:%02d",date,r->minute/60,r->minute%60);persian_text(raw,detail,sizeof(detail));
+    p.notify(lead==1?"یادآور ـ یک ساعت دیگر":"یادآور ـ فردا",r->title,detail,1);}}}
  for(int i=0;i<MAX_REMINDERS;i++){Reminder *r=&reminders[i];
   if(reminder_matches(r,j)&&r->last!=j&&minute>=r->minute){
    r->last=j;p.save();
    char date[128],raw[200],detail[300];date_label(PERSIAN,j,0,date,sizeof(date));
-   snprintf(raw,sizeof(raw),"%s · ساعت %02d:%02d · %s",date,r->minute/60,r->minute%60,repeats[r->repeat]);persian_text(raw,detail,sizeof(detail));
+   snprintf(raw,sizeof(raw),"%s ـ ساعت %02d:%02d ـ %s",date,r->minute/60,r->minute%60,repeats[r->repeat]);persian_text(raw,detail,sizeof(detail));
    p.notify("یادآور",r->title,detail,1);}}
  /* Silent adhan notices. */
  static time_t announced;
@@ -241,7 +261,7 @@ static void planner_tick(Platform p,unsigned mask,time_t now){
   const int *ids;const char *const *names;prayer_rows(&ids,&names);time_t t[PRAYER_TIMES];day_prayers(j,t);
   for(int k=0;k<6;k++){int id=ids[k];if(id==SUNRISE||id==SUNSET||id==MIDNIGHT)continue;
    if(t[id]&&now>=t[id]&&now-t[id]<120&&announced!=t[id]){announced=t[id];
-    char a[32],raw[200],detail[300];city_clock_fa(t[id],a,sizeof(a));snprintf(raw,sizeof(raw),"%s · ساعت %s",current_city()->fa,a);persian_text(raw,detail,sizeof(detail));
+    char a[32],raw[200],detail[300];city_clock_fa(t[id],a,sizeof(a));snprintf(raw,sizeof(raw),"%s ـ ساعت %s",current_city()->fa,a);persian_text(raw,detail,sizeof(detail));
     char title[96];snprintf(title,sizeof(title),"وقت %s",names[k]);p.notify("اوقات شرعی",title,detail,0);}}
  }
 }

@@ -12,7 +12,7 @@
 #include "theme.h"
 #include "version.h"
 
-enum { WIDTH=360, CONTENT=WIDTH-2*MARGIN };
+enum { WIDTH=400, CONTENT=WIDTH-2*MARGIN };
 enum { LEADING, CENTER, TRAILING, JUSTIFIED };
 typedef struct {int x,y,w,h;} Box;
 typedef struct Canvas Canvas;
@@ -26,6 +26,8 @@ static void glow(Canvas*,Box clip,int radius,int cx,int cy,int reach,int rgb,boo
 static void image_pixels(Canvas*,Box,const uint32_t*,int,int);
 static int type(Canvas*,Box,const char*,int size,int weight,int rgb,int align,bool wrap);
 static int text_width(Canvas*,const char*,int size,int weight);   /* one line, in points */
+static void clip_begin(Canvas*,Box);   /* drawing stays inside the box until clip_end */
+static void clip_end(Canvas*);
 static Box box(int x,int y,int w,int h){return (Box){x,y,w,h};}
 static bool inside(Box b,int x,int y){return x>=b.x&&y>=b.y&&x<b.x+b.w&&y<b.y+b.h;}
 
@@ -252,7 +254,12 @@ static void day_two_digits(int j,char out[32]){
  char buf[8];snprintf(buf,sizeof(buf),"%02d",from_day(PERSIAN,j).d);persian_text(buf,out,32);
 }
 
-/* Clocks for the hover card, e.g. "تهران ۱۴:۳۵ · لندن ۱۱:۰۵"; set by the planner. */
+/* Sticky-note colours: yellow, pink, blue, green; soft in light mode, deep in dark mode. */
+static int memo_color(int k,bool dark){
+ static const int light[]={0xfbe9a6,0xf8cdd6,0xcfe0f6,0xd3ecc9},deep[]={0x584a1f,0x5a2f3b,0x263b57,0x2e4a2c};
+ k=k<0||k>3?0:k;return dark?deep[k]:light[k];
+}
+/* Clocks for the hover card, e.g. "تهران ۱۴:۳۵ ـ لندن ۱۱:۰۵"; set by the planner. */
 static char hover_clocks[300];
 /* Floating card shown while the pointer rests on the tray or menu bar icon. */
 static int hover_page(Canvas *c,const char *data,Palette p,bool draw){
@@ -265,7 +272,7 @@ static int hover_page(Canvas *c,const char *data,Palette p,bool draw){
  }
  /* The Persian date, then the other calendars together on one line, then the clocks. */
  char others[256]="";
- for(int i=1;i<nr;i++){size_t n=strlen(others);snprintf(others+n,sizeof(others)-n,"%s%s",i>1?" · ":"",date_value(rows[i]));}
+ for(int i=1;i<nr;i++){size_t n=strlen(others);snprintf(others+n,sizeof(others)-n,"%s%s",i>1?" ـ ":"",date_value(rows[i]));}
  int y=50+(nr?24:0)+(*others?20:0)+(*hover_clocks?22:0);
  if(y<16+72)y=16+72;
  int top=y+14;

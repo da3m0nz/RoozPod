@@ -31,11 +31,11 @@ extern const char *fun_names[FUN_KINDS];
 extern const char *fun_labels[FUN_KINDS];   /* the kind under each title in lists */
 /* Flags of a release: postponed, an estimated date, first or last day of an event. */
 enum { FUN_POSTPONED=1, FUN_ESTIMATED=2, FUN_FIRST_DAY=4, FUN_LAST_DAY=8 };
-/* "1 · آغاز · تاریخ تقریبی"-style status words for flags, each after " · ". */
+/* "1 ـ آغاز ـ تاریخ تقریبی"-style status words for flags, each after " ـ ". */
 void entertainment_status(int flags,char *out,size_t n);
 /* The next releases from day `start` in the categories of `mask`: lines "day<TAB>category<TAB>flags<TAB>title". */
 void entertainment_upcoming(unsigned mask,int start,int limit,char out[RP_TEXT]);
-/* A day's releases and events in short, e.g. "۳ فیلم · ۱ بازی"; empty when there are none. */
+/* A day's releases and events in short, e.g. "۳ فیلم ـ ۱ بازی"; empty when there are none. */
 void entertainment_counts(int j,unsigned mask,char *out,size_t n);
 enum { MAX_REMINDERS=64 };
 extern Reminder reminders[MAX_REMINDERS];

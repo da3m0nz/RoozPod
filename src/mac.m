@@ -57,6 +57,8 @@ static void image_pixels(Canvas *c,Box b,const uint32_t *pixels,int w,int h){
  CGDataProviderRelease(src);CGColorSpaceRelease(space);
 }
 #include "typography.h"
+static void clip_begin(Canvas *c,Box b){(void)c;[NSGraphicsContext saveGraphicsState];NSRectClip(NSMakeRect(b.x,b.y,b.w,b.h));}
+static void clip_end(Canvas *c){(void)c;[NSGraphicsContext restoreGraphicsState];}
 static int text_width(Canvas *c,const char *s,int size,int weight){
  (void)c;int w=shared_width(s,size,weight);if(w>=0)return w;
  return (int)ceil([string(s) sizeWithAttributes:@{NSFontAttributeName:face(size,weight)}].width)+1;
@@ -96,7 +98,7 @@ static int save_plan(void){
  [d setInteger:planner.city forKey:@"prayerCity"];[d setInteger:planner.method forKey:@"prayerMethod"];[d setInteger:planner.asr forKey:@"prayerAsr"];
  [d setBool:planner.prayer_off forKey:@"prayerHidden"];[d setBool:planner.azan forKey:@"prayerNotice"];[d setBool:planner.no_update_check forKey:@"noUpdateCheck"];
  [d setInteger:planner.board_alpha forKey:@"boardOpacity"];[d setInteger:planner.hover_alpha forKey:@"hoverOpacity"];[d setBool:planner.no_hotkey forKey:@"noHotkey"];[d setBool:planner.onboarded forKey:@"onboarded"];[d setInteger:planner.clock2 forKey:@"clock2"];[d setInteger:planner.clock3 forKey:@"clock3"];[d setBool:planner.no_clocks forKey:@"hideClocks"];
- [d setObject:[NSData dataWithBytes:reminders length:sizeof(reminders)] forKey:@"localReminders"];return [d synchronize];
+ [d setObject:[NSData dataWithBytes:reminders length:sizeof(reminders)] forKey:@"localReminders"];[d setObject:[NSData dataWithBytes:memos length:sizeof(memos)] forKey:@"notes"];return [d synchronize];
 }
 static void restore_plan(void){
  NSUserDefaults *d=NSUserDefaults.standardUserDefaults;planner.appearance=(int)MAX(0,[d integerForKey:@"appearance"])%3;planner.alert=[d boolForKey:@"meetingAlert"];
@@ -106,6 +108,7 @@ static void restore_plan(void){
  planner.login=[NSFileManager.defaultManager fileExistsAtPath:login_file().path];
  NSData *data=[d dataForKey:@"localReminders"];if(data.length==sizeof(reminders))memcpy(reminders,data.bytes,sizeof(reminders));
  reminders_loaded();
+ NSData *notes=[d dataForKey:@"notes"];if(notes.length==sizeof(memos)){memcpy(memos,notes.bytes,sizeof(memos));for(int i=0;i<MAX_MEMOS;i++){memos[i].text[MEMO_TEXT-1]=0;memos[i].color&=3;}}
 }
 static int clipboard_text(const char *s){NSPasteboard *pb=NSPasteboard.generalPasteboard;[pb clearContents];return [pb setString:string(s) forType:NSPasteboardTypeString];}
 static void notify_user(const char *kind,const char *title,const char *detail,int sound);
@@ -182,7 +185,54 @@ static void fetch_fun(void){
    [(id)NSApp.delegate performSelector:NSSelectorFromString(@"funArrived")];});
  }] resume];
 }
-static Platform desktop={save_plan,startup,clipboard_text,notify_user,set_mask,save_feeds,open_url,quit_app,apply_hotkey,export_text,import_text,fetch_fun};
+/* ---------- sticky notes ---------- */
+/* A pinned note is a small panel on the desktop: drag it anywhere, "×" takes it
+   off, a double click opens it for editing. */
+static void sync_stickies(void);
+@interface StickyView : NSView
+@property int index;
+@end
+@implementation StickyView
+-(BOOL)isFlipped{return YES;}
+-(BOOL)acceptsFirstMouse:(NSEvent*)e{return YES;}
+-(void)drawRect:(NSRect)r{Canvas c={0};sticky_page(&c,&memos[self.index],palette(is_dark(self.effectiveAppearance)),true);}
+-(void)mouseDown:(NSEvent*)e{
+ NSPoint p=[self convertPoint:e.locationInWindow fromView:nil];
+ if(inside(sticky_close(),(int)p.x,(int)p.y))return;
+ if(e.clickCount==2){int i=self.index;planner.memo_editing=i+1;snprintf(draft_memo,sizeof(draft_memo),"%s",memos[i].text);planner.memo_color=memos[i].color;planner.fields_dirty=true;
+  [(id)NSApp.delegate performSelector:NSSelectorFromString(@"openMemos")];return;}
+ [self.window performWindowDragWithEvent:e];
+}
+-(void)mouseUp:(NSEvent*)e{
+ NSPoint p=[self convertPoint:e.locationInWindow fromView:nil];
+ if(inside(sticky_close(),(int)p.x,(int)p.y)){memos[self.index].pinned=0;save_plan();sync_stickies();
+  [(id)NSApp.delegate performSelector:NSSelectorFromString(@"funArrived")];}
+}
+@end
+static NSPanel *stickies[MAX_MEMOS];
+static void sync_stickies(void){
+ for(int i=0;i<MAX_MEMOS;i++){
+  bool want=memos[i].text[0]&&memos[i].pinned;
+  if(!want){if(stickies[i]){[stickies[i] orderOut:nil];stickies[i]=nil;}continue;}
+  Canvas c={0};int h=sticky_page(&c,&memos[i],palette(NO),false);
+  if(!stickies[i]){
+   NSPanel *p=[[NSPanel alloc] initWithContentRect:NSMakeRect(0,0,STICKY_WIDTH,h) styleMask:NSWindowStyleMaskBorderless|NSWindowStyleMaskNonactivatingPanel backing:NSBackingStoreBuffered defer:NO];
+   p.releasedWhenClosed=NO;p.hasShadow=YES;p.opaque=NO;p.backgroundColor=NSColor.clearColor;p.level=NSNormalWindowLevel;p.hidesOnDeactivate=NO;
+   p.collectionBehavior=NSWindowCollectionBehaviorCanJoinAllSpaces;
+   StickyView *v=[[StickyView alloc] initWithFrame:NSMakeRect(0,0,STICKY_WIDTH,h)];v.index=i;v.wantsLayer=YES;v.layer.cornerRadius=12;v.layer.masksToBounds=YES;
+   p.contentView=v;stickies[i]=p;
+   [NSNotificationCenter.defaultCenter addObserverForName:NSWindowDidMoveNotification object:p queue:nil usingBlock:^(NSNotification *n){
+    NSPoint o=p.frame.origin;if(memos[i].x!=(int)o.x||memos[i].y!=(int)o.y){memos[i].x=(int)o.x;memos[i].y=(int)o.y;save_plan();}}];
+   if(!memos[i].x&&!memos[i].y){   /* first time: the top right of the screen, a little lower for each note */
+    NSRect s=NSScreen.mainScreen.visibleFrame;int k=0;for(int j=0;j<i;j++)if(memos[j].pinned&&memos[j].text[0])k++;
+    memos[i].x=(int)(NSMaxX(s)-STICKY_WIDTH-24-k*18);memos[i].y=(int)(NSMaxY(s)-h-24-k*28);}
+  }
+  [stickies[i] setFrame:NSMakeRect(memos[i].x,memos[i].y,STICKY_WIDTH,h) display:YES];
+  stickies[i].contentView.frame=NSMakeRect(0,0,STICKY_WIDTH,h);stickies[i].contentView.needsDisplay=YES;
+  [stickies[i] orderFront:nil];
+ }
+}
+static Platform desktop={save_plan,startup,clipboard_text,notify_user,set_mask,save_feeds,open_url,quit_app,apply_hotkey,export_text,import_text,fetch_fun,sync_stickies};
 
 static BOOL is_dark(NSAppearance *a){return [[a bestMatchFromAppearancesWithNames:@[NSAppearanceNameAqua,NSAppearanceNameDarkAqua]] isEqual:NSAppearanceNameDarkAqua];}
 
@@ -198,7 +248,7 @@ static BOOL is_dark(NSAppearance *a){return [[a bestMatchFromAppearancesWithName
 @interface RoozPod : NSObject <NSApplicationDelegate,NSMenuDelegate,NSPopoverDelegate>{
 @public
  NSStatusItem *item;NSPanel *hover;NSPopover *popover;Board *board;NSMenu *menu;
- NSView *fields[6];int fieldPage;
+ NSView *fields[7];int fieldPage;
  unsigned mask;int lastDay;BOOL lastDark,menuOpen;char snapshot[RP_TEXT];NSMenuItem *todayItem;
 }
 -(void)layoutBoard;
@@ -208,7 +258,7 @@ static BOOL is_dark(NSAppearance *a){return [[a bestMatchFromAppearancesWithName
 
 static RoozPod *app_delegate(void){return (RoozPod*)NSApp.delegate;}
 static Canvas measure_canvas;
-static const int field_ids[]={QUERY_FIELD,TITLE_FIELD,CLOCK_FIELD,DATE_FIELD,FEEDS_FIELD,CITY_FIELD};
+static const int field_ids[]={QUERY_FIELD,TITLE_FIELD,CLOCK_FIELD,DATE_FIELD,FEEDS_FIELD,CITY_FIELD,MEMO_FIELD};
 
 @implementation HoverCard
 -(BOOL)isFlipped{return YES;}
@@ -309,7 +359,7 @@ static const int field_ids[]={QUERY_FIELD,TITLE_FIELD,CLOCK_FIELD,DATE_FIELD,FEE
 }
 -(void)cancelOperation:(id)sender{[self.controller->popover performClose:nil];}
 -(void)storeField:(NSView*)v{
- for(int i=0;i<6;i++)if(self.controller->fields[i]==v){
+ for(int i=0;i<7;i++)if(self.controller->fields[i]==v){
   size_t cap;char *dst=field_buffer(field_ids[i],&cap);if(!dst)return;
   NSString *s=[v isKindOfClass:NSScrollView.class]?((NSTextView*)((NSScrollView*)v).documentView).string:((NSTextField*)v).stringValue;
   const char *u=s.UTF8String?:"";if(strlen(u)<cap)memcpy(dst,u,strlen(u)+1);
@@ -369,9 +419,9 @@ static void set_mask(unsigned value){
  popover.appearance=NSApp.appearance;
 }
 -(void)syncFields{
- if(fieldPage!=planner.page){for(int i=0;i<6;i++){[fields[i] removeFromSuperview];fields[i]=nil;}fieldPage=planner.page;}
+ if(fieldPage!=planner.page){for(int i=0;i<7;i++){[fields[i] removeFromSuperview];fields[i]=nil;}fieldPage=planner.page;}
  Palette p=palette(is_dark(board.effectiveAppearance));
- for(int i=0;i<6;i++){
+ for(int i=0;i<7;i++){
   const Part *a=NULL;for(int k=0;k<planner.count;k++)if(planner.parts[k].kind==EDIT&&planner.parts[k].id==field_ids[i])a=&planner.parts[k];
   if(!a){[fields[i] removeFromSuperview];fields[i]=nil;continue;}
   size_t cap;const char *value=field_buffer(a->id,&cap);
@@ -380,7 +430,8 @@ static void set_mask(unsigned value){
     NSScrollView *scroll=[[NSScrollView alloc] initWithFrame:frame(a->bounds)];scroll.hasVerticalScroller=YES;scroll.drawsBackground=NO;scroll.borderType=NSNoBorder;
     NSTextView *text=[[NSTextView alloc] initWithFrame:scroll.bounds];text.richText=NO;text.automaticQuoteSubstitutionEnabled=NO;text.automaticLinkDetectionEnabled=NO;
     text.drawsBackground=NO;text.font=face(a->size,NO);text.string=string(value?value:"");text.delegate=board;text.autoresizingMask=NSViewWidthSizable;
-    [text setAccessibilityLabel:@"نشانی تقویم‌ها"];scroll.documentView=text;fields[i]=scroll;
+    if(a->id==MEMO_FIELD){text.alignment=NSTextAlignmentRight;text.baseWritingDirection=NSWritingDirectionRightToLeft;}
+    [text setAccessibilityLabel:a->id==MEMO_FIELD?@"متن یادداشت":@"نشانی تقویم‌ها"];scroll.documentView=text;fields[i]=scroll;
    }else{
     NSTextField *f=[[NSTextField alloc] initWithFrame:frame(a->bounds)];
     f.bordered=NO;f.bezeled=NO;f.drawsBackground=NO;f.focusRingType=NSFocusRingTypeNone;f.font=face(a->size,a->bold);
@@ -408,9 +459,13 @@ static void set_mask(unsigned value){
  if(!NSEqualSizes(popover.contentSize,size)){popover.contentSize=size;[board setFrameSize:size];}
  [self syncFields];board.needsDisplay=YES;
  NSAccessibilityPostNotification(board,NSAccessibilityLayoutChangedNotification);
+ /* Scrolling titles: repaint about 25 times a second while some are shown. */
+ static NSTimer *marquee;
+ if(planner.marquee&&!marquee)marquee=[NSTimer scheduledTimerWithTimeInterval:.04 repeats:YES block:^(NSTimer *t){
+  if(!planner.marquee){[t invalidate];marquee=nil;return;}if(self->popover.shown)self->board.needsDisplay=YES;}];
 }
 -(void)focusFirstField{
- for(int i=0;i<6;i++)if(fields[i]){
+ for(int i=0;i<7;i++)if(fields[i]){
   NSView *v=[fields[i] isKindOfClass:NSScrollView.class]?((NSScrollView*)fields[i]).documentView:fields[i];
   [board.window makeFirstResponder:v];return;}
  [board.window makeFirstResponder:board];
@@ -494,18 +549,19 @@ static void set_mask(unsigned value){
  dispatch_after(dispatch_time(DISPATCH_TIME_NOW,20*NSEC_PER_SEC),dispatch_get_main_queue(),^{[self checkRelease];});
  [NSTimer scheduledTimerWithTimeInterval:24*3600 repeats:YES block:^(NSTimer *t){[self checkRelease];}];
  /* The entertainment calendar: 30 seconds after launch, then checked every half hour. */
- load_fun_cache();
+ load_fun_cache();sync_stickies();
  dispatch_after(dispatch_time(DISPATCH_TIME_NOW,30*NSEC_PER_SEC),dispatch_get_main_queue(),^{if(fun_due(self->mask))fetch_fun();});
  [NSTimer scheduledTimerWithTimeInterval:1800 repeats:YES block:^(NSTimer *t){if(fun_due(self->mask))fetch_fun();}];
  /* "RoozPod --show month" opens a page at launch, for screenshots and checks. */
  NSArray *args=NSProcessInfo.processInfo.arguments;NSUInteger at=[args indexOfObject:@"--show"];
  if(at!=NSNotFound&&at+1<args.count){
-  NSArray *names=@[@"month",@"upcoming",@"search",@"notes",@"convert",@"general",@"calendars",@"events",@"feeds",@"prayer",@"cities",@"fun",@"onboard"];
+  NSArray *names=@[@"month",@"upcoming",@"search",@"notes",@"memos",@"convert",@"general",@"calendars",@"events",@"feeds",@"prayer",@"cities",@"fun",@"onboard"];
   NSUInteger page=[names indexOfObject:args[at+1]];
   if(page!=NSNotFound)dispatch_async(dispatch_get_main_queue(),^{[self openBoard:(int)page];});
  }else if(!planner.onboarded)   /* first run: the setup opens by itself */
   dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)(1.5*NSEC_PER_SEC)),dispatch_get_main_queue(),^{if(!self->popover.shown)[self openBoard:ONBOARD];});
 }
+-(void)openMemos{[self openBoard:MEMOS];}
 -(void)funArrived{[self refresh:YES];if(popover.shown)[self layoutBoard];}
 -(void)checkRelease{
  if(planner.no_update_check)return;

@@ -26,6 +26,8 @@ static void image_pixels(Canvas *c,Box b,const uint32_t *px,int w,int h){
  int s=c->scale;raster_image(&c->r,b.x*s,b.y*s,b.w*s,b.h*s,px,w,h);
 }
 #include "../src/typography.h"
+static void clip_begin(Canvas *c,Box b){(void)c;(void)b;}
+static void clip_end(Canvas *c){(void)c;}
 static int text_width(Canvas *c,const char *s,int size,int weight){
  (void)c;int w=shared_width(s,size,weight);if(w>=0)return w;
  int chars=0;for(const unsigned char *q=(const unsigned char*)s;*q;q++)if((*q&0xc0)!=0x80)chars++;return chars*size*48/100;
@@ -63,22 +65,29 @@ int main(int argc,char **argv){
  int start=to_day(GREGORIAN,(Date){2026,11,28});
  /* Sample reminders. */
  Reminder *r=&reminders[0];r->day=start+3;r->minute=9*60;r->repeat=2;snprintf(r->title,sizeof(r->title),"تمدید بیمهٔ خودرو");
+ /* Sample notes. */
+ snprintf(memos[0].text,MEMO_TEXT,"خرید برای مهمانی شب یلدا:\nانار، هندوانه، آجیل و شیرینی\nدعوت از خاله و دایی");memos[0].color=0;memos[0].pinned=1;
+ snprintf(memos[1].text,MEMO_TEXT,"ایده‌های تم روزپاد: ونگوگ، گیبلی، یورها و وایس‌سیتی");memos[1].color=2;
+ snprintf(memos[2].text,MEMO_TEXT,"کتاب «صد سال تنهایی» را تا آخر ماه تمام کنم.");memos[2].color=3;
  r=&reminders[1];r->day=start+12;r->minute=18*60+30;r->repeat=1;snprintf(r->title,sizeof(r->title),"پرداخت قبض اینترنت");
  Canvas c={0};c.scale=2;current=&c;measure=&c;
  char path[512];snprintf(path,sizeof(path),"%s.txt",argv[2]);c.log=fopen(path,"w");
  const char *page=argv[3];int h;
  if(!strcmp(page,"notice")||!strcmp(page,"notice2")){
   const char *kind=page[6]?"۱۰ دقیقه تا قرار بعدی":"یادآور",*title=page[6]?"جلسهٔ هفتگی تیم طراحی":"تمدید بیمهٔ خودرو";
-  const char *detail=page[6]?"ساعت ۱۴:۳۰":"۷ آذر ۱۴۰۵ · ساعت ۰۹:۰۰ · هر سال";
+  const char *detail=page[6]?"ساعت ۱۴:۳۰":"۷ آذر ۱۴۰۵ ـ ساعت ۰۹:۰۰ ـ هر سال";
   FILE *log=c.log;c.log=NULL;h=notice_page(&c,kind,title,detail,p,false);c.log=log;
   c.r.w=NOTICE_WIDTH*2;c.r.h=h*2;c.r.px=calloc((size_t)c.r.w*c.r.h,4);notice_page(&c,kind,title,detail,p,true);
+ }else if(!strcmp(page,"sticky")){
+  FILE *log=c.log;c.log=NULL;h=sticky_page(&c,&memos[0],p,false);c.log=log;
+  c.r.w=STICKY_WIDTH*2;c.r.h=h*2;c.r.px=calloc((size_t)c.r.w*c.r.h,4);sticky_page(&c,&memos[0],p,true);
  }else if(!strcmp(page,"hover")){
   if(getenv("RP_CLOCKS"))sscanf(getenv("RP_CLOCKS"),"%d,%d",&planner.clock2,&planner.clock3);
   char snap[RP_TEXT];day_snapshot(mask,snap);
   FILE *log=c.log;c.log=NULL;h=hover_page(&c,snap,p,false);c.log=log;
   c.r.w=WIDTH*2;c.r.h=h*2;c.r.px=calloc((size_t)c.r.w*c.r.h,4);hover_page(&c,snap,p,true);
  }else{
-  static const char *names[]={"month","upcoming","search","notes","convert","general","calendars","events","feeds","prayer","cities","fun","onboard"};
+  static const char *names[]={"month","upcoming","search","notes","memos","convert","general","calendars","events","feeds","prayer","cities","fun","onboard"};
   int pg=MONTH;for(int i=0;i<PAGE_COUNT;i++)if(!strcmp(page,names[i]))pg=i;
   planner.day=start;planner.max_height=getenv("RP_HEIGHT")?atoi(getenv("RP_HEIGHT")):1000;planner.appearance=0;planner.alert=1;planner.mouse_x=planner.mouse_y=-1;
   if(getenv("RP_CAL"))planner.cal=atoi(getenv("RP_CAL"));

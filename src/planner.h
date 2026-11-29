@@ -10,25 +10,28 @@
 #include "prayer.h"
 #include "cities.h"
 
-enum { MONTH, UPCOMING, SEARCH, NOTES, CONVERT, GENERAL, CALENDARS, EVENTS, FEEDS, PRAYER, CITIES, FUN, ONBOARD, PAGE_COUNT };
+enum { MONTH, UPCOMING, SEARCH, NOTES, MEMOS, CONVERT, GENERAL, CALENDARS, EVENTS, FEEDS, PRAYER, CITIES, FUN, ONBOARD, PAGE_COUNT };
 enum { TEXT, BUTTON, EDIT, CARD, RULE, DAY, SWITCH, TRACK, DETAILS, GLYPH, WHEEL, TILE, DOTS };
 enum { PLAIN, PROMINENT, TINTED, LINK, DANGER, SEGMENT, NAV_ROW, ICON_BUTTON };
 enum { INK, MUTED, ACCENT, RED, FAINT };
 
 enum {
- NO_ACTION, GO_SETTINGS, TAB_MONTH, TAB_UPCOMING, TAB_SEARCH, TAB_NOTES, TAB_CONVERT, GO_BACK,
+ NO_ACTION, GO_SETTINGS, TAB_MONTH, TAB_UPCOMING, TAB_SEARCH, TAB_NOTES, TAB_MEMOS, TAB_CONVERT, GO_BACK,
  PREV_MONTH, NEXT_MONTH, TODAY_BTN, COPY_TEXT, COPY_NUMBER, SAVE_NOTE, MORE_NOTES,
  LOGIN_SWITCH, ALERT_SWITCH, OPEN_CALENDARS, OPEN_EVENTS, OPEN_FEEDS, SAVE_FEEDS,
  OPEN_SOURCES, QUIT_APP, TODAY_INPUT,
  QUERY_FIELD, TITLE_FIELD, CLOCK_FIELD, DATE_FIELD, FEEDS_FIELD,
- OPEN_PRAYER, OPEN_CITIES, PRAYER_SWITCH, AZAN_SWITCH, CITY_FIELD, UPDATE_SWITCH, GET_UPDATE,
+ OPEN_PRAYER, OPEN_CITIES, PRAYER_SWITCH, AZAN_SWITCH, CITY_FIELD, UPDATE_SWITCH, GET_UPDATE, MEMO_FIELD,
  BOARD_ALPHA_FIRST=220, HOVER_ALPHA_FIRST=224, WHEEL_FIRST=230,   /* date pickers: 3 columns (day, month, year) each */
  MODE_FIRST=240, LEAD_FIRST=244, HOTKEY_SWITCH=248, EXPORT_NOTES=249, IMPORT_NOTES=250, TODAY_INPUT2=251, OPEN_FUN=252, FUN_REFRESH=253, ONB_NEXT=254, ONB_BACK=255, ONB_SKIP=256, ONB_FINISH=257,
  UP_PREV=258, UP_TODAY=259, UP_NEXT=260, UP_FILTER_FIRST=262, OPEN_UPCOMING_DAY=270,
- CLOCK_SWITCH=271, OPEN_CLOCK2=272, OPEN_CLOCK3=273, CLOCK_NONE=274,
+ CLOCK_SWITCH=271, OPEN_CLOCK2=272, OPEN_CLOCK3=273, CLOCK_NONE=274, MEMO_SAVE=275, MEMO_CANCEL=276, MEMO_COLOR_FIRST=277, MEMO_MORE=281,
+ MEMO_PIN_FIRST=500, MEMO_EDIT_FIRST=530, MEMO_DELETE_FIRST=560,
  THEME_FIRST=40, COPY_CAL_FIRST=44, REPEAT_FIRST=48, SOURCE_FIRST=52,
- DAY_FIRST=60, OPTION_FIRST=100, DELETE_FIRST=130, METHOD_FIRST=200, ASR_FIRST=210, CITY_FIRST=300, ACTION_LIMIT=500
+ DAY_FIRST=60, OPTION_FIRST=100, DELETE_FIRST=130, METHOD_FIRST=200, ASR_FIRST=210, CITY_FIRST=300, ACTION_LIMIT=600
 };
+/* Text flags */
+enum { MARQUEE=1<<10 };   /* a one-line title wider than its box: it scrolls to show the rest */
 /* Day flags */
 enum { DAY_TODAY=1, DAY_SELECTED=2, DAY_HOLIDAY=4, DAY_EVENTS=8, DAY_REMINDER=16 };
 
@@ -69,9 +72,11 @@ typedef struct {
  int clock2,clock3;       /* the second and third clocks: city index + 1, 0 for none (the first is the chosen city's) */
  int no_clocks;           /* hide the clocks */
  int city_pick;           /* the city list is choosing the second (2) or third (3) clock, not the prayer city */
+ int memo_color,memo_editing,memo_page;   /* the note being written: its colour, the note it replaces plus one (0 a new one), the page of the list */
  int wheel_id,wheel_dir;  /* last column that rolled and its direction, for the animation */
  long anim_start,now_ms;  /* milliseconds; the backend sets now_ms before painting */
  int max_height;          /* tallest window the screen allows, set by the backend (0 = no limit) */
+ bool marquee;            /* some title scrolls: the backend repaints about 25 times a second */
  char feedback[256],query[256],date_input[64],result[RP_TEXT],details[RP_TEXT];
 } Planner;
 static Planner planner;
@@ -80,7 +85,14 @@ static Canvas *measure;    /* set by the backend before planner_layout() */
 static const char *repeats[]={"یک‌بار","هر ماه","هر سال"};
 static const char *leads[]={"سر وقت","۱ ساعت قبل","۱ روز قبل"};
 static const char *appearances[]={"خودکار","روشن","تیره"};
-static const char *page_titles[]={"تقویم","پیش رو","جست‌وجو","یادآور","تبدیل","تنظیمات","تقویم‌ها","رویدادها","تقویم‌های شخصی","اوقات شرعی","انتخاب شهر","دنیای سرگرمی","راه‌اندازی"};
+static const char *page_titles[]={"تقویم","پیش رو","جست‌وجو","یادآور","یادداشت","تبدیل","تنظیمات","تقویم‌ها","رویدادها","تقویم‌های شخصی","اوقات شرعی","انتخاب شهر","دنیای سرگرمی","راه‌اندازی"};
+/* ---------- notes ---------- */
+/* Notes are kept on this computer; a pinned note also stays on the desktop as a sticky note. */
+enum { MAX_MEMOS=24, MEMO_TEXT=1000, STICKY_WIDTH=230 };
+typedef struct {char text[MEMO_TEXT];int color,pinned,x,y;} Memo;   /* x, y: where the sticky note was left (0, 0 not placed yet) */
+static Memo memos[MAX_MEMOS];
+static char draft_memo[MEMO_TEXT];
+static const char *memo_colors[]={"زرد","صورتی","آبی","سبز"};
 static char draft_title[256],draft_clock[32]="۰۹:۰۰",draft_feeds[MAX_FEEDS*(URL_BYTES+2)];
 
 static int parent_page(int page){
@@ -103,6 +115,7 @@ static char *field_buffer(int id,size_t *cap){
  if(id==DATE_FIELD)RP_FIELD(planner.date_input);
  if(id==FEEDS_FIELD)RP_FIELD(draft_feeds);
  if(id==CITY_FIELD)RP_FIELD(planner.city_query);
+ if(id==MEMO_FIELD)RP_FIELD(draft_memo);
  #undef RP_FIELD
  if(cap)*cap=0;return NULL;
 }
@@ -152,8 +165,8 @@ static void toolbar(void){
  Planner *v=&planner;
  if(v->page==ONBOARD)return;
  if(v->page<GENERAL){
-  static const char *tabs[]={"تقویم","پیش رو","جست‌وجو","یادآور","تبدیل"};
-  segmented(box(56,12,WIDTH-56-MARGIN,32),TAB_MONTH,5,tabs,v->page);
+  static const char *tabs[]={"تقویم","پیش رو","جست‌وجو","یادآور","یادداشت","تبدیل"};
+  segmented(box(56,12,WIDTH-56-MARGIN,32),TAB_MONTH,6,tabs,v->page);
   icon_button(GO_SETTINGS,box(MARGIN,12,32,32),ICON_GEAR,"تنظیمات");
  }else{
   int parent=parent_page(v->page);
@@ -246,7 +259,7 @@ static void picker_caption(int k,char *out,size_t n){
  int delta=j-today();
  if(delta==0)snprintf(rel,sizeof(rel),"امروز");else if(delta==1)snprintf(rel,sizeof(rel),"فردا");else if(delta==-1)snprintf(rel,sizeof(rel),"دیروز");
  else{char raw[64];snprintf(raw,sizeof(raw),"%d روز %s",abs(delta),delta>0?"دیگر":"پیش");persian_text(raw,rel,sizeof(rel));}
- snprintf(out,n,"%s، %s · %s",weekday,date,rel);
+ snprintf(out,n,"%s، %s ـ %s",weekday,date,rel);
 }
 /* A picker in its own card, with the caption under it. */
 static void picker_card(int *y,int k){
@@ -295,11 +308,11 @@ static int clock_cities(const City *list[3]){
  if(planner.clock3>0&&planner.clock3<=CITY_COUNT)list[n++]=&cities[planner.clock3-1];
  return n;
 }
-/* "تهران ۱۴:۳۵ · لندن ۱۱:۰۵ · نیویورک ۰۶:۰۵", or empty when the clocks are hidden. */
+/* "تهران ۱۴:۳۵ ـ لندن ۱۱:۰۵ ـ نیویورک ۰۶:۰۵", or empty when the clocks are hidden. */
 static void clocks_line(char *out,size_t n){
  out[0]=0;if(planner.no_clocks)return;
  const City *list[3];int count=clock_cities(list);size_t w=0;
- for(int i=0;i<count;i++){char t[32];city_now_fa(list[i],t,sizeof(t));int len=snprintf(out+w,n-w,"%s%s %s",i?"  ·  ":"",list[i]->fa,t);if(len<0||w+(size_t)len>=n)break;w+=(size_t)len;}
+ for(int i=0;i<count;i++){char t[32];city_now_fa(list[i],t,sizeof(t));int len=snprintf(out+w,n-w,"%s%s %s",i?"  ـ  ":"",list[i]->fa,t);if(len<0||w+(size_t)len>=n)break;w+=(size_t)len;}
 }
 /* Whether this device's clock currently differs from the chosen city's. */
 static bool city_clock_differs(void){
@@ -323,12 +336,12 @@ static void prayer_block(int j,int mode,char *out,size_t n){   /* mode: 0 grid, 
  out[0]=0;if(planner.prayer_off)return;
  const int *ids;const char *const *names;prayer_rows(&ids,&names);
  time_t t[PRAYER_TIMES];day_prayers(j,t);
- size_t w=(size_t)snprintf(out,n,"# اوقات شرعی · %s%s\n",current_city()->fa,city_clock_differs()?"، به وقت محلی":"");
+ size_t w=(size_t)snprintf(out,n,"# اوقات شرعی ـ %s%s\n",current_city()->fa,city_clock_differs()?"، به وقت محلی":"");
  if(mode==2){   /* the three main times on one line, for small screens */
   int pick[3]={0,2,4};char line[400]="";
   for(int k=0;k<3;k++){char a[32];city_clock_fa(t[ids[pick[k]]],a,sizeof(a));size_t l=strlen(line);
    const char *name=names[pick[k]];if(!strncmp(name,"اذان ",strlen("اذان ")))name+=strlen("اذان ");
-   snprintf(line+l,sizeof(line)-l,"%s%s %s",k?" · ":"",name,a);}
+   snprintf(line+l,sizeof(line)-l,"%s%s %s",k?" ـ ":"",name,a);}
   snprintf(out+w,n-w,"• %s\n",line);return;
  }
  if(!next_only){
@@ -340,10 +353,10 @@ static void prayer_block(int j,int mode,char *out,size_t n){   /* mode: 0 grid, 
  time_t now=time(NULL);
  for(int k=0;k<6;k++){if(ids[k]==SUNRISE||ids[k]==SUNSET||ids[k]==MIDNIGHT)continue;
   if(t[ids[k]]>now){char a[32],raw[160],fa[260];city_clock_fa(t[ids[k]],a,sizeof(a));
-   snprintf(raw,sizeof(raw),"%s · ساعت %s · %ld دقیقهٔ دیگر",names[k],a,(long)((t[ids[k]]-now+59)/60));persian_text(raw,fa,sizeof(fa));
+   snprintf(raw,sizeof(raw),"%s ـ ساعت %s ـ %ld دقیقهٔ دیگر",names[k],a,(long)((t[ids[k]]-now+59)/60));persian_text(raw,fa,sizeof(fa));
    snprintf(out+w,n-w,"• %s\n",fa);return;}}
  time_t tomorrow[PRAYER_TIMES];day_prayers(j+1,tomorrow);char a[32];city_clock_fa(tomorrow[FAJR],a,sizeof(a));
- snprintf(out+w,n-w,"• %s فردا · ساعت %s\n",names[0],a);
+ snprintf(out+w,n-w,"• %s فردا ـ ساعت %s\n",names[0],a);
 }
 /* Insert a block before the sky section (or at the end). */
 static void insert_before_sky(char *text,const char *block){
@@ -366,7 +379,7 @@ static int month_page(unsigned mask,int y){
  /* Clocks on the other side of the title: the chosen city's large, the others smaller. */
  if(!v->no_clocks){const City *list[3];int count=clock_cities(list);
   char t[32],first[160],rest[240]="";city_now_fa(list[0],t,sizeof(t));snprintf(first,sizeof(first),"%s  %s",list[0]->fa,t);
-  for(int i=1;i<count;i++){char u[32];city_now_fa(list[i],u,sizeof(u));size_t w=strlen(rest);snprintf(rest+w,sizeof(rest)-w,"%s%s %s",i>1?"  ·  ":"",list[i]->fa,u);}
+  for(int i=1;i<count;i++){char u[32];city_now_fa(list[i],u,sizeof(u));size_t w=strlen(rest);snprintf(rest+w,sizeof(rest)-w,"%s%s %s",i>1?"  ـ  ":"",list[i]->fa,u);}
   if(count==1)text(box(MARGIN,y,150,26),first,HEADLINE,BOLD,INK,TRAILING);
   else{text(box(MARGIN,y-4,170,22),first,BODY,BOLD,INK,TRAILING);text(box(MARGIN,y+18,170,18),rest,CAPTION,REGULAR,MUTED,TRAILING);}}
  y+=42;
@@ -413,7 +426,7 @@ static int month_page(unsigned mask,int y){
  {char buf[RP_TEXT];snprintf(buf,sizeof(buf),"%s",v->details);int k=0;
   for(char *line=strtok(buf,"\n");line;line=strtok(NULL,"\n")){
    const char *val=date_value(line);if(!val||!strncmp(line,calnames[v->cal],strlen(calnames[v->cal])))continue;
-   size_t n=strlen(others);snprintf(others+n,sizeof(others)-n,"%s%s",k++?" · ":"",val);
+   size_t n=strlen(others);snprintf(others+n,sizeof(others)-n,"%s%s",k++?" ـ ":"",val);
   }}
  if(*others){text(box(MARGIN+INSET,y,CONTENT-2*INSET,20),others,FOOTNOTE,REGULAR,MUTED,LEADING);y+=24;}
  int room=planner.max_height>0?planner.max_height:900;
@@ -472,30 +485,47 @@ static int upcoming_page(unsigned mask,int y){
   text(box(MARGIN,y,CONTENT,24),v->fun_busy?"در حال دریافت فهرست…":"فهرست هنوز دریافت نشده است؛ اتصال اینترنت را بررسی کنید.",FOOTNOTE,REGULAR,MUTED,CENTER);
   return y+30;
  }
- static char list[RP_TEXT];entertainment_upcoming(want,from,400,list);
- int room=(planner.max_height>0?planner.max_height:900)-MARGIN-34,shown=0,hidden=0,day=-1,top=0,ci=-1;
- for(char *line=strtok(list,"\n");line;line=strtok(NULL,"\n")){
+ /* One card a day; inside it the kinds in the filter's order, each with a heading and its titles. */
+ static const int order[]={4,1,2,0,3};   /* events (all three kinds), films, series, games, albums */
+ static char list[RP_TEXT];entertainment_upcoming(want,from,600,list);
+ typedef struct {int j,cat,flags;char *title;} Item;
+ static Item items[300];int count=0;
+ for(char *line=strtok(list,"\n");line&&count<300;line=strtok(NULL,"\n")){
   int j=0,cat=0,flags=0,at=0;if(sscanf(line,"%d\t%d\t%d\t%n",&j,&cat,&flags,&at)<3||!at)continue;
-  if(j>to)break;
-  int need=(j!=day?30+8:0)+48;
-  if(hidden||y+need>room){hidden++;continue;}
-  if(j!=day){
-   if(ci>=0){planner.parts[ci].bounds.h=y-top;y+=10;}
-   char date[128],raw[200],head[300],rel[64];date_label(PERSIAN,j,0,date,sizeof(date));relative_day(j-now,rel,sizeof(rel));
-   char buf[RP_TEXT],weekday[64]="";summary(j,0,buf);sscanf(buf,"%63[^\n]",weekday);
-   snprintf(raw,sizeof(raw),"%s %s",weekday,date);persian_text(raw,head,sizeof(head));
-   text(box(MARGIN+INSET,y,CONTENT-2*INSET-90,22),head,FOOTNOTE,BOLD,j==now?ACCENT:MUTED,LEADING);
-   text(box(MARGIN+INSET,y,90,22),rel,CAPTION,REGULAR,MUTED,TRAILING);
-   y+=26;top=y;card(box(MARGIN,y,CONTENT,0));ci=planner.count-1;day=j;
-  }else rule(y);
-  /* The title line (with season, platforms, artist or place), then its kind and status. */
-  char kind[300],status[160];entertainment_status(flags,status,sizeof(status));
-  snprintf(kind,sizeof(kind),"%s%s",fun_labels[cat<0||cat>=FUN_KINDS?0:cat],status);
-  text(box(MARGIN+INSET,y+5,CONTENT-2*INSET,22),line+at,BODY,BOLD,INK,LEADING);
-  text(box(MARGIN+INSET,y+27,CONTENT-2*INSET,18),kind,CAPTION,REGULAR,flags&FUN_POSTPONED?RED:MUTED,LEADING);
-  y+=48;shown++;
+  if(j>to)break;items[count++]=(Item){j,cat,flags,line+at};
  }
- if(ci>=0)planner.parts[ci].bounds.h=y-top;
+ int room=(planner.max_height>0?planner.max_height:900)-MARGIN-34,shown=0,hidden=0;
+ for(int k=0;k<count;){
+  int j=items[k].j,end=k;while(end<count&&items[end].j==j)end++;
+  /* The day: its heading, then a card. */
+  if(hidden||y+26+24+30>room){hidden+=end-k;k=end;continue;}
+  char date[128],raw[200],head[300],rel[64];date_label(PERSIAN,j,0,date,sizeof(date));relative_day(j-now,rel,sizeof(rel));
+  char buf[RP_TEXT],weekday[64]="";summary(j,0,buf);sscanf(buf,"%63[^\n]",weekday);
+  snprintf(raw,sizeof(raw),"%s %s",weekday,date);persian_text(raw,head,sizeof(head));
+  text(box(MARGIN+INSET,y,CONTENT-2*INSET-90,22),head,FOOTNOTE,BOLD,j==now?ACCENT:MUTED,LEADING);
+  text(box(MARGIN+INSET,y,90,22),rel,CAPTION,REGULAR,MUTED,TRAILING);
+  y+=26;int top=y;card(box(MARGIN,y,CONTENT,0));int ci=planner.count-1;y+=6;
+  bool first=true;
+  for(int o=0;o<5;o++){
+   int group=order[o];bool any=false;
+   for(int i=k;i<end;i++)if((items[i].cat>=4?4:items[i].cat)==group){
+    if(y+(any?0:24)+28>room){hidden++;continue;}
+    if(!any){
+     if(!first){y+=4;rule(y);y+=6;}
+     text(box(MARGIN+INSET,y,CONTENT-2*INSET,20),fun_labels[group],CAPTION,BOLD,ACCENT,LEADING);
+     y+=22;any=true;first=false;
+    }
+    char status[160];entertainment_status(items[i].flags,status,sizeof(status));
+    const char *st=status[0]?status+strlen(" ـ "):"";   /* "آغاز", "تاریخ تقریبی"… without the leading separator */
+    int sw=*st?text_width(measure,st,CAPTION,REGULAR)+12:0;if(sw>140)sw=140;
+    Part *t=text(box(MARGIN+INSET+sw,y,CONTENT-2*INSET-sw,26),items[i].title,BODY,BOLD,INK,LEADING);
+    if(text_width(measure,items[i].title,BODY,BOLD)>t->bounds.w){t->flags|=MARQUEE;v->marquee=true;}
+    if(*st)text(box(MARGIN+INSET,y,sw,26),st,CAPTION,REGULAR,items[i].flags&FUN_POSTPONED?RED:MUTED,TRAILING);
+    y+=28;shown++;
+   }
+  }
+  y+=6;planner.parts[ci].bounds.h=y-top;y+=10;k=end;
+ }
  if(!shown){
   card(box(MARGIN,y,CONTENT,ROW));
   text(box(MARGIN+INSET,y,CONTENT-2*INSET,ROW),"در این هفته چیزی نیست؛ هفتهٔ بعد را ببینید.",FOOTNOTE,REGULAR,MUTED,LEADING);y+=ROW;
@@ -527,7 +557,7 @@ static int search_page(unsigned mask,int y){
   char *title=strstr(line," — ");if(!title)continue;total++;
   if(shown>=8)continue;
   *title=0;title+=strlen(" — ");
-  char *rel=strstr(line," · ");if(rel){*rel=0;rel+=strlen(" · ");}
+  char *rel=strstr(line," ـ ");if(rel){*rel=0;rel+=strlen(" ـ ");}
   if(shown)rule(y);
   text(box(MARGIN+INSET+86,y+6,CONTENT-2*INSET-86,24),title,BODY,BOLD,INK,LEADING);
   text(box(MARGIN+INSET+86,y+30,CONTENT-2*INSET-86,18),line,CAPTION,REGULAR,MUTED,LEADING);
@@ -540,6 +570,69 @@ static int search_page(unsigned mask,int y){
   text(box(MARGIN,y+8,CONTENT,20),fa,CAPTION,REGULAR,MUTED,CENTER);y+=28;
  }
  return y;
+}
+
+/* The first lines of a note, cut at a character boundary, with "…" when longer. */
+static void memo_excerpt(const char *s,char *out,size_t n,size_t keep){
+ size_t len=strlen(s);if(len<=keep){snprintf(out,n,"%s",s);return;}
+ while(keep>0&&((unsigned char)s[keep]&0xc0)==0x80)keep--;
+ snprintf(out,n,"%.*s…",(int)keep,s);
+}
+static int memos_page(unsigned mask,int y){
+ Planner *v=&planner;(void)mask;
+ bool editing=v->memo_editing>0&&v->memo_editing<=MAX_MEMOS&&memos[v->memo_editing-1].text[0];if(!editing)v->memo_editing=0;
+ text(box(MARGIN,y-2,CONTENT,30),editing?"ویرایش یادداشت":"یادداشت تازه",TITLE,SERIF,INK,LEADING);
+ y+=40;
+ {int top=y;card(box(MARGIN,y,CONTENT,0));int ci=planner.count-1;y+=10;
+  add(TRACK,0,box(MARGIN+INSET-4,y-2,CONTENT-2*INSET+8,118));
+  Part *f=add(EDIT,MEMO_FIELD,box(MARGIN+INSET+4,y+4,CONTENT-2*INSET-8,106));f->flags|=1;snprintf(f->text,sizeof(f->text),"هر چه می‌خواهید بنویسید…");
+  y+=124;
+  text(box(WIDTH-MARGIN-INSET-60,y,60,ROW),"رنگ",BODY,REGULAR,INK,LEADING);
+  segmented(box(MARGIN+INSET,y+7,240,30),MEMO_COLOR_FIRST,4,memo_colors,v->memo_color);
+  y+=ROW;planner.parts[ci].bounds.h=y-top;}
+ y+=12;
+ if(editing){int w2=(CONTENT-8)/2;
+  button(MEMO_SAVE,box(WIDTH-MARGIN-w2,y,w2,40),"ذخیرهٔ تغییرات",PROMINENT);button(MEMO_CANCEL,box(MARGIN,y,w2,40),"انصراف",PLAIN);}
+ else button(MEMO_SAVE,box(MARGIN,y,CONTENT,40),"افزودن یادداشت",PROMINENT);
+ y+=52;
+ int ids[MAX_MEMOS],n=0;for(int i=0;i<MAX_MEMOS;i++)if(memos[i].text[0])ids[n++]=i;
+ section(&y,"یادداشت‌ها");
+ if(!n){card(box(MARGIN,y,CONTENT,ROW));
+  text(box(MARGIN+INSET,y,CONTENT-2*INSET,ROW),"هنوز یادداشتی ندارید. با «روی دسکتاپ»، یادداشت کنار کارهایتان می‌ماند.",FOOTNOTE,REGULAR,MUTED,LEADING);return y+ROW;}
+ enum { PER_PAGE=3 };
+ if(v->memo_page*PER_PAGE>=n)v->memo_page=0;
+ int from=v->memo_page*PER_PAGE,to=from+PER_PAGE<n?from+PER_PAGE:n;
+ for(int k=from;k<to;k++){Memo *m=&memos[ids[k]];
+  char shown[400];memo_excerpt(m->text,shown,sizeof(shown),220);
+  int h=type(measure,box(0,0,CONTENT-2*INSET,0),shown,BODY,REGULAR,0,LEADING,true);if(h>66)h=66;if(h<22)h=22;
+  int top=y;Part *c=add(CARD,0,box(MARGIN,y,CONTENT,h+58));c->style=m->color+1;
+  Part *t=text(box(MARGIN+INSET,y+10,CONTENT-2*INSET,h),shown,BODY,REGULAR,INK,LEADING);t->wrap=true;
+  y+=h+18;
+  /* Actions: on the desktop or not, edit, delete. */
+  button(MEMO_PIN_FIRST+ids[k],box(WIDTH-MARGIN-INSET-150,y,150,28),m->pinned?"برداشتن از دسکتاپ":"روی دسکتاپ",TINTED);
+  button(MEMO_EDIT_FIRST+ids[k],box(WIDTH-MARGIN-INSET-150-8-70,y,70,28),"ویرایش",PLAIN);
+  Part *del=icon_button(MEMO_DELETE_FIRST+ids[k],box(MARGIN+8,y-2,32,32),ICON_TRASH,"حذف یادداشت");del->role=RED;
+  y=top+h+58+10;
+ }
+ if(n>PER_PAGE){char more[96],fa[160];snprintf(more,sizeof(more),"صفحهٔ %d از %d ـ بعدی",v->memo_page+1,(n+PER_PAGE-1)/PER_PAGE);persian_text(more,fa,sizeof(fa));
+  button(MEMO_MORE,box(MARGIN,y-4,CONTENT,28),fa,LINK);y+=28;}
+ return y;
+}
+/* A note as a sticky note on the desktop: a strip to drag it by, with "×" to take it off, then its text. */
+static Box sticky_close(void){return box(6,5,22,22);}
+static int sticky_page(Canvas *c,const Memo *m,Palette p,bool draw){
+ int h=type(c,box(14,0,STICKY_WIDTH-28,0),m->text,BODY,REGULAR,p.ink,LEADING,true);
+ int height=34+h+16;if(height<120)height=120;if(height>460)height=460;
+ if(!draw)return height;
+ int bg=memo_color(m->color,p.dark);
+ fill(c,box(0,0,STICKY_WIDTH,height),0,bg);
+ fill(c,box(0,0,STICKY_WIDTH,30),0,mix_color(bg,p.dark?0xffffff:0x000000,.06f));
+ icon(c,ICON_CLOSE,6+11,5+11,mix_color(bg,p.ink,.6f),bg);
+ circle(c,STICKY_WIDTH-18,15,4,mix_color(bg,p.accent,.8f));
+ clip_begin(c,box(0,34,STICKY_WIDTH,height-40));
+ type(c,box(14,36,STICKY_WIDTH-28,height-48),m->text,BODY,REGULAR,p.ink,LEADING,true);
+ clip_end(c);
+ return height;
 }
 
 static int notes_page(unsigned mask,int y){
@@ -582,14 +675,14 @@ static int notes_page(unsigned mask,int y){
   if(k>from)rule(y);
   char when[300],raw[300];date_label(PERSIAN,r->day,0,date,sizeof(date));
   int lead=r->lead>=0&&r->lead<=2?r->lead:0;
-  snprintf(raw,sizeof(raw),"%s · %02d:%02d · %s%s%s",date,r->minute/60,r->minute%60,repeats[r->repeat],lead?" · هشدار ":"",lead?leads[lead]:"");persian_text(raw,when,sizeof(when));
+  snprintf(raw,sizeof(raw),"%s ـ %02d:%02d ـ %s%s%s",date,r->minute/60,r->minute%60,repeats[r->repeat],lead?" ـ هشدار ":"",lead?leads[lead]:"");persian_text(raw,when,sizeof(when));
   text(box(MARGIN+INSET+44,y+6,CONTENT-2*INSET-44,24),r->title,BODY,BOLD,INK,LEADING);
   text(box(MARGIN+INSET+44,y+30,CONTENT-2*INSET-44,18),when,CAPTION,REGULAR,MUTED,LEADING);
   Part *del=icon_button(DELETE_FIRST+ids[k],box(MARGIN+8,y+11,32,32),ICON_TRASH,"حذف یادآور");del->role=RED;
   y+=54;
  }
  if(n>PER_PAGE){
-  char more[96],fa[160];snprintf(more,sizeof(more),"صفحهٔ %d از %d · بعدی",v->note_page+1,(n+PER_PAGE-1)/PER_PAGE);persian_text(more,fa,sizeof(fa));
+  char more[96],fa[160];snprintf(more,sizeof(more),"صفحهٔ %d از %d ـ بعدی",v->note_page+1,(n+PER_PAGE-1)/PER_PAGE);persian_text(more,fa,sizeof(fa));
   button(MORE_NOTES,box(MARGIN,y+6,CONTENT,28),fa,LINK);y+=34;
  }
  }
@@ -754,7 +847,7 @@ static int general_page(unsigned mask,int y){
  card(box(MARGIN,y,CONTENT,3*ROW));
  switch_row(&y,CLOCK_SWITCH,"نمایش ساعت‌ها در تقویم و کارت شناور",!v->no_clocks,true);rule(y);
  for(int k=0;k<2;k++){int c=k?v->clock3:v->clock2;char label[200];
-  snprintf(label,sizeof(label),"%s · %s",k?"ساعت سوم":"ساعت دوم",c>0&&c<=CITY_COUNT?cities[c-1].fa:"انتخاب نشده");
+  snprintf(label,sizeof(label),"%s ـ %s",k?"ساعت سوم":"ساعت دوم",c>0&&c<=CITY_COUNT?cities[c-1].fa:"انتخاب نشده");
   nav_row(&y,k?OPEN_CLOCK3:OPEN_CLOCK2,label);if(!k)rule(y);}
  {char note[200];snprintf(note,sizeof(note),"ساعت اول، ساعت شهر شما (%s) است؛ آن را در اوقات شرعی عوض کنید.",current_city()->fa);
   Part *w=wrapped(MARGIN+INSET,y+4,CONTENT-2*INSET,note,CAPTION,MUTED);y+=w->bounds.h+8;}
@@ -767,7 +860,7 @@ static int general_page(unsigned mask,int y){
  y+=16;
  section(&y,"موقعیت");
  card(box(MARGIN,y,CONTENT,ROW));
- {char label[160];snprintf(label,sizeof(label),"اوقات شرعی · %s",current_city()->fa);nav_row(&y,OPEN_PRAYER,label);}
+ {char label[160];snprintf(label,sizeof(label),"اوقات شرعی ـ %s",current_city()->fa);nav_row(&y,OPEN_PRAYER,label);}
  y+=16;
  section(&y,"به‌روزرسانی");
  card(box(MARGIN,y,CONTENT,ROW));
@@ -781,7 +874,7 @@ static int general_page(unsigned mask,int y){
  button(QUIT_APP,box(MARGIN,y,CONTENT,40),"خروج از روزپاد",DANGER);
  y+=48;
  button(OPEN_SOURCES,box(MARGIN,y,CONTENT,22),"منابع داده و مجوزها",LINK);
- text(box(MARGIN,y+26,CONTENT,20),"روزپاد · نسخهٔ " RP_VERSION_FA,CAPTION,BOLD,MUTED,CENTER);
+ text(box(MARGIN,y+26,CONTENT,20),"روزپاد ـ نسخهٔ " RP_VERSION_FA,CAPTION,BOLD,MUTED,CENTER);
  text(box(MARGIN,y+46,CONTENT,20),RP_COPYRIGHT,CAPTION,REGULAR,MUTED,CENTER);
  text(box(MARGIN,y+66,CONTENT,20),"این نرم‌افزار آزاد است و تحت مجوز GPL نسخهٔ ۲ منتشر می‌شود.",CAPTION,REGULAR,FAINT,CENTER);
  return y+88;
@@ -837,7 +930,7 @@ static int fun_page(unsigned mask,int y){
  else if(!entertainment_count())snprintf(status,sizeof(status),v->fun_failed?"دریافت فهرست ناموفق بود؛ اتصال اینترنت را بررسی کنید.":"فهرست هنوز دریافت نشده است.");
  else{time_t t=(time_t)v->fun_time;char when[128]="";
   if(t){date_label(PERSIAN,today()-(int)((time(NULL)-t)/86400),0,when,sizeof(when));}
-  snprintf(raw,sizeof(raw),"%d اثر در فهرست%s%s%s",entertainment_count(),*when?" · دریافت: ":"",when,v->fun_failed?" · آخرین تلاش ناموفق بود":"");persian_text(raw,status,sizeof(status));}
+  snprintf(raw,sizeof(raw),"%d اثر در فهرست%s%s%s",entertainment_count(),*when?" ـ دریافت: ":"",when,v->fun_failed?" ـ آخرین تلاش ناموفق بود":"");persian_text(raw,status,sizeof(status));}
  text(box(MARGIN+INSET+90,y+6,CONTENT-2*INSET-90,20),status,CAPTION,REGULAR,MUTED,LEADING);
  if(mask&FUN_ALL)button(FUN_REFRESH,box(MARGIN+INSET-8,y+2,96,26),"به‌روزرسانی",LINK);
  y+=34;
@@ -851,7 +944,7 @@ static int fun_page(unsigned mask,int y){
     int j=0,cat=0,flags=0,at=0;if(sscanf(line,"%d\t%d\t%d\t%n",&j,&cat,&flags,&at)<3||!at)continue;
     if(k)rule(y);
     char date[128],when[400],rawd[400],status[160];date_label(PERSIAN,j,0,date,sizeof(date));entertainment_status(flags,status,sizeof(status));
-    snprintf(rawd,sizeof(rawd),"%s · %s%s",fun_labels[cat<0||cat>=FUN_KINDS?0:cat],date,status);persian_text(rawd,when,sizeof(when));
+    snprintf(rawd,sizeof(rawd),"%s ـ %s%s",fun_labels[cat<0||cat>=FUN_KINDS?0:cat],date,status);persian_text(rawd,when,sizeof(when));
     text(box(MARGIN+INSET,y+6,CONTENT-2*INSET,24),line+at,BODY,BOLD,INK,LEADING);
     text(box(MARGIN+INSET,y+30,CONTENT-2*INSET,18),when,CAPTION,REGULAR,MUTED,LEADING);
     y+=54;
@@ -1041,7 +1134,7 @@ static int feeds_page(unsigned mask,int y){
 }
 
 static void planner_layout(unsigned mask){
- Planner *v=&planner;v->count=0;
+ Planner *v=&planner;v->count=0;v->marquee=false;
  if(!v->day)v->day=today();
  toolbar();
  int y=v->page==ONBOARD?14:60,end;
@@ -1050,6 +1143,7 @@ static void planner_layout(unsigned mask){
   case UPCOMING:end=upcoming_page(mask,y);break;
   case SEARCH:end=search_page(mask,y);break;
   case NOTES:end=notes_page(mask,y);break;
+  case MEMOS:end=memos_page(mask,y);break;
   case CONVERT:end=convert_page(mask,y);break;
   case CALENDARS:end=calendars_page(mask,y);break;
   case EVENTS:end=events_page(mask,y);break;
@@ -1074,7 +1168,8 @@ static int role_color(Palette p,int role){
 static void paint_part(Canvas *c,Palette p,const Part *a,int hover){
  Box b=a->bounds;
  switch(a->kind){
- case CARD:glass(c,b,RADIUS_CARD,p);
+ case CARD:if(a->style>0){int k=a->style-1;fill(c,b,RADIUS_CARD-4,memo_color(k,p.dark));rim(c,b,RADIUS_CARD-4,with_alpha(mix_color(memo_color(k,p.dark),p.ink,.25f),p.dark?120:150));break;}   /* a note: its own colour */
+  glass(c,b,RADIUS_CARD,p);
   if(inside(b,planner.mouse_x,planner.mouse_y)){
    glow(c,b,RADIUS_CARD,planner.mouse_x,planner.mouse_y,220,p.spot,false);
    glow(c,b,RADIUS_CARD,planner.mouse_x,planner.mouse_y,140,with_alpha(mix_color(p.accent,0xffffff,.3f),p.dark?150:190),true);
@@ -1086,6 +1181,15 @@ static void paint_part(Canvas *c,Palette p,const Part *a,int hover){
   if(a->glyph)icon(c,a->glyph,b.x+b.w-18,b.y+b.h/2,p.muted,mix_color(p.paper,0xffffff,p.dark?.06f:.6f));
   break;
  case TEXT:
+  if(a->flags&MARQUEE){   /* pause, slide to the end, pause, slide back */
+   int full=a->size*0+text_width(c,a->text,a->size,a->bold)+4,over=full-b.w;if(over<1)over=1;
+   long travel=over*1000L/36,pause=1700,t=planner.now_ms%(2*pause+2*travel),off;
+   if(t<pause)off=0;else if((t-=pause)<travel)off=over*t/travel;else if((t-=travel)<pause)off=over;else off=over-over*(t-pause)/travel;
+   bool latin=(unsigned char)a->text[0]<128;   /* English titles start on the left, Persian ones on the right */
+   clip_begin(c,b);
+   type(c,box(latin?b.x-(int)off:b.x+b.w-full+(int)off,b.y,full,b.h),a->text,a->size,a->bold,role_color(p,a->role),latin?TRAILING:LEADING,false);
+   clip_end(c);break;
+  }
   if(a->align==JUSTIFIED)justified(c,b,a->text,a->size,a->bold,role_color(p,a->role),true);
   else type(c,b,a->text,a->size,a->bold,role_color(p,a->role),a->align,a->wrap);
   break;
@@ -1276,7 +1380,7 @@ static void shift_month(int direction){
 static void next_caption(unsigned mask,time_t now,char *out,size_t size){
  out[0]=0;if((mask&264)!=264||!next_start||next_start<now)return;
  struct tm t=*localtime(&next_start);char buf[1340];long minutes=(long)((next_start-now+59)/60);
- snprintf(buf,sizeof(buf),"قرار بعدی · %s · %02d:%02d · %ld دقیقه دیگر",next_title,t.tm_hour,t.tm_min,minutes);
+ snprintf(buf,sizeof(buf),"قرار بعدی ـ %s ـ %02d:%02d ـ %ld دقیقه دیگر",next_title,t.tm_hour,t.tm_min,minutes);
  persian_text(buf,out,size);
 }
 #endif
