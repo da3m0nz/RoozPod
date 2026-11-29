@@ -410,7 +410,7 @@ static int search_page(unsigned mask,int y){
  y+=48;
  if(!v->query[0]){
   y+=24;
-  text(box(MARGIN,y,CONTENT,30),"رویدادهای یک سال آینده را پیدا کنید",TITLE,SERIF,INK,CENTER);y+=28;
+  text(box(MARGIN,y,CONTENT,30),"رویدادهای دو سال آینده را پیدا کنید",TITLE,SERIF,INK,CENTER);y+=28;
   text(box(MARGIN,y,CONTENT,20),"مثلاً یلدا، نوروز یا روز پزشک",FOOTNOTE,REGULAR,MUTED,CENTER);y+=20;
   return y+24;
  }
