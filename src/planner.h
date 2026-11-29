@@ -74,7 +74,7 @@ static Canvas *measure;    /* set by the backend before planner_layout() */
 static const char *repeats[]={"یک‌بار","هر ماه","هر سال"};
 static const char *leads[]={"سر وقت","۱ ساعت قبل","۱ روز قبل"};
 static const char *appearances[]={"خودکار","روشن","تیره"};
-static const char *page_titles[]={"تقویم","جست‌وجو","یادآور","تبدیل","تنظیمات","تقویم‌ها","رویدادها","تقویم‌های شخصی","اوقات شرعی","انتخاب شهر","سرگرمی و رویدادها","راه‌اندازی"};
+static const char *page_titles[]={"تقویم","جست‌وجو","یادآور","تبدیل","تنظیمات","تقویم‌ها","رویدادها","تقویم‌های شخصی","اوقات شرعی","انتخاب شهر","دنیای سرگرمی","راه‌اندازی"};
 static char draft_title[256],draft_clock[32]="۰۹:۰۰",draft_feeds[MAX_FEEDS*(URL_BYTES+2)];
 
 static int parent_page(int page){
@@ -652,7 +652,7 @@ static int general_page(unsigned mask,int y){
  card(box(MARGIN,y,CONTENT,3*ROW));
  nav_row(&y,OPEN_CALENDARS,"تقویم‌ها و نام ماه‌ها");rule(y);
  nav_row(&y,OPEN_EVENTS,"رویدادها و تقویم‌های شخصی");rule(y);
- nav_row(&y,OPEN_FUN,"سرگرمی و رویدادها");
+ nav_row(&y,OPEN_FUN,"دنیای سرگرمی");
  y+=16;
  section(&y,"موقعیت");
  card(box(MARGIN,y,CONTENT,ROW));
@@ -784,7 +784,7 @@ static int onboard_page(unsigned mask,int y){
   feature(&y,ICON_CALENDAR,"سه تقویم در یک نگاه","شمسی، میلادی و قمری، با رویدادها و تعطیلات رسمی.");
   feature(&y,ICON_MOON,"اوقات شرعی و آسمان","اذان به وقت شهر شما، ماه و خورشید و برج‌ها.");
   feature(&y,ICON_CLOCK,"یادآور و تبدیل تاریخ","یادآور با هشدار زودتر، تبدیل و فاصلهٔ تاریخ‌ها و حساب سن.");
-  feature(&y,ICON_STAR,"سرگرمی و رویدادها","بازی، فیلم، سریال و آلبوم؛ رویدادهای اپل و گیمینگ، جشنواره‌ها و مسابقات بزرگ.");
+  feature(&y,ICON_STAR,"دنیای سرگرمی","بازی، فیلم، سریال و آلبوم؛ رویدادهای اپل و گیمینگ، جشنواره‌ها و مسابقات بزرگ.");
   y+=6;
   button(ONB_NEXT,box(MARGIN,y,CONTENT,44),"شروع راه‌اندازی",PROMINENT);y+=52;
   text(box(MARGIN,y,CONTENT,18),"کمتر از یک دقیقه؛ همه را بعداً هم در تنظیمات می‌توانید تغییر دهید.",CAPTION,REGULAR,MUTED,CENTER);
@@ -824,7 +824,7 @@ static int onboard_page(unsigned mask,int y){
   card(box(MARGIN,y,CONTENT,ROW));
   switch_row(&y,OPTION_FIRST+13,setting_names[13],!((mask>>13)&1),true);
  }else if(step==4){
-  step_title(&y,"سرگرمی و رویدادها","انتشار آثار مهم، رویدادهای فناوری، جشنواره‌ها و مسابقات بزرگ. فهرست از اینترنت دریافت و برای استفادهٔ بدون اینترنت نگه داشته می‌شود.");
+  step_title(&y,"دنیای سرگرمی","انتشار آثار مهم، رویدادهای فناوری، جشنواره‌ها و مسابقات بزرگ. فهرست از اینترنت دریافت و برای استفادهٔ بدون اینترنت نگه داشته می‌شود.");
   card(box(MARGIN,y,CONTENT,4*ROW));
   for(int c=0;c<4;c++){if(c)rule(y);switch_row(&y,OPTION_FIRST+14+c,fun_names[c],(mask>>(14+c))&1,true);}
   y+=12;card(box(MARGIN,y,CONTENT,3*ROW));

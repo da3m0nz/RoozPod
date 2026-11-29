@@ -243,12 +243,27 @@ static void refresh_field_brush(HDC target){
  else DeleteObject(bmp);
  field_brush_stale=false;
 }
-/* Page transitions: the previous page fades out over the new one while the
-   window height eases to its new size. */
-enum { PAGE_MS=200 };
-static uint32_t *trans_bits;static int trans_w,trans_h,trans_from_height;static DWORD trans_start;
+/* Page transitions: the previous page and the new one, each drawn once,
+   cross-fade with a short slide in the direction of travel while the window
+   height eases to its new size. Frames only blend the two images, so the
+   animation keeps up with the screen. */
+enum { PAGE_MS=280 };
+static uint32_t *trans_bits,*trans_next;static int trans_w,trans_h,trans_from_height,next_w,next_h,trans_dir;static DWORD trans_start;
 static float transition_ease(void){
- if(!trans_bits)return 1;float t=(GetTickCount()-trans_start)/(float)PAGE_MS;if(t>1)t=1;return 1-(1-t)*(1-t)*(1-t);
+ if(!trans_bits)return 1;float t=(GetTickCount()-trans_start)/(float)PAGE_MS;if(t>1)t=1;
+ return t<.5f?4*t*t*t:1-(2-2*t)*(2-2*t)*(2-2*t)/2;   /* ease in and out */
+}
+static inline uint32_t pixel_at(const uint32_t *px,int w,int h,int x,int y){
+ if(x<0)x=0;if(x>=w)x=w-1;if(y<0)y=0;if(y>=h)y=h-1;return px[(size_t)y*w+x];
+}
+/* One frame of the transition into the window's bitmap. */
+static void blend_transition(uint32_t *out,int w,int h){
+ float e=transition_ease();unsigned a=(unsigned)(e*256),b=256-a;
+ int shift=scale(16),in=(int)((1-e)*shift)*trans_dir,away=(int)(e*shift/2)*trans_dir;
+ for(int y=0;y<h;y++)for(int x=0;x<w;x++){
+  uint32_t n=pixel_at(trans_next,next_w,next_h,x+in,y),o=pixel_at(trans_bits,trans_w,trans_h,x-away,y);
+  out[(size_t)y*w+x]=((((n&0xff00ff)*a+(o&0xff00ff)*b)>>8)&0xff00ff)|((((n&0xff00)*a+(o&0xff00)*b)>>8)&0xff00);
+ }
 }
 static void paint_window(HWND w,HDC target){
  planner.now_ms=GetTickCount();
@@ -263,10 +278,8 @@ static void paint_window(HWND w,HDC target){
  if(w==pop)hover_page(&c,snapshot,p,true);
  else if(w==notice)notice_page(&c,notice_kind,notice_title,notice_detail,p,true);
  else{
-  planner_paint(&c,p,hover_part);
-  if(trans_bits){GdiFlush();float keep=1-transition_ease();
-   int bw=rc.right<trans_w?rc.right:trans_w,bh=rc.bottom<trans_h?rc.bottom:trans_h;
-   for(int y=0;y<bh;y++)for(int x=0;x<bw;x++)raster_blend(&c.r,x,y,(int)(trans_bits[(size_t)y*trans_w+x]&0xffffff),keep);}
+  if(trans_bits&&trans_next)blend_transition((uint32_t*)bits,rc.right,rc.bottom);
+  else planner_paint(&c,p,hover_part);
  }
  GdiFlush();BitBlt(target,0,0,rc.right,rc.bottom,dc,0,0,SRCCOPY);SelectObject(dc,old);DeleteObject(bmp);DeleteDC(dc);
 }
@@ -481,6 +494,18 @@ static void board_layout(void){
 static void animate(int dir){
  anim_dir=dir;anim_start=GetTickCount();SetTimer(board,1,10,NULL);place_board();
 }
+/* The board drawn at a size into a new pixel buffer. */
+static uint32_t *render_board(int width,int height){
+ HDC screen=GetDC(NULL);BITMAPINFO info={0};info.bmiHeader.biSize=sizeof(BITMAPINFOHEADER);info.bmiHeader.biWidth=width;info.bmiHeader.biHeight=-height;
+ info.bmiHeader.biPlanes=1;info.bmiHeader.biBitCount=32;info.bmiHeader.biCompression=BI_RGB;
+ void *bits=NULL;uint32_t *copy=NULL;HBITMAP bmp=CreateDIBSection(screen,&info,DIB_RGB_COLORS,&bits,NULL,0);
+ if(bmp){HDC dc=CreateCompatibleDC(screen);HGDIOBJ old=SelectObject(dc,bmp);Canvas c={dc,{bits,width,height}};
+  planner_paint(&c,theme(),-1);GdiFlush();
+  copy=malloc((size_t)width*height*4);if(copy)memcpy(copy,bits,(size_t)width*height*4);
+  SelectObject(dc,old);DeleteDC(dc);DeleteObject(bmp);}
+ ReleaseDC(NULL,screen);return copy;
+}
+static void end_transition(void){free(trans_bits);free(trans_next);trans_bits=trans_next=NULL;}
 /* The current frame, for the page transition. */
 static void capture_transition(void){
  RECT rc;GetClientRect(board,&rc);if(rc.right<=0||rc.bottom<=0||!IsWindowVisible(board))return;
@@ -489,21 +514,29 @@ static void capture_transition(void){
  void *bits=NULL;HBITMAP bmp=CreateDIBSection(screen,&info,DIB_RGB_COLORS,&bits,NULL,0);
  if(bmp){HDC dc=CreateCompatibleDC(screen);HGDIOBJ old=SelectObject(dc,bmp);Canvas c={dc,{bits,rc.right,rc.bottom}};
   planner_paint(&c,theme(),-1);GdiFlush();
-  free(trans_bits);trans_bits=malloc((size_t)rc.right*rc.bottom*4);
+  end_transition();trans_bits=malloc((size_t)rc.right*rc.bottom*4);
   if(trans_bits){memcpy(trans_bits,bits,(size_t)rc.right*rc.bottom*4);trans_w=rc.right;trans_h=rc.bottom;trans_from_height=rc.bottom;trans_start=GetTickCount();}
   SelectObject(dc,old);DeleteDC(dc);DeleteObject(bmp);}
  ReleaseDC(NULL,screen);
 }
 static void perform(int id){
  for(int i=0;i<FIELD_COUNT;i++)read_field(i);
- int page=planner.page;
- bool tab=id==GO_SETTINGS||id==GO_BACK||(id>=TAB_MONTH&&id<=TAB_CONVERT)||id==OPEN_CALENDARS||id==OPEN_EVENTS||id==OPEN_FEEDS||id==OPEN_PRAYER||id==OPEN_CITIES||(id>=CITY_FIRST&&id<CITY_FIRST+CITY_COUNT);
- if(tab&&anim_dir==0)capture_transition();
+ int page=planner.page,step=planner.onboard_step;
+ /* Anything that may change the page (or a step of the setup) gets a transition. */
+ bool moves=(id>=TAB_MONTH&&id<=GO_BACK)||id==GO_SETTINGS||(id>=OPEN_CALENDARS&&id<=OPEN_FEEDS)||id==SAVE_FEEDS||id==OPEN_PRAYER||id==OPEN_CITIES||
+  id==OPEN_FUN||(id>=ONB_NEXT&&id<=ONB_FINISH)||(id>=CITY_FIRST&&id<CITY_FIRST+CITY_COUNT);
+ if(moves&&anim_dir==0)capture_transition();
  planner_action(desktop,id,mask);
- if(planner.page==page&&trans_bits){free(trans_bits);trans_bits=NULL;}
- else if(trans_bits){trans_start=GetTickCount();SetTimer(board,2,10,NULL);}
+ bool changed=planner.page!=page||planner.onboard_step!=step;
+ if(!changed&&trans_bits)end_transition();
  if(planner.page!=page)hover_part=-1;
  board_layout();
+ if(changed&&trans_bits){
+  /* Forward (a tab further left, a deeper page, the next step) enters from the left, as the interface reads right to left. */
+  trans_dir=planner.page>page||(planner.page==page&&planner.onboard_step>step)?1:-1;
+  next_w=scale(WIDTH);next_h=scale(planner.height);trans_next=render_board(next_w,next_h);
+  if(!trans_next)end_transition();else{trans_start=GetTickCount();SetTimer(board,2,10,NULL);}
+ }
  if(planner.page!=page){
   for(int i=0;i<FIELD_COUNT;i++)if(fields[i]){SetFocus(fields[i]);return;}
   SetFocus(board);
@@ -547,7 +580,7 @@ static LRESULT CALLBACK board_proc(HWND w,UINT msg,WPARAM wp,LPARAM lp){
   if(wp==3){planner.caret_on=!planner.caret_on;InvalidateRect(w,NULL,FALSE);return 0;}
   if(wp==2){
    place_board();InvalidateRect(w,NULL,FALSE);
-   if(GetTickCount()-trans_start>=PAGE_MS){KillTimer(w,2);free(trans_bits);trans_bits=NULL;place_board();InvalidateRect(w,NULL,FALSE);}
+   if(GetTickCount()-trans_start>=PAGE_MS){KillTimer(w,2);end_transition();place_board();InvalidateRect(w,NULL,FALSE);}
    return 0;
   }
   if(wp==1){
