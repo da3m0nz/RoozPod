@@ -28,7 +28,12 @@ void reminders_loaded(void);   /* call after reading saved reminders */
 int entertainment_load(const char *text,size_t n);
 int entertainment_count(void);
 extern const char *fun_names[FUN_KINDS];
-/* The next releases from day `start` in the categories of `mask`: lines "day<TAB>category<TAB>text". */
+extern const char *fun_labels[FUN_KINDS];   /* the kind under each title in lists */
+/* Flags of a release: postponed, an estimated date, first or last day of an event. */
+enum { FUN_POSTPONED=1, FUN_ESTIMATED=2, FUN_FIRST_DAY=4, FUN_LAST_DAY=8 };
+/* "1 · آغاز · تاریخ تقریبی"-style status words for flags, each after " · ". */
+void entertainment_status(int flags,char *out,size_t n);
+/* The next releases from day `start` in the categories of `mask`: lines "day<TAB>category<TAB>flags<TAB>title". */
 void entertainment_upcoming(unsigned mask,int start,int limit,char out[RP_TEXT]);
 /* A day's releases and events in short, e.g. "۳ فیلم · ۱ بازی"; empty when there are none. */
 void entertainment_counts(int j,unsigned mask,char *out,size_t n);

@@ -57,6 +57,7 @@ class Release:
         self.key, self.cat, self.date, self.title, self.detail, self.score = key, cat, date, title.strip(), detail, score
         self.postponed = False
         self.estimated = False   # a yearly event's date from its usual pattern, not yet announced
+        self.phase = 0           # an event over several days: 4 its first day, 8 its last
 
 # ---------- TMDB ----------
 def tmdb(path, **params):
@@ -103,7 +104,7 @@ def tmdb_series(start, end):
         if not start <= day <= end: continue
         season = ep.get('season_number') or 1
         networks = [n['name'] for n in d.get('networks', [])][:1]
-        detail = ('فصل ' + str(season).translate(FA_DIGITS)) + (' · ' + networks[0] if networks else '')
+        detail = f'S{season:02d}'   # the season, as S05
         out.append(Release(f"tmdb:tv:{s['id']}:s{season}", 'series', day, d.get('name') or s.get('name'), detail, s.get('popularity', 0)))
     return out
 
@@ -136,7 +137,7 @@ def igdb_games(start, end):
             for rd in exact:
                 p = (rd.get('platform') or {}).get('abbreviation')
                 if rd['date'] == first and p and p not in platforms: platforms.append(p)
-            out.append(Release(f"igdb:{g['id']}", 'game', day, g['name'], '، '.join(platforms[:4]), g.get('hypes', 0)))
+            out.append(Release(f"igdb:{g['id']}", 'game', day, g['name'], ' - '.join(platforms[:4]), g.get('hypes', 0)))
         if len(games) < 500: break
         offset += 500
     return out
@@ -171,7 +172,7 @@ def wikidata(cat, start, end):
         if cat == 'series':
             # "Stranger Things season 5" -> the show's name with the season in Persian.
             m = re.search(r'season (\d+)', title, re.I)
-            if detail and m: title, detail = detail, 'فصل ' + m.group(1).translate(FA_DIGITS)
+            if detail and m: title, detail = detail, f'S{int(m.group(1)):02d}'
         rel = Release('wd:' + qid, cat, day, title, detail, float(b['links']['value']))
         # A work with several dates (festival premiere, regional releases): the earliest.
         if qid not in best or day < best[qid].date: best[qid] = rel
@@ -297,7 +298,9 @@ def main():
     # Corrections: remove, date (move), add.
     for action, cat, date, title, detail in overrides():
         match = [r for r in releases if r.cat == cat and norm(r.title) == norm(title)]
-        if detail and action != 'add': match = [r for r in match if r.detail == detail]   # e.g. only the start of a tournament
+        if detail and action != 'add':   # one entry: the first or last day of a tournament, or a given detail
+            phase = {'آغاز': 4, 'روز پایانی': 8}.get(detail)
+            match = [r for r in match if (r.phase == phase if phase else r.detail == detail)]
         if action == 'remove': releases = [r for r in releases if r not in match]
         elif action == 'date' and date:
             for r in match: r.date = datetime.date.fromisoformat(date)
@@ -329,7 +332,8 @@ def main():
     releases.sort(key=lambda r: (r.date, r.cat, -r.score))
     clean = lambda s: re.sub(r'[\t\r\n]+', ' ', s).strip()
     lines = ['RoozPod entertainment 1', '# ' + today.isoformat() + ' ' + ' '.join(sources)]
-    lines += [f'{r.date.isoformat()}\t{r.cat}\t{2 if r.estimated else int(r.postponed)}\t{clean(r.title)}\t{clean(r.detail)}' for r in releases]
+    # Flags: 1 postponed, 2 estimated date, 4 first day of an event, 8 its last day.
+    lines += [f'{r.date.isoformat()}\t{r.cat}\t{int(r.postponed) | (2 if r.estimated else 0) | r.phase}\t{clean(r.title)}\t{clean(r.detail)}' for r in releases]
     (out / 'entertainment.tsv').write_text('\n'.join(lines) + '\n', encoding='utf-8')
     import world_events
     (out / 'events-debug.txt').write_text('\n'.join(world_events.DEBUG), encoding='utf-8')

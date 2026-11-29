@@ -149,6 +149,8 @@ struct Release{int day,cat,postponed;char title[200],detail[120];};
 enum { MAX_RELEASES=2000 };
 static Release releases[MAX_RELEASES];
 static int release_count;
+const char *fun_labels[FUN_KINDS]={"بازی‌های ویدیویی","فیلم‌های سینمایی","سریال‌ها","آلبوم‌های موسیقی",
+ "رویدادهای دنیای سرگرمی","رویدادهای دنیای سرگرمی","رویدادهای دنیای سرگرمی"};
 const char *fun_names[FUN_KINDS]={"بازی‌های ویدیویی","فیلم‌های سینمایی","سریال‌ها","آلبوم‌های موسیقی",
  "رویدادهای فناوری و بازی","جشنواره‌ها و مراسم","رویدادهای ورزشی"};
 int entertainment_load(const char *text,size_t n){
@@ -168,21 +170,33 @@ int entertainment_load(const char *text,size_t n){
   Date d={0,0,0};if(sscanf(f[0],"%d-%d-%d",&d.y,&d.m,&d.d)!=3)continue;
   int day=to_day(GREGORIAN,d),cat=-1;for(int c=0;c<FUN_KINDS;c++)if(!strcmp(f[1],cats[c]))cat=c;
   if(!day||cat<0)continue;
-  Release &r=releases[count++];r.day=day;r.cat=cat;r.postponed=atoi(f[2]);   /* 1 postponed, 2 an estimated date */
+  Release &r=releases[count++];r.day=day;r.cat=cat;r.postponed=atoi(f[2]);   /* FUN_POSTPONED, FUN_ESTIMATED, FUN_FIRST_DAY, FUN_LAST_DAY */
   snprintf(r.title,sizeof(r.title),"%s",f[3]);snprintf(r.detail,sizeof(r.detail),"%s",k>4&&strlen(f[4])<sizeof(r.detail)?f[4]:"");
  }
  release_count=count;return count;
 }
 int entertainment_count(void){return release_count;}
+/* A release as one line of its own:
+   film "Title"; series "Title | S05"; game "Title | PS5 - PC"; album "Artist - Album"; event "Title | Place". */
+static void release_title(const Release &r,char *out,size_t n){
+ if(!r.detail[0]||r.cat==1)snprintf(out,n,"%s",r.title);
+ else if(r.cat==3)snprintf(out,n,"%s - %s",r.detail,r.title);
+ else snprintf(out,n,"%s | %s",r.title,r.detail);
+}
+void entertainment_status(int flags,char *out,size_t n){
+ snprintf(out,n,"%s%s%s%s",flags&FUN_FIRST_DAY?" · آغاز":"",flags&FUN_LAST_DAY?" · روز پایانی":"",
+  flags&FUN_ESTIMATED?" · تاریخ تقریبی":"",flags&FUN_POSTPONED?" · به تعویق افتاد":"");
+}
 static void release_line(const Release &r,char *out,size_t n){
- snprintf(out,n,"%s%s%s%s",r.title,r.detail[0]?" · ":"",r.detail,r.postponed==1?" · به تعویق افتاد":r.postponed==2?" · تاریخ تقریبی":"");
+ char title[400],status[160];release_title(r,title,sizeof(title));entertainment_status(r.postponed,status,sizeof(status));
+ snprintf(out,n,"%s%s",title,status);
 }
 void entertainment_upcoming(unsigned mask,int start,int limit,char out[RP_TEXT]){
  out[0]=0;int shown=0;size_t w=0;
  for(int i=0;i<release_count&&shown<limit;i++){const Release &r=releases[i];
   if(r.day<start||!(mask&(FUN_GAMES<<r.cat)))continue;
-  char text[400];release_line(r,text,sizeof(text));
-  int len=snprintf(out+w,RP_TEXT-w,"%d\t%d\t%s\n",r.day,r.cat,text);if(len<0||w+(size_t)len>=RP_TEXT){out[w]=0;break;}
+  char text[400];release_title(r,text,sizeof(text));
+  int len=snprintf(out+w,RP_TEXT-w,"%d\t%d\t%d\t%s\n",r.day,r.cat,r.postponed,text);if(len<0||w+(size_t)len>=RP_TEXT){out[w]=0;break;}
   w+=(size_t)len;shown++;
  }
 }

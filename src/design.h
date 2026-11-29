@@ -252,6 +252,8 @@ static void day_two_digits(int j,char out[32]){
  char buf[8];snprintf(buf,sizeof(buf),"%02d",from_day(PERSIAN,j).d);persian_text(buf,out,32);
 }
 
+/* Clocks for the hover card, e.g. "تهران ۱۴:۳۵ · لندن ۱۱:۰۵"; set by the planner. */
+static char hover_clocks[300];
 /* Floating card shown while the pointer rests on the tray or menu bar icon. */
 static int hover_page(Canvas *c,const char *data,Palette p,bool draw){
  char buf[RP_TEXT];snprintf(buf,sizeof(buf),"%s",data);
@@ -261,8 +263,10 @@ static int hover_page(Canvas *c,const char *data,Palette p,bool draw){
   if(!index){snprintf(weekday,sizeof(weekday),"%s",line);continue;}
   if(date_value(line)&&nr<3)rows[nr++]=line;
  }
- int y=50;
- for(int i=0;i<nr;i++)y+=i?20:24;
+ /* The Persian date, then the other calendars together on one line, then the clocks. */
+ char others[256]="";
+ for(int i=1;i<nr;i++){size_t n=strlen(others);snprintf(others+n,sizeof(others)-n,"%s%s",i>1?" · ":"",date_value(rows[i]));}
+ int y=50+(nr?24:0)+(*others?20:0)+(*hover_clocks?22:0);
  if(y<16+72)y=16+72;
  int top=y+14;
  int rest=details_block(c,MARGIN,top+14,CONTENT,data,p,false,420);
@@ -275,10 +279,9 @@ static int hover_page(Canvas *c,const char *data,Palette p,bool draw){
  type(c,box(MARGIN,16,72,72),number,HERO-6,SERIF,p.accent,CENTER,false);
  type(c,box(104,14,WIDTH-104-MARGIN,32),weekday,TITLE,SERIF,p.ink,LEADING,false);
  int ry=50;
- for(int i=0;i<nr;i++){
-  type(c,box(104,ry,WIDTH-104-MARGIN,i?20:22),date_value(rows[i]),i?FOOTNOTE:BODY,i==0,i?p.muted:p.ink,LEADING,false);
-  ry+=i?20:24;
- }
+ if(nr){type(c,box(104,ry,WIDTH-104-MARGIN,22),date_value(rows[0]),BODY,BOLD,p.ink,LEADING,false);ry+=24;}
+ if(*others){type(c,box(104,ry,WIDTH-104-MARGIN,20),others,FOOTNOTE,REGULAR,p.muted,LEADING,false);ry+=20;}
+ if(*hover_clocks){type(c,box(104,ry+2,WIDTH-104-MARGIN,20),hover_clocks,FOOTNOTE,BOLD,p.accent,LEADING,false);}
  if(rest>0){divider(c,MARGIN,top,CONTENT,p.edge);details_block(c,MARGIN,top+14,CONTENT,data,p,true,420);}
  return height;
 }

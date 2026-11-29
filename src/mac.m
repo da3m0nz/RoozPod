@@ -95,14 +95,14 @@ static int save_plan(void){
  NSUserDefaults *d=NSUserDefaults.standardUserDefaults;[d setInteger:planner.appearance forKey:@"appearance"];[d setBool:planner.alert forKey:@"meetingAlert"];
  [d setInteger:planner.city forKey:@"prayerCity"];[d setInteger:planner.method forKey:@"prayerMethod"];[d setInteger:planner.asr forKey:@"prayerAsr"];
  [d setBool:planner.prayer_off forKey:@"prayerHidden"];[d setBool:planner.azan forKey:@"prayerNotice"];[d setBool:planner.no_update_check forKey:@"noUpdateCheck"];
- [d setInteger:planner.board_alpha forKey:@"boardOpacity"];[d setInteger:planner.hover_alpha forKey:@"hoverOpacity"];[d setBool:planner.no_hotkey forKey:@"noHotkey"];[d setBool:planner.onboarded forKey:@"onboarded"];
+ [d setInteger:planner.board_alpha forKey:@"boardOpacity"];[d setInteger:planner.hover_alpha forKey:@"hoverOpacity"];[d setBool:planner.no_hotkey forKey:@"noHotkey"];[d setBool:planner.onboarded forKey:@"onboarded"];[d setInteger:planner.clock2 forKey:@"clock2"];[d setInteger:planner.clock3 forKey:@"clock3"];[d setBool:planner.no_clocks forKey:@"hideClocks"];
  [d setObject:[NSData dataWithBytes:reminders length:sizeof(reminders)] forKey:@"localReminders"];return [d synchronize];
 }
 static void restore_plan(void){
  NSUserDefaults *d=NSUserDefaults.standardUserDefaults;planner.appearance=(int)MAX(0,[d integerForKey:@"appearance"])%3;planner.alert=[d boolForKey:@"meetingAlert"];
  planner.city=(int)MAX(0,[d integerForKey:@"prayerCity"])%CITY_COUNT;planner.method=(int)MAX(0,[d integerForKey:@"prayerMethod"])%METHOD_COUNT;planner.asr=(int)[d integerForKey:@"prayerAsr"]&1;
  planner.prayer_off=[d boolForKey:@"prayerHidden"];planner.azan=[d boolForKey:@"prayerNotice"];planner.no_update_check=[d boolForKey:@"noUpdateCheck"];
- planner.board_alpha=(int)[d integerForKey:@"boardOpacity"]&3;planner.hover_alpha=(int)[d integerForKey:@"hoverOpacity"]&3;planner.no_hotkey=[d boolForKey:@"noHotkey"];planner.onboarded=[d boolForKey:@"onboarded"];
+ planner.board_alpha=(int)[d integerForKey:@"boardOpacity"]&3;planner.hover_alpha=(int)[d integerForKey:@"hoverOpacity"]&3;planner.no_hotkey=[d boolForKey:@"noHotkey"];planner.onboarded=[d boolForKey:@"onboarded"];planner.clock2=(int)MAX(0,[d integerForKey:@"clock2"])%(CITY_COUNT+1);planner.clock3=(int)MAX(0,[d integerForKey:@"clock3"])%(CITY_COUNT+1);planner.no_clocks=[d boolForKey:@"hideClocks"];
  planner.login=[NSFileManager.defaultManager fileExistsAtPath:login_file().path];
  NSData *data=[d dataForKey:@"localReminders"];if(data.length==sizeof(reminders))memcpy(reminders,data.bytes,sizeof(reminders));
  reminders_loaded();
@@ -199,7 +199,7 @@ static BOOL is_dark(NSAppearance *a){return [[a bestMatchFromAppearancesWithName
 @public
  NSStatusItem *item;NSPanel *hover;NSPopover *popover;Board *board;NSMenu *menu;
  NSView *fields[6];int fieldPage;
- unsigned mask;int lastDay;BOOL lastDark,menuOpen;char snapshot[RP_TEXT];
+ unsigned mask;int lastDay;BOOL lastDark,menuOpen;char snapshot[RP_TEXT];NSMenuItem *todayItem;
 }
 -(void)layoutBoard;
 -(void)perform:(int)action;
@@ -442,7 +442,13 @@ static void set_mask(unsigned value){
  }
  if(popover.shown)[popover performClose:nil];else [self openBoard:planner.onboarded?MONTH:ONBOARD];
 }
--(void)menuCalendar:(id)s{[self openBoard:MONTH];}
+-(void)menuCalendar:(id)s{[self openBoard:planner.onboarded?MONTH:ONBOARD];}
+-(void)menuUpcoming:(id)s{[self openBoard:planner.onboarded?UPCOMING:ONBOARD];}
+-(void)menuNotes:(id)s{[self openBoard:planner.onboarded?NOTES:ONBOARD];}
+-(void)menuSearch:(id)s{[self openBoard:planner.onboarded?SEARCH:ONBOARD];}
+-(void)menuCopyText:(id)s{char t[200];date_label(PERSIAN,today(),0,t,sizeof(t));clipboard_text(t);}
+-(void)menuCopyNumber:(id)s{char t[200];date_label(PERSIAN,today(),1,t,sizeof(t));clipboard_text(t);}
+-(void)menuReleases:(id)s{open_url(releases_url);}
 -(void)toggleBoard{if(popover.shown)[popover performClose:nil];else [self openBoard:planner.onboarded?MONTH:ONBOARD];}
 -(void)menuConvert:(id)s{[self openBoard:CONVERT];}
 -(void)menuSettings:(id)s{[self openBoard:GENERAL];}
@@ -467,7 +473,11 @@ static void set_mask(unsigned value){
  NSStatusBarButton *button=item.button;[button setAccessibilityLabel:@"روزپاد"];
  [button addTrackingArea:[[NSTrackingArea alloc] initWithRect:NSZeroRect options:NSTrackingInVisibleRect|NSTrackingActiveAlways|NSTrackingMouseEnteredAndExited owner:self userInfo:nil]];
  menu=[[NSMenu alloc] initWithTitle:@"روزپاد"];menu.delegate=self;menu.userInterfaceLayoutDirection=NSUserInterfaceLayoutDirectionRightToLeft;
- for(NSArray *pair in @[@[@"تقویم",@"menuCalendar:"],@[@"تبدیل تاریخ",@"menuConvert:"],@[@"تنظیمات…",@"menuSettings:"],@[@"-",@""],@[@"خروج از روزپاد",@"quit:"]]){
+ /* Today's date heads the menu (filled in when it opens), then pages, copying today's date, and the rest. */
+ todayItem=[menu addItemWithTitle:@"" action:nil keyEquivalent:@""];todayItem.enabled=NO;[menu addItem:NSMenuItem.separatorItem];
+ for(NSArray *pair in @[@[@"تقویم",@"menuCalendar:"],@[@"پیش رو",@"menuUpcoming:"],@[@"یادآور تازه",@"menuNotes:"],@[@"تبدیل تاریخ",@"menuConvert:"],@[@"جست‌وجو",@"menuSearch:"],@[@"-",@""],
+   @[@"کپی تاریخ امروز",@"menuCopyText:"],@[@"کپی تاریخ عددی امروز",@"menuCopyNumber:"],@[@"-",@""],
+   @[@"تنظیمات…",@"menuSettings:"],@[@"دریافت نسخهٔ تازه",@"menuReleases:"],@[@"-",@""],@[@"خروج از روزپاد",@"quit:"]]){
   if([pair[0] isEqual:@"-"]){[menu addItem:NSMenuItem.separatorItem];continue;}
   NSMenuItem *entry=[menu addItemWithTitle:pair[0] action:NSSelectorFromString(pair[1]) keyEquivalent:[pair[1] isEqual:@"quit:"]?@"q":@""];entry.target=self;
   entry.attributedTitle=[[NSAttributedString alloc] initWithString:pair[0] attributes:@{NSFontAttributeName:face(14,0)}];
@@ -535,18 +545,20 @@ static void set_mask(unsigned value){
  if(hover.visible){hover.animator.alphaValue=opacity_step(planner.hover_alpha)/255.0;return;}
  [self performSelector:@selector(showHover) withObject:nil afterDelay:2];   /* only when the pointer rests on the icon */
 }
-/* The hover card stays five seconds after the pointer leaves, then fades. */
+/* The hover card fades as soon as the pointer leaves the icon. */
 -(void)fadeHover{
  if(!hover.visible)return;
- [NSAnimationContext runAnimationGroup:^(NSAnimationContext *ctx){ctx.duration=.4;hover.animator.alphaValue=0;}
+ [NSAnimationContext runAnimationGroup:^(NSAnimationContext *ctx){ctx.duration=.14;hover.animator.alphaValue=0;}
   completionHandler:^{if(hover.alphaValue<.01)[hover orderOut:nil];}];
 }
 -(void)hideHover{[NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(showHover) object:nil];[NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(fadeHover) object:nil];[hover orderOut:nil];}
 -(void)mouseExited:(NSEvent *)e{
  [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(showHover) object:nil];
- [self performSelector:@selector(fadeHover) withObject:nil afterDelay:5];
+ [self fadeHover];
 }
--(void)menuWillOpen:(NSMenu *)m{menuOpen=YES;[self hideHover];}
+-(void)menuWillOpen:(NSMenu *)m{menuOpen=YES;[self hideHover];
+ char date[128],buf[RP_TEXT],weekday[64]="",line[200];int j=today();summary(j,0,buf);sscanf(buf,"%63[^\n]",weekday);date_label(PERSIAN,j,0,date,sizeof(date));snprintf(line,sizeof(line),"%s %s",weekday,date);
+ todayItem.attributedTitle=[[NSAttributedString alloc] initWithString:string(line) attributes:@{NSFontAttributeName:face(13,1),NSForegroundColorAttributeName:NSColor.secondaryLabelColor}];}
 -(void)menuDidClose:(NSMenu *)m{menuOpen=NO;}
 -(void)popoverDidClose:(NSNotification *)n{board.hover=-1;}
 @end

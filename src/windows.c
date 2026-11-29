@@ -101,6 +101,8 @@ static void refresh(int force);
 static void board_layout(void);
 static int save_plan(void){
  DWORD v=planner.appearance|(planner.alert<<8)|((DWORD)planner.city<<9)|((DWORD)planner.method<<17)|((DWORD)planner.asr<<20)|((DWORD)planner.prayer_off<<21)|((DWORD)planner.azan<<22)|((DWORD)planner.no_update_check<<23)|((DWORD)planner.board_alpha<<24)|((DWORD)planner.hover_alpha<<26)|((DWORD)planner.no_hotkey<<28)|((DWORD)planner.onboarded<<29);
+ DWORD clocks=(DWORD)planner.clock2|((DWORD)planner.clock3<<9)|((DWORD)planner.no_clocks<<18);
+ RegSetKeyValueW(HKEY_CURRENT_USER,feed_key,L"Clocks",REG_DWORD,&clocks,sizeof(clocks));
  return RegSetKeyValueW(HKEY_CURRENT_USER,feed_key,L"Planner",REG_DWORD,&v,sizeof(v))==ERROR_SUCCESS &&
   RegSetKeyValueW(HKEY_CURRENT_USER,feed_key,L"Reminders",REG_BINARY,reminders,sizeof(reminders))==ERROR_SUCCESS;
 }
@@ -116,6 +118,7 @@ static void restore_plan(void){
  planner.login=RegGetValueW(HKEY_CURRENT_USER,runkey,L"RoozPod",RRF_RT_REG_SZ,NULL,NULL,NULL)==ERROR_SUCCESS;
  if(RegGetValueW(HKEY_CURRENT_USER,feed_key,L"Reminders",RRF_RT_REG_BINARY,NULL,reminders,&n)!=ERROR_SUCCESS||n!=sizeof(reminders))memset(reminders,0,sizeof(reminders));
  reminders_loaded();
+ DWORD clocks=setting(feed_key,L"Clocks",0);planner.clock2=(int)(clocks&511)%(CITY_COUNT+1);planner.clock3=(int)((clocks>>9)&511)%(CITY_COUNT+1);planner.no_clocks=(clocks>>18)&1;
 }
 static int clipboard_text(const char *s){
  wchar_t w[256];wide(s,w,256);size_t n=(wcslen(w)+1)*sizeof(wchar_t);HGLOBAL mem=GlobalAlloc(GMEM_MOVEABLE,n);
@@ -732,8 +735,8 @@ static void refresh(int force){
  if(IsWindowVisible(board))board_layout();
  InvalidateRect(pop,NULL,FALSE);
 }
-/* The hover card stays LINGER_MS after the pointer leaves the icon, then fades. */
-enum { LINGER_MS=5000, FADE_IN_MS=150, FADE_OUT_MS=400 };
+/* The hover card fades as soon as the pointer leaves the icon. */
+enum { LINGER_MS=0, FADE_IN_MS=150, FADE_OUT_MS=140 };
 static DWORD pop_start,pop_left;
 static bool pop_fading;
 enum { HOVER_DELAY_MS=2000 };
@@ -769,7 +772,7 @@ static void popup(void){
  if(dx==0)clear_overflow(width,h,&x,&y);
  SetLayeredWindowAttributes(pop,0,0,LWA_ALPHA);
  SetWindowPos(pop,HWND_TOPMOST,x,y,width,h,SWP_NOACTIVATE|SWP_SHOWWINDOW);round_corners(pop,width,h);
- InvalidateRect(pop,NULL,FALSE);pop_start=GetTickCount();pop_left=0;pop_fading=false;SetTimer(owner,3,10,NULL);SetTimer(owner,2,160,NULL);
+ InvalidateRect(pop,NULL,FALSE);pop_start=GetTickCount();pop_left=0;pop_fading=false;SetTimer(owner,3,10,NULL);SetTimer(owner,2,50,NULL);
 }
 static void hidepop(void){ShowWindow(pop,SW_HIDE);KillTimer(owner,2);KillTimer(owner,3);pop_fading=false;pop_left=0;}
 static void trayadd(void){
@@ -777,35 +780,47 @@ static void trayadd(void){
 }
 /* Right-click menu, drawn with Vazirmatn in the app's colours. The hover
    card stays away while it is open and for a moment after. */
-static const struct {int id;const char *label;} menu_items[]={{1,"تقویم"},{2,"تبدیل تاریخ"},{3,"تنظیمات"},{0,NULL},{9,"خروج از روزپاد"}};
+/* Today's date heads the menu; the copy items put today's date on the clipboard. */
+static char menu_today[160];
+static struct {int id;const char *label;} menu_items[]={
+ {20,menu_today},{0,NULL},
+ {1,"تقویم"},{4,"پیش رو"},{5,"یادآور تازه"},{2,"تبدیل تاریخ"},{6,"جست‌وجو"},{0,NULL},
+ {7,"کپی تاریخ امروز"},{8,"کپی تاریخ عددی امروز"},{0,NULL},
+ {3,"تنظیمات"},{10,"دریافت نسخهٔ تازه"},{0,NULL},{9,"خروج از روزپاد"}};
 enum { MENU_ITEMS=sizeof(menu_items)/sizeof(menu_items[0]) };
 static void context_menu(void){
  HMENU menu=CreatePopupMenu();
+ {char date[128],buf[RP_TEXT],weekday[64]="";int j=today();summary(j,0,buf);sscanf(buf,"%63[^\n]",weekday);
+  date_label(PERSIAN,j,0,date,sizeof(date));snprintf(menu_today,sizeof(menu_today),"%s %s",weekday,date);}
  for(int i=0;i<MENU_ITEMS;i++){
-  MENUITEMINFOW m={.cbSize=sizeof(m),.fMask=MIIM_FTYPE|MIIM_ID|MIIM_DATA,.wID=menu_items[i].id,.dwItemData=(ULONG_PTR)i};
-  m.fType=MFT_OWNERDRAW|(menu_items[i].label?0:MFT_SEPARATOR);InsertMenuItemW(menu,i,TRUE,&m);
+  MENUITEMINFOW m={.cbSize=sizeof(m),.fMask=MIIM_FTYPE|MIIM_ID|MIIM_DATA|MIIM_STATE,.wID=menu_items[i].id,.dwItemData=(ULONG_PTR)i};
+  m.fType=MFT_OWNERDRAW|(menu_items[i].label?0:MFT_SEPARATOR);m.fState=menu_items[i].id==20?MFS_DISABLED:0;InsertMenuItemW(menu,i,TRUE,&m);
  }
  menu_open=true;hidepop();
  POINT p;GetCursorPos(&p);SetForegroundWindow(owner);
  int cmd=TrackPopupMenu(menu,TPM_RETURNCMD|TPM_RIGHTALIGN|TPM_RIGHTBUTTON,p.x,p.y,0,owner,NULL);
  PostMessageW(owner,WM_NULL,0,0);DestroyMenu(menu);
  menu_open=false;menu_closed_at=GetTickCount();hidepop();
- if(cmd==9)DestroyWindow(owner);else if(cmd)open_board(cmd==1?MONTH:cmd==2?CONVERT:GENERAL);
+ if(cmd==9)DestroyWindow(owner);
+ else if(cmd==7||cmd==8){char text[200];date_label(PERSIAN,today(),cmd==8,text,sizeof(text));clipboard_text(text);}
+ else if(cmd==10)open_url(releases_url);
+ else if(cmd&&cmd!=20)open_board(!planner.onboarded?ONBOARD:cmd==1?MONTH:cmd==4?UPCOMING:cmd==5?NOTES:cmd==2?CONVERT:cmd==6?SEARCH:GENERAL);
 }
 static void measure_menu_item(MEASUREITEMSTRUCT *m){
  int i=(int)m->itemData;bool sep=i<0||i>=MENU_ITEMS||!menu_items[i].label;
- m->itemWidth=scale(176);m->itemHeight=scale(sep?9:34);
+ m->itemWidth=scale(196);m->itemHeight=scale(sep?9:i==0?30:32);
 }
 static void draw_menu_item(DRAWITEMSTRUCT *d){
  int i=(int)d->itemData;Palette p=theme();HDC dc=d->hDC;RECT r=d->rcItem;
  int base=mix_color(p.paper,p.glass&0xffffff,opacity_of(p.glass)/255.f);
- bool selected=(d->itemState&ODS_SELECTED)!=0,sep=i<0||i>=MENU_ITEMS||!menu_items[i].label;
+ bool header=i>=0&&i<MENU_ITEMS&&menu_items[i].id==20;
+ bool selected=(d->itemState&ODS_SELECTED)!=0&&!header,sep=i<0||i>=MENU_ITEMS||!menu_items[i].label;
  HBRUSH b=CreateSolidBrush(rgb(selected&&!sep?mix_color(base,p.accent,p.dark?.30f:.16f):base));FillRect(dc,&r,b);DeleteObject(b);
  if(sep){RECT line={r.left+scale(10),(r.top+r.bottom)/2,r.right-scale(10),(r.top+r.bottom)/2+1};
   HBRUSH e=CreateSolidBrush(rgb(mix_color(base,p.ink,.14f)));FillRect(dc,&line,e);DeleteObject(e);return;}
  wchar_t label[128];wide(menu_items[i].label,label,128);
- HGDIOBJ old=SelectObject(dc,face(BODY,REGULAR));SetBkMode(dc,TRANSPARENT);
- SetTextColor(dc,rgb(menu_items[i].id==9?p.red:p.ink));
+ HGDIOBJ old=SelectObject(dc,face(header?FOOTNOTE:BODY,header?BOLD:REGULAR));SetBkMode(dc,TRANSPARENT);
+ SetTextColor(dc,rgb(header?p.accent:menu_items[i].id==9?p.red:p.ink));
  RECT t={r.left+scale(12),r.top,r.right-scale(16),r.bottom};
  DrawTextW(dc,label,-1,&t,DT_RIGHT|DT_VCENTER|DT_SINGLELINE|DT_RTLREADING|DT_NOPREFIX);
  SelectObject(dc,old);

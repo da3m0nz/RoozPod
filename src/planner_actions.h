@@ -112,7 +112,7 @@ static void planner_action(Platform p,int id,unsigned mask){
  feedback("");
  if(id==GO_SETTINGS)open_page(GENERAL);
  else if(id>=TAB_MONTH&&id<=TAB_CONVERT)open_page(MONTH+id-TAB_MONTH);
- else if(id==GO_BACK){int parent=parent_page(v->page);open_page(parent<0?MONTH:parent);}
+ else if(id==GO_BACK){int parent=parent_page(v->page);v->city_pick=0;open_page(parent<0?MONTH:parent);}
  else if(id==PREV_MONTH||id==NEXT_MONTH)shift_month(id==PREV_MONTH?-1:1);
  else if(id==TODAY_BTN)v->day=today();
  else if(id>DAY_FIRST&&id<=DAY_FIRST+31)v->day+=id-DAY_FIRST-from_day(PERSIAN,v->day).d;
@@ -149,7 +149,7 @@ static void planner_action(Platform p,int id,unsigned mask){
  }
  else if(id==OPEN_SOURCES)p.open_url(sources_url);
  else if(id==OPEN_PRAYER)open_page(PRAYER);
- else if(id==OPEN_CITIES){v->city_query[0]=0;open_page(CITIES);}
+ else if(id==OPEN_CITIES){v->city_query[0]=0;v->city_pick=0;open_page(CITIES);}
  else if(id==PRAYER_SWITCH){v->prayer_off=!v->prayer_off;p.save();}
  else if(id==AZAN_SWITCH){v->azan=!v->azan;p.save();}
  else if(id>=BOARD_ALPHA_FIRST&&id<BOARD_ALPHA_FIRST+4){v->board_alpha=id-BOARD_ALPHA_FIRST;p.save();}
@@ -158,7 +158,12 @@ static void planner_action(Platform p,int id,unsigned mask){
  else if(id==GET_UPDATE)p.open_url(releases_url);
  else if(id>=METHOD_FIRST&&id<METHOD_FIRST+METHOD_COUNT){v->method=id-METHOD_FIRST;p.save();}
  else if(id>=ASR_FIRST&&id<ASR_FIRST+2){v->asr=id-ASR_FIRST;p.save();}
+ else if(id>=CITY_FIRST&&id<CITY_FIRST+CITY_COUNT&&v->city_pick){   /* a city for the second or third clock */
+  if(v->city_pick==2)v->clock2=id-CITY_FIRST+1;else v->clock3=id-CITY_FIRST+1;v->city_pick=0;p.save();open_page(GENERAL);}
  else if(id>=CITY_FIRST&&id<CITY_FIRST+CITY_COUNT){v->city=id-CITY_FIRST;p.save();open_page(v->onboarded?PRAYER:ONBOARD);}
+ else if(id==CLOCK_NONE){if(v->city_pick==2)v->clock2=0;else v->clock3=0;v->city_pick=0;p.save();open_page(GENERAL);}
+ else if(id==OPEN_CLOCK2||id==OPEN_CLOCK3){v->city_pick=id==OPEN_CLOCK2?2:3;v->city_query[0]=0;open_page(CITIES);}
+ else if(id==CLOCK_SWITCH){v->no_clocks=!v->no_clocks;p.save();}
  else if(id==QUIT_APP)p.quit();
  else if(id==UP_PREV)v->up_start=(v->up_start?v->up_start:today())-7;
  else if(id==UP_NEXT)v->up_start=(v->up_start?v->up_start:today())+7;
@@ -249,6 +254,7 @@ static void day_snapshot_core(unsigned mask,char out[RP_TEXT]){
 }
 /* Today for the hover card: also the next prayer time. */
 static void day_snapshot(unsigned mask,char out[RP_TEXT]){
+ clocks_line(hover_clocks,sizeof(hover_clocks));
  unsigned all=mask;mask&=~(unsigned)FUN_ALL;   /* releases in one line, as on the day card */
  day_snapshot_core(mask,out);
  {char counts[200];entertainment_counts(today(),all,counts,sizeof(counts));

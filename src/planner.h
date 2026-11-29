@@ -25,6 +25,7 @@ enum {
  BOARD_ALPHA_FIRST=220, HOVER_ALPHA_FIRST=224, WHEEL_FIRST=230,   /* date pickers: 3 columns (day, month, year) each */
  MODE_FIRST=240, LEAD_FIRST=244, HOTKEY_SWITCH=248, EXPORT_NOTES=249, IMPORT_NOTES=250, TODAY_INPUT2=251, OPEN_FUN=252, FUN_REFRESH=253, ONB_NEXT=254, ONB_BACK=255, ONB_SKIP=256, ONB_FINISH=257,
  UP_PREV=258, UP_TODAY=259, UP_NEXT=260, UP_FILTER_FIRST=262, OPEN_UPCOMING_DAY=270,
+ CLOCK_SWITCH=271, OPEN_CLOCK2=272, OPEN_CLOCK3=273, CLOCK_NONE=274,
  THEME_FIRST=40, COPY_CAL_FIRST=44, REPEAT_FIRST=48, SOURCE_FIRST=52,
  DAY_FIRST=60, OPTION_FIRST=100, DELETE_FIRST=130, METHOD_FIRST=200, ASR_FIRST=210, CITY_FIRST=300, ACTION_LIMIT=500
 };
@@ -64,7 +65,10 @@ typedef struct {
  long long fun_time;      /* when the entertainment calendar was last received (0 never) */
  int onboarded;           /* the first-run setup was completed */
  int onboard_step;        /* its current step */
- int up_start,up_filter;  /* «پیش رو»: first day of the week shown, and the kind (0 all, 1-4 a kind of work, 5 events) */
+ int up_start,up_filter;  /* «پیش رو»: first day of the week shown, and the kind (0 all, 1 events, 2-5 a kind of work) */
+ int clock2,clock3;       /* the second and third clocks: city index + 1, 0 for none (the first is the chosen city's) */
+ int no_clocks;           /* hide the clocks */
+ int city_pick;           /* the city list is choosing the second (2) or third (3) clock, not the prayer city */
  int wheel_id,wheel_dir;  /* last column that rolled and its direction, for the animation */
  long anim_start,now_ms;  /* milliseconds; the backend sets now_ms before painting */
  int max_height;          /* tallest window the screen allows, set by the backend (0 = no limit) */
@@ -84,7 +88,7 @@ static int parent_page(int page){
  if(page==ONBOARD)return -1;
  /* During the first-run setup, the city list and personal calendars return to it. */
  if(page==FEEDS)return planner.onboarded?EVENTS:ONBOARD;
- if(page==CITIES)return planner.onboarded?PRAYER:ONBOARD;
+ if(page==CITIES)return planner.city_pick?GENERAL:planner.onboarded?PRAYER:ONBOARD;
  return page>GENERAL?GENERAL:-1;
 }
 static void set_page(int page){
@@ -119,8 +123,9 @@ static Part *text(Box b,const char *s,int size,int bold,int role,int align){
  p->size=size;p->bold=bold;p->role=role;p->align=align;return p;
 }
 static Part *wrapped(int x,int y,int w,const char *s,int size,int role){
- int h=justified(measure,box(x,0,w,0),s,size,REGULAR,0,false);
- Part *p=text(box(x,y,w,h),s,size,REGULAR,role,JUSTIFIED);p->wrap=true;return p;
+ /* Ragged lines on the reading side, like the rest of the interface (no justification). */
+ int h=type(measure,box(x,0,w,0),s,size,REGULAR,0,LEADING,true);
+ Part *p=text(box(x,y,w,h),s,size,REGULAR,role,LEADING);p->wrap=true;return p;
 }
 static Part *button(int id,Box b,const char *s,int style){
  Part *p=add(BUTTON,id,b);snprintf(p->text,sizeof(p->text),"%s",s);p->style=style;
@@ -277,6 +282,25 @@ static void city_clock_fa(time_t t,char *out,size_t n){
  const City *c=current_city();time_t local=t+city_offset(c,t)*60;struct tm l=*gmtime(&local);
  char raw[16];snprintf(raw,sizeof(raw),"%02d:%02d",l.tm_hour,l.tm_min);persian_text(raw,out,n);
 }
+/* ---------- clocks ---------- */
+/* The time now in a city, "۱۴:۳۵". */
+static void city_now_fa(const City *c,char *out,size_t n){
+ time_t t=time(NULL),local=t+city_offset(c,t)*60;struct tm l=*gmtime(&local);
+ char raw[16];snprintf(raw,sizeof(raw),"%02d:%02d",l.tm_hour,l.tm_min);persian_text(raw,out,n);
+}
+/* The clocks shown: the chosen city's, then up to two more. */
+static int clock_cities(const City *list[3]){
+ int n=0;list[n++]=current_city();
+ if(planner.clock2>0&&planner.clock2<=CITY_COUNT)list[n++]=&cities[planner.clock2-1];
+ if(planner.clock3>0&&planner.clock3<=CITY_COUNT)list[n++]=&cities[planner.clock3-1];
+ return n;
+}
+/* "تهران ۱۴:۳۵ · لندن ۱۱:۰۵ · نیویورک ۰۶:۰۵", or empty when the clocks are hidden. */
+static void clocks_line(char *out,size_t n){
+ out[0]=0;if(planner.no_clocks)return;
+ const City *list[3];int count=clock_cities(list);size_t w=0;
+ for(int i=0;i<count;i++){char t[32];city_now_fa(list[i],t,sizeof(t));int len=snprintf(out+w,n-w,"%s%s %s",i?"  ·  ":"",list[i]->fa,t);if(len<0||w+(size_t)len>=n)break;w+=(size_t)len;}
+}
 /* Whether this device's clock currently differs from the chosen city's. */
 static bool city_clock_differs(void){
  time_t now=time(NULL);struct tm g=*gmtime(&now);g.tm_isdst=-1;long device=(long)(now-mktime(&g))/60+(localtime(&now)->tm_isdst>0?60:0);
@@ -339,6 +363,12 @@ static int month_page(unsigned mask,int y){
  char title[96];
  date_label(PERSIAN,first,0,title,sizeof(title));{char *sp=strchr(title,' ');if(sp)memmove(title,sp+1,strlen(sp));}
  text(box(150,y-4,WIDTH-150-MARGIN,36),title,LARGE,SERIF,INK,LEADING);
+ /* Clocks on the other side of the title: the chosen city's large, the others smaller. */
+ if(!v->no_clocks){const City *list[3];int count=clock_cities(list);
+  char t[32],first[160],rest[240]="";city_now_fa(list[0],t,sizeof(t));snprintf(first,sizeof(first),"%s  %s",list[0]->fa,t);
+  for(int i=1;i<count;i++){char u[32];city_now_fa(list[i],u,sizeof(u));size_t w=strlen(rest);snprintf(rest+w,sizeof(rest)-w,"%s%s %s",i>1?"  ·  ":"",list[i]->fa,u);}
+  if(count==1)text(box(MARGIN,y,150,26),first,HEADLINE,BOLD,INK,TRAILING);
+  else{text(box(MARGIN,y-4,170,22),first,BODY,BOLD,INK,TRAILING);text(box(MARGIN,y+18,170,18),rest,CAPTION,REGULAR,MUTED,TRAILING);}}
  y+=42;
  /* Named month navigation, right to left: previous, today, next. */
  {int w3=(CONTENT-16)/3;
@@ -426,10 +456,10 @@ static int upcoming_page(unsigned mask,int y){
   button(UP_TODAY,box(MARGIN+w3+8,y,w3,32),"امروز",from==now?PROMINENT:PLAIN);
   Part *next=button(UP_NEXT,box(MARGIN,y,w3,32),"هفتهٔ بعد",PLAIN);next->glyph=ICON_FORWARD;}
  y+=44;
- static const char *kinds[]={"همه","بازی","فیلم","سریال","موسیقی","رویداد"};
+ static const char *kinds[]={"همه","رویدادها","سینما","تلویزیون","بازی","موسیقی"};
  segmented(box(MARGIN,y,CONTENT,30),UP_FILTER_FIRST,6,kinds,v->up_filter);
  y+=44;
- static const unsigned filters[]={FUN_ALL,FUN_GAMES,FUN_FILMS,FUN_SERIES,FUN_MUSIC,FUN_TECH|FUN_SHOWS|FUN_SPORTS};
+ static const unsigned filters[]={FUN_ALL,FUN_TECH|FUN_SHOWS|FUN_SPORTS,FUN_FILMS,FUN_SERIES,FUN_GAMES,FUN_MUSIC};
  unsigned want=mask&filters[v->up_filter<0||v->up_filter>5?0:v->up_filter];
  if(!(mask&FUN_ALL)||!want){
   int top=y;card(box(MARGIN,y,CONTENT,0));int ci=planner.count-1;y+=INSET;
@@ -445,7 +475,7 @@ static int upcoming_page(unsigned mask,int y){
  static char list[RP_TEXT];entertainment_upcoming(want,from,400,list);
  int room=(planner.max_height>0?planner.max_height:900)-MARGIN-34,shown=0,hidden=0,day=-1,top=0,ci=-1;
  for(char *line=strtok(list,"\n");line;line=strtok(NULL,"\n")){
-  int j=0,cat=0,at=0;if(sscanf(line,"%d\t%d\t%n",&j,&cat,&at)<2||!at)continue;
+  int j=0,cat=0,flags=0,at=0;if(sscanf(line,"%d\t%d\t%d\t%n",&j,&cat,&flags,&at)<3||!at)continue;
   if(j>to)break;
   int need=(j!=day?30+8:0)+48;
   if(hidden||y+need>room){hidden++;continue;}
@@ -458,12 +488,11 @@ static int upcoming_page(unsigned mask,int y){
    text(box(MARGIN+INSET,y,90,22),rel,CAPTION,REGULAR,MUTED,TRAILING);
    y+=26;top=y;card(box(MARGIN,y,CONTENT,0));ci=planner.count-1;day=j;
   }else rule(y);
-  /* Title, then its kind and detail. */
-  char *detail=strstr(line+at," · ");char title[400],kind[300];
-  snprintf(title,sizeof(title),"%.*s",detail?(int)(detail-(line+at)):(int)strlen(line+at),line+at);
-  snprintf(kind,sizeof(kind),"%s%s",fun_names[cat<0||cat>=FUN_KINDS?0:cat],detail?detail:"");
-  text(box(MARGIN+INSET,y+5,CONTENT-2*INSET,22),title,BODY,BOLD,INK,LEADING);
-  text(box(MARGIN+INSET,y+27,CONTENT-2*INSET,18),kind,CAPTION,REGULAR,strstr(kind,"به تعویق")?RED:MUTED,LEADING);
+  /* The title line (with season, platforms, artist or place), then its kind and status. */
+  char kind[300],status[160];entertainment_status(flags,status,sizeof(status));
+  snprintf(kind,sizeof(kind),"%s%s",fun_labels[cat<0||cat>=FUN_KINDS?0:cat],status);
+  text(box(MARGIN+INSET,y+5,CONTENT-2*INSET,22),line+at,BODY,BOLD,INK,LEADING);
+  text(box(MARGIN+INSET,y+27,CONTENT-2*INSET,18),kind,CAPTION,REGULAR,flags&FUN_POSTPONED?RED:MUTED,LEADING);
   y+=48;shown++;
  }
  if(ci>=0)planner.parts[ci].bounds.h=y-top;
@@ -483,8 +512,8 @@ static int search_page(unsigned mask,int y){
  y+=48;
  if(!v->query[0]){
   y+=24;
-  text(box(MARGIN,y,CONTENT,30),"رویدادهای دو سال آینده را پیدا کنید",TITLE,SERIF,INK,CENTER);y+=28;
-  text(box(MARGIN,y,CONTENT,20),"مثلاً یلدا، نوروز یا روز پزشک",FOOTNOTE,REGULAR,MUTED,CENTER);y+=20;
+  text(box(MARGIN,y,CONTENT,30),"رویدادهای دو سال آینده را پیدا کنید",TITLE,SERIF,INK,CENTER);y+=40;
+  text(box(MARGIN,y,CONTENT,20),"مثلاً یلدا، نوروز یا روز مهندس",FOOTNOTE,REGULAR,MUTED,CENTER);y+=20;
   return y+24;
  }
  event_search(v->query,today(),mask,v->result);
@@ -721,6 +750,15 @@ static int general_page(unsigned mask,int y){
  switch_row(&y,HOTKEY_SWITCH,"باز کردن تقویم با Ctrl+Alt+R",!v->no_hotkey,true);
 #endif
  y+=16;
+ section(&y,"ساعت");
+ card(box(MARGIN,y,CONTENT,3*ROW));
+ switch_row(&y,CLOCK_SWITCH,"نمایش ساعت‌ها در تقویم و کارت شناور",!v->no_clocks,true);rule(y);
+ for(int k=0;k<2;k++){int c=k?v->clock3:v->clock2;char label[200];
+  snprintf(label,sizeof(label),"%s · %s",k?"ساعت سوم":"ساعت دوم",c>0&&c<=CITY_COUNT?cities[c-1].fa:"انتخاب نشده");
+  nav_row(&y,k?OPEN_CLOCK3:OPEN_CLOCK2,label);if(!k)rule(y);}
+ {char note[200];snprintf(note,sizeof(note),"ساعت اول، ساعت شهر شما (%s) است؛ آن را در اوقات شرعی عوض کنید.",current_city()->fa);
+  Part *w=wrapped(MARGIN+INSET,y+4,CONTENT-2*INSET,note,CAPTION,MUTED);y+=w->bounds.h+8;}
+ y+=12;
  section(&y,"تقویم و رویداد");
  card(box(MARGIN,y,CONTENT,3*ROW));
  nav_row(&y,OPEN_CALENDARS,"تقویم‌ها و نام ماه‌ها");rule(y);
@@ -810,10 +848,10 @@ static int fun_page(unsigned mask,int y){
    int rows=0;for(char *s=list;*s;s++)if(*s=='\n')rows++;
    card(box(MARGIN,y,CONTENT,rows*54));int k=0;
    for(char *line=strtok(list,"\n");line;line=strtok(NULL,"\n"),k++){
-    int j=0,cat=0,at=0;if(sscanf(line,"%d\t%d\t%n",&j,&cat,&at)<2||!at)continue;
+    int j=0,cat=0,flags=0,at=0;if(sscanf(line,"%d\t%d\t%d\t%n",&j,&cat,&flags,&at)<3||!at)continue;
     if(k)rule(y);
-    char date[128],when[300],rawd[300];date_label(PERSIAN,j,0,date,sizeof(date));
-    snprintf(rawd,sizeof(rawd),"%s · %s",fun_names[cat<0||cat>=FUN_KINDS?0:cat],date);persian_text(rawd,when,sizeof(when));
+    char date[128],when[400],rawd[400],status[160];date_label(PERSIAN,j,0,date,sizeof(date));entertainment_status(flags,status,sizeof(status));
+    snprintf(rawd,sizeof(rawd),"%s · %s%s",fun_labels[cat<0||cat>=FUN_KINDS?0:cat],date,status);persian_text(rawd,when,sizeof(when));
     text(box(MARGIN+INSET,y+6,CONTENT-2*INSET,24),line+at,BODY,BOLD,INK,LEADING);
     text(box(MARGIN+INSET,y+30,CONTENT-2*INSET,18),when,CAPTION,REGULAR,MUTED,LEADING);
     y+=54;
@@ -968,6 +1006,8 @@ static int cities_page(unsigned mask,int y){
  Part *f=add(EDIT,CITY_FIELD,box(MARGIN+12,y+6,CONTENT-48,24));snprintf(f->text,sizeof(f->text),"نام شهر به فارسی یا انگلیسی");
  y+=48;
  int shown=0,top=y;card(box(MARGIN,y,CONTENT,0));int ci=planner.count-1;
+ int picked=v->city_pick==2?v->clock2-1:v->city_pick==3?v->clock3-1:v->city;
+ if(v->city_pick&&!v->city_query[0]){Part *p=button(CLOCK_NONE,box(MARGIN,y,CONTENT,ROW),"بدون این ساعت",NAV_ROW);p->size=BODY;p->align=LEADING;p->on=picked<0;p->glyph=1;y+=ROW;shown++;}
  for(int i=0;i<CITY_COUNT&&shown<9;i++){
   const City *c=&cities[i];
   if(v->city_query[0]){
@@ -978,7 +1018,7 @@ static int cities_page(unsigned mask,int y){
    if(!hit)continue;
   }
   if(shown)rule(y);
-  Part *p=button(CITY_FIRST+i,box(MARGIN,y,CONTENT,ROW),c->fa,NAV_ROW);p->size=BODY;p->align=LEADING;p->on=i==v->city;p->glyph=1;
+  Part *p=button(CITY_FIRST+i,box(MARGIN,y,CONTENT,ROW),c->fa,NAV_ROW);p->size=BODY;p->align=LEADING;p->on=i==picked;p->glyph=1;
   y+=ROW;shown++;
  }
  if(!shown){text(box(MARGIN+INSET,y,CONTENT-2*INSET,ROW),"شهری پیدا نشد.",FOOTNOTE,REGULAR,MUTED,LEADING);y+=ROW;}

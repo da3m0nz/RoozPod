@@ -73,6 +73,7 @@ int main(int argc,char **argv){
   FILE *log=c.log;c.log=NULL;h=notice_page(&c,kind,title,detail,p,false);c.log=log;
   c.r.w=NOTICE_WIDTH*2;c.r.h=h*2;c.r.px=calloc((size_t)c.r.w*c.r.h,4);notice_page(&c,kind,title,detail,p,true);
  }else if(!strcmp(page,"hover")){
+  if(getenv("RP_CLOCKS"))sscanf(getenv("RP_CLOCKS"),"%d,%d",&planner.clock2,&planner.clock3);
   char snap[RP_TEXT];day_snapshot(mask,snap);
   FILE *log=c.log;c.log=NULL;h=hover_page(&c,snap,p,false);c.log=log;
   c.r.w=WIDTH*2;c.r.h=h*2;c.r.px=calloc((size_t)c.r.w*c.r.h,4);hover_page(&c,snap,p,true);
@@ -90,6 +91,7 @@ int main(int argc,char **argv){
   if(getenv("RP_DIFF")){planner.diff_mode=1;planner.conv_day=start-atoi(getenv("RP_DIFF"));planner.conv_day2=start;}
   if(getenv("RP_AGE")){planner.diff_mode=2;planner.birth_day=start-atoi(getenv("RP_AGE"));}
   if(getenv("RP_STEP"))planner.onboard_step=atoi(getenv("RP_STEP"));
+  if(getenv("RP_CLOCKS"))sscanf(getenv("RP_CLOCKS"),"%d,%d",&planner.clock2,&planner.clock3);
   if(getenv("RP_METHOD"))planner.method=atoi(getenv("RP_METHOD"));
   if(getenv("RP_CITY"))planner.city=atoi(getenv("RP_CITY"));
   if(pg==NOTES){planner.lead=1;reminders[0].lead=2;}
