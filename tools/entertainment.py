@@ -71,7 +71,7 @@ def tmdb_films(start, end):
                  'include_adult': 'false', 'include_video': 'false', 'page': page})
         for m in r.get('results', []):
             if m.get('release_date') and m.get('title'):
-                out.append(Release(f"tmdb:movie:{m['id']}", 'film', datetime.date.fromisoformat(m['release_date']), m['title'], '', m.get('popularity', 0)))
+                out.append(Release(f"tmdb:film:{m['id']}", 'film', datetime.date.fromisoformat(m['release_date']), m['title'], '', m.get('popularity', 0)))
         if page >= r.get('total_pages', 0): break
     return out
 
@@ -278,7 +278,7 @@ def main():
             month.sort(key=lambda r: -r.score); releases += month[:PER_MONTH[cat]]
 
     for r in releases:
-        if r.key.startswith('tmdb:movie:'):
+        if r.key.startswith('tmdb:film:'):
             try: r.date = tmdb_us_date(r)
             except Exception as e: log('tmdb date', r.key, e)
     releases = [r for r in releases if start <= r.date <= end]
@@ -302,10 +302,11 @@ def main():
         before = history.get(r.key)
         if before:
             earlier, was = before
-            day = r.date.isoformat()
-            r.postponed = day > earlier or (was and day >= earlier)   # brought forward again: no longer marked
+            # Later by more than two days (a day or two is often only a time zone).
+            shift = (r.date - datetime.date.fromisoformat(earlier)).days
+            r.postponed = shift > 2 or (was and shift >= 0)   # brought forward again: no longer marked
     for r in releases:
-        if r.key not in history or r.postponed != history[r.key][1] or r.date.isoformat() != history[r.key][0]:
+        if r.key not in history or r.postponed != history[r.key][1] or abs((r.date - datetime.date.fromisoformat(history[r.key][0])).days) > 2:
             history[r.key] = (r.date.isoformat(), r.postponed)
 
     out = Path(args.out); out.mkdir(parents=True, exist_ok=True)
