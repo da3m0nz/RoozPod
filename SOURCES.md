@@ -18,16 +18,12 @@
 - موقعیت ماه، خورشید و لحظهٔ اعتدال‌ها و انقلاب‌ها با الگوریتم‌های کتاب «Astronomical Algorithms» نوشتهٔ ژان میوس (فصل‌های ۲۵، ۲۷ و ۴۷) محاسبه می‌شوند. برج‌ها استوایی (حمل از اعتدال بهاری) هستند، مانند تقویم‌های ایرانی.
 - اوقات شرعی با الگوریتم [PrayTimes](http://praytimes.org) محاسبه می‌شوند. روش پیش‌فرض، روش مؤسسهٔ ژئوفیزیک دانشگاه تهران است (صبح ۱۷٫۷°، مغرب ۴٫۵°، عشا ۱۴°). مختصات شهرها از [GeoNames](https://www.geonames.org) (CC BY 4.0) گرفته شده است.
 
-## Entertainment calendar
+## تقویم سرگرمی
 
-Release dates of video games, films, TV series and albums are gathered daily by
-`tools/entertainment.py` (`.github/workflows/entertainment.yml`) and published on
-the repository's `data` branch, which RoozPod downloads only when a category is
-turned on in Settings → تقویم سرگرمی.
+تاریخ انتشار بازی‌ها، فیلم‌ها، سریال‌ها و آلبوم‌ها هر روز با `tools/entertainment.py` (در `.github/workflows/entertainment.yml`) جمع‌آوری و روی شاخهٔ `data` همین مخزن منتشر می‌شود. روزپاد آن را فقط وقتی دریافت می‌کند که یکی از دسته‌ها در «تنظیمات ← تقویم سرگرمی» روشن باشد.
 
-- **TMDB** — films and TV season premieres. This product uses the TMDB API but is
-  not endorsed or certified by TMDB. https://www.themoviedb.org
-- **IGDB** — video games. Data provided by IGDB.com. https://www.igdb.com
-- **Wikidata** — albums, and a fallback for the other categories. CC0. https://www.wikidata.org
+- **[TMDB](https://www.themoviedb.org)**: فیلم‌ها و آغاز فصل‌های سریال. This product uses the TMDB API but is not endorsed or certified by TMDB.
+- **[IGDB](https://www.igdb.com)**: بازی‌های ویدیویی. Data provided by IGDB.com.
+- **[Wikidata](https://www.wikidata.org)** (CC0): آلبوم‌ها، و جایگزین دسته‌های دیگر وقتی منبع اصلی در دسترس نیست.
 
-Titles are kept in their original language. Corrections: `assets/entertainment-overrides.tsv`.
+نام آثار به زبان اصلی است. اصلاح دستی: `assets/entertainment-overrides.tsv`.
