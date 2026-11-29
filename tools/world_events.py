@@ -109,6 +109,12 @@ def world_events(fetch, Release, start, end, log=print):
                 r = fetch('https://query.wikidata.org/sparql?' + urllib.parse.urlencode({'query': query, 'format': 'json'}))
                 rows += r['results']['bindings']
             DEBUG.append(f"sparql rows: {len(rows)}")
+            # One edition can come back in several rows (one per place or label); merge them.
+            places = {}
+            for b in rows:
+                qid = b['item']['value'].rsplit('/', 1)[1]
+                for k, rank in (('city', 0), ('country', 1), ('countryEn', 2), ('cityEn', 3)):
+                    if k in b and (qid not in places or places[qid][0] > rank): places[qid] = (rank, b[k]['value'])
             seen = set()
             for b in rows:
                 qid = b['item']['value'].rsplit('/', 1)[1]
@@ -118,9 +124,9 @@ def world_events(fetch, Release, start, end, log=print):
                 first = datetime.date.fromisoformat(b['start']['value'][:10])
                 last = datetime.date.fromisoformat(b['end']['value'][:10]) if 'end' in b else None
                 # The city or country in Persian, else in English, else the usual place.
-                where = next((b[k]['value'] for k in ('city', 'country', 'countryEn', 'cityEn') if k in b), '') or place
+                where = places.get(qid, (0, ''))[1] or place
                 found.append((cat, name, qid, b['label']['value'], first, last, where))
-                DEBUG.append(f"edition {name}: {qid} {b['label']['value']} {first} {last} place={where!r} keys={sorted(b)}")
+                DEBUG.append(f"edition {name}: {qid} {b['label']['value']} {first} {last} place={where!r}")
         except Exception as e:
             log('wikidata events', repr(e)); DEBUG.append(f'sparql: {e!r}')
     out = []
