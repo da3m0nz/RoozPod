@@ -9,3 +9,9 @@
 # date	game	2027-03-12	Example Game
 # remove	film		Example Film
 # add	music	2027-02-05	Example Album	Example Artist
+# The detail column, when given, picks one entry of an event, e.g. "آغاز" or "روز پایانی".
+
+# 2027 AFC Asian Cup: 7 January – 5 February 2027 (AFC and Saudi Press Agency); Wikidata has other dates.
+date	sport	2027-01-07	2027 AFC Asian Cup	آغاز
+date	sport	2027-02-05	2027 AFC Asian Cup	روز پایانی
+remove	sport		2027 AFC Asian Cup finals

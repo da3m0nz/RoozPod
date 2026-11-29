@@ -297,6 +297,7 @@ def main():
     # Corrections: remove, date (move), add.
     for action, cat, date, title, detail in overrides():
         match = [r for r in releases if r.cat == cat and norm(r.title) == norm(title)]
+        if detail and action != 'add': match = [r for r in match if r.detail == detail]   # e.g. only the start of a tournament
         if action == 'remove': releases = [r for r in releases if r not in match]
         elif action == 'date' and date:
             for r in match: r.date = datetime.date.fromisoformat(date)
