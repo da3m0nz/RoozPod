@@ -580,7 +580,7 @@ static int general_page(unsigned mask,int y){
  switch_row(&y,LOGIN_SWITCH,"اجرا هنگام ورود به سیستم",v->login,true);rule(y);
  switch_row(&y,ALERT_SWITCH,"اعلان ۱۰ دقیقه پیش از قرار",v->alert,true);rule(y);
 #ifdef __APPLE__
- switch_row(&y,HOTKEY_SWITCH,"باز کردن تقویم با ⌃⌥R",!v->no_hotkey,true);
+ switch_row(&y,HOTKEY_SWITCH,"باز کردن تقویم با Control+Option+R",!v->no_hotkey,true);
 #else
  switch_row(&y,HOTKEY_SWITCH,"باز کردن تقویم با Ctrl+Alt+R",!v->no_hotkey,true);
 #endif
