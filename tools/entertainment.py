@@ -330,6 +330,8 @@ def main():
     lines = ['RoozPod entertainment 1', '# ' + today.isoformat() + ' ' + ' '.join(sources)]
     lines += [f'{r.date.isoformat()}\t{r.cat}\t{2 if r.estimated else int(r.postponed)}\t{clean(r.title)}\t{clean(r.detail)}' for r in releases]
     (out / 'entertainment.tsv').write_text('\n'.join(lines) + '\n', encoding='utf-8')
+    import world_events
+    (out / 'events-debug.txt').write_text('\n'.join(world_events.DEBUG), encoding='utf-8')
     (out / 'wiki-sample.txt').write_text('\n\n'.join(WIKI_SAMPLE), encoding='utf-8')
     (out / 'debug.tsv').write_text(''.join(f'{r.date}\t{r.cat}\t{r.score:.1f}\t{r.key}\t{clean(r.title)}\n' for r in releases), encoding='utf-8')
     (out / 'history.tsv').write_text(''.join(f'{k}\t{d}\t{int(p)}\n' for k, (d, p) in sorted(history.items())), encoding='utf-8')

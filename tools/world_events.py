@@ -12,6 +12,8 @@ foreseen; add them to assets/entertainment-overrides.tsv.
 """
 import datetime, urllib.parse
 
+DEBUG = []   # what was found, published for checking
+
 # category, title (original language; {y} is the year), Wikidata series name, rule
 #   rule: (month, first day, weekday 0=Mon..6=Sun)  -> that weekday on or after the day
 #         None                                       -> only from Wikidata (not yearly)
@@ -80,8 +82,9 @@ def world_events(fetch, Release, start, end, log=print):
             r = fetch('https://www.wikidata.org/w/api.php?' + urllib.parse.urlencode(
                 {'action': 'wbsearchentities', 'search': name, 'language': 'en', 'type': 'item', 'limit': 1, 'format': 'json'}))
             if r.get('search'): series[r['search'][0]['id']] = (cat, title, name, rule)
+            DEBUG.append(f"search {name}: {[(x['id'], x.get('label'), x.get('description')) for x in r.get('search', [])]}")
         except Exception as e:
-            log('wikidata search', name, e)
+            log('wikidata search', name, e); DEBUG.append(f'search {name}: {e!r}')
     # 2. Their editions with a day-precise start (or point in time) and an optional end.
     found = []
     if series:
@@ -96,6 +99,7 @@ def world_events(fetch, Release, start, end, log=print):
 }}'''
         try:
             r = fetch('https://query.wikidata.org/sparql?' + urllib.parse.urlencode({'query': query, 'format': 'json'}))
+            DEBUG.append(f"sparql rows: {len(r['results']['bindings'])}")
             seen = set()
             for b in r['results']['bindings']:
                 qid = b['item']['value'].rsplit('/', 1)[1]
@@ -105,8 +109,9 @@ def world_events(fetch, Release, start, end, log=print):
                 first = datetime.date.fromisoformat(b['start']['value'][:10])
                 last = datetime.date.fromisoformat(b['end']['value'][:10]) if 'end' in b else None
                 found.append((cat, name, qid, b['label']['value'], first, last))
+                DEBUG.append(f"edition {name}: {qid} {b['label']['value']} {first} {last}")
         except Exception as e:
-            log('wikidata events', repr(e))
+            log('wikidata events', repr(e)); DEBUG.append(f'sparql: {e!r}')
     out = []
     confirmed = set()
     for cat, name, qid, label, first, last in found:
