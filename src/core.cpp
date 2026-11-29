@@ -198,7 +198,7 @@ static bool contains_text(const char *hay,const char *needle){
 
 void event_search(const char *query,int start,unsigned mask,char out[RP_TEXT]){
  out[0]=0;if(!query||!*query)return;
- for(int delta=0;delta<=366;delta++){
+ for(int delta=0;delta<=731;delta++){   /* two years: tournaments are announced early */
   int j=start+delta;if(!from_day(PERSIAN,j).y)break;
   auto add=[&](const char *title){char date[150],buf[1200],line[1600];date_label(0,j,0,date,sizeof(date));
    snprintf(buf,sizeof(buf),"%s، %s · %d روز دیگر — %s",week[(j+2)%7],date,delta,title);
@@ -209,7 +209,7 @@ void event_search(const char *query,int start,unsigned mask,char out[RP_TEXT]){
    if(r.day==j&&(mask&(FUN_GAMES<<r.cat))&&contains_text(r.title,query)){char t[400];release_line(r,t,sizeof(t));add(t);}}
   if(strlen(out)>RP_TEXT-1600)break;
  }
- if(!*out)append(out,"تا یک سال آینده رویدادی پیدا نشد.");
+ if(!*out)append(out,"تا دو سال آینده رویدادی پیدا نشد.");
 }
 void summary(int j,unsigned mask,char out[RP_TEXT]){
  out[0]=0;
