@@ -486,6 +486,8 @@ static int month_page(unsigned mask,int y){
 }
 
 /* «پیش رو»: a week of releases and world events, by day, with a filter by kind. */
+/* Titles of releases and events on «پیش رو» and in search results. */
+enum { FUN_TITLE=FOOTNOTE };
 static int upcoming_page(unsigned mask,int y){
  Planner *v=&planner;int now=today();if(!v->up_start)v->up_start=now;
  int from=v->up_start,to=from+6;
@@ -553,8 +555,8 @@ static int upcoming_page(unsigned mask,int y){
     char status[160];entertainment_status(items[i].flags,status,sizeof(status));
     const char *st=status[0]?status+strlen(" ـ "):"";   /* "آغاز", "تاریخ تقریبی"… without the leading separator */
     int sw=*st?text_width(measure,st,CAPTION,REGULAR)+12:0;if(sw>140)sw=140;
-    Part *t=text(box(MARGIN+INSET+sw,y,CONTENT-2*INSET-sw,26),items[i].title,BODY,REGULAR,INK,LEADING);   /* as event names on the day card */
-    if(text_width(measure,items[i].title,BODY,REGULAR)>t->bounds.w)t->flags|=MARQUEE;
+    Part *t=text(box(MARGIN+INSET+sw,y,CONTENT-2*INSET-sw,26),items[i].title,FUN_TITLE,REGULAR,INK,LEADING);
+    if(text_width(measure,items[i].title,FUN_TITLE,REGULAR)>t->bounds.w)t->flags|=MARQUEE;
     if(*st)text(box(MARGIN+INSET,y,sw,26),st,CAPTION,REGULAR,items[i].flags&FUN_POSTPONED?RED:MUTED,TRAILING);
     y+=28;shown++;
    }
@@ -592,9 +594,12 @@ static int search_page(unsigned mask,int y){
   char *title=strstr(line," — ");if(!title)continue;total++;
   if(shown>=8)continue;
   *title=0;title+=strlen(" — ");
-  char *rel=strstr(line," ـ ");if(rel){*rel=0;rel+=strlen(" ـ ");}
+  char *rel=NULL;for(char *s=strstr(line," ـ ");s;s=strstr(s+1," ـ "))rel=s;   /* the last one: before it the date (and a status) */
+  if(rel){*rel=0;rel+=strlen(" ـ ");}
   if(shown)rule(y);
-  text(box(MARGIN+INSET+86,y+6,CONTENT-2*INSET-86,24),title,BODY,BOLD,INK,LEADING);
+  /* As on «پیش رو»: the title in its own script and direction, the same size and weight. */
+  Part *t=text(box(MARGIN+INSET+86,y+6,CONTENT-2*INSET-86,24),title,FUN_TITLE,REGULAR,INK,LEADING);
+  if(text_width(measure,title,FUN_TITLE,REGULAR)>t->bounds.w)t->flags|=MARQUEE;
   text(box(MARGIN+INSET+86,y+30,CONTENT-2*INSET-86,18),line,CAPTION,REGULAR,MUTED,LEADING);
   if(rel)text(box(MARGIN+INSET,y,82,56),rel,CAPTION,REGULAR,ACCENT,TRAILING);
   y+=56;shown++;
@@ -1271,8 +1276,8 @@ static const char *theme_notes[THEME_COUNT]={
  "با الهام از «شب پرستاره»ی ونگوگ: آسمان چرخان از ضربه‌های قلم، ستاره‌هایی که نفس می‌کشند و چشمک می‌زنند و گاهی یک شهاب. روزها حلقه‌های نور خورشید و وزش باد در گندمزار.",
  "با الهام از آسمان انیمه‌های استودیو گیبلی: ابرهای پنبه‌ای که می‌گذرند و نور خورشید که از لای برگ‌ها روی تپه‌ها می‌افتد؛ شب‌ها شفق قطبی و کرم‌های شب‌تاب.",
  "با الهام از نیر: اتوماتا: خاکی و قهوه‌ای، شبکهٔ ظریف با پرتوهایی که روی خط‌هایش می‌دوند، ابرهای پیکسلی و نشانه‌های گوشه.",
- "غروب رترو: خورشید راه‌راه و کف شبکه‌ای نئونی که به سمت شما حرکت می‌کند، نخل‌ها و رنگ‌های صورتی و بنفش.",
- "با الهام از GTA VI و وایس‌سیتی: روزها ساحل میامی با برج‌های پاستلی، برق نور روی دریای فیروزه‌ای و موج‌هایی که روی ماسه می‌آیند؛ در حالت تیره غروب بنفش، صورتی و هلویی که آرام موج می‌خورد."};
+ "غروب رترو: خورشید راه‌راه و کف شبکه‌ای نئونی که به سمت شما حرکت می‌کند، نرم و مه‌آلود، در رنگ‌های صورتی و بنفش.",
+ "با رنگ‌های غروب وایس‌سیتی و GTA VI: لکه‌های نور صورتی، هلویی و طلایی که مثل آفتابِ لای برگ‌ها آرام بزرگ و کم‌رنگ می‌شوند؛ روزها روی آسمان پاستلی، شب‌ها روی آسمان بنفش."};
 static int themes_page(unsigned mask,int y){
  Planner *v=&planner;(void)mask;
  /* The chosen theme, described. */
@@ -1460,7 +1465,7 @@ static void paint_part(Canvas *c,Palette p,const Part *a,int hover){
    circle(c,cx,cy,second?18:16,f&DAY_TODAY?p.accent:p.ink);
    color=sub=f&DAY_TODAY?p.onAccent:p.paper;weight=BOLD;
   }else if(f&DAY_TODAY){color=p.accent;weight=BOLD;circle(c,cx,cy,second?18:16,p.tint);}
-  else if(hover)circle(c,cx,cy,second?18:16,p.glassThin);
+  else if(hover)circle(c,cx,cy,second?18:16,p.theme==THEME_STARRY?with_alpha(p.dark?0xffffff:0x2c5aa0,p.dark?44:36):p.glassThin);   /* on the starry sky glassThin is too faint to see */
   if(second){
    type(c,box(cx-18,cy-15,36,22),a->text,BODY,weight,color,CENTER,false);
    type(c,box(cx-18,cy+3,36,16),a->text+strlen(a->text)+1,CAPTION,REGULAR,sub,CENTER,false);

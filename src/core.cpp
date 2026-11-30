@@ -222,13 +222,15 @@ void event_search(const char *query,int start,unsigned mask,char out[RP_TEXT]){
  out[0]=0;if(!query||!*query)return;
  for(int delta=0;delta<=731;delta++){   /* two years: tournaments are announced early */
   int j=start+delta;if(!from_day(PERSIAN,j).y)break;
-  auto add=[&](const char *title){char date[150],buf[1200],line[1600];date_label(0,j,0,date,sizeof(date));
-   snprintf(buf,sizeof(buf),"%s، %s ـ %d روز دیگر — %s",week[(j+2)%7],date,delta,title);
-   persian_text(buf,line,sizeof(line));append(out,line);append(out,"\n");};
+  /* "weekday، date[ ـ status] ـ N روز دیگر — title": the date in Persian digits, the title as written
+     (an English title keeps its own digits, as on «پیش رو»). */
+  auto add=[&](const char *title,const char *status=""){char date[150],buf[1200],line[1600];date_label(0,j,0,date,sizeof(date));
+   snprintf(buf,sizeof(buf),"%s، %s%s ـ %d روز دیگر — ",week[(j+2)%7],date,status,delta);
+   persian_text(buf,line,sizeof(line));append(out,line);append(out,title);append(out,"\n");};
   for(const Event& e:events)if((mask&(1u<<group_bits[e.group]))&&strstr(e.title,query)&&matches(&e,j)&&!shadowed(e,j,mask))add(e.title);
   if(mask&256)for(const Reminder& r:reminders)if(reminder_matches(&r,j)&&strstr(r.title,query))add(r.title);
   for(int i=0;i<release_count;i++){const Release &r=releases[i];
-   if(r.day==j&&(mask&(FUN_GAMES<<r.cat))&&contains_text(r.title,query)){char t[400];release_line(r,t,sizeof(t));add(t);}}
+   if(r.day==j&&(mask&(FUN_GAMES<<r.cat))&&contains_text(r.title,query)){char t[400],status[160];release_title(r,t,sizeof(t));entertainment_status(r.postponed,status,sizeof(status));add(t,status);}}
   if(strlen(out)>RP_TEXT-1600)break;
  }
  if(!*out)append(out,"تا دو سال آینده رویدادی پیدا نشد.");
