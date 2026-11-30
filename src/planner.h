@@ -99,7 +99,7 @@ typedef struct {char text[MEMO_TEXT];int color,pinned,x,y;} Memo;   /* x, y: whe
 static Memo memos[MAX_MEMOS];
 static char draft_memo[MEMO_TEXT];
 static void plain_note(const char *s,char *out,size_t n);
-static const char *theme_names[THEME_COUNT]={"فصل","مینیمال","شیشه‌ای","شب پرستاره","گیبلی","یورها","وایس‌سیتی"};
+static const char *theme_names[THEME_COUNT]={"فصلی","مینیمال","شیشه‌ای","شب پرستاره","گیبلی","یورها","وایس‌سیتی"};
 static const char *memo_colors[]={"زرد","صورتی","آبی","سبز"};
 static char draft_title[256],draft_clock[32]="۰۹:۰۰",draft_feeds[MAX_FEEDS*(URL_BYTES+2)];
 
@@ -195,6 +195,11 @@ static void switch_row(int *y,int id,const char *label,bool on,bool enabled){
 static void nav_row(int *y,int id,const char *label){
  Part *p=button(id,box(MARGIN,*y,CONTENT,ROW),label,NAV_ROW);p->size=BODY;p->align=LEADING;
  *y+=ROW;
+}
+/* A settings row with its current value on the other side, beside the arrow. */
+static void nav_value_row(int *y,int id,const char *label,const char *value){
+ int top=*y;nav_row(y,id,label);
+ text(box(MARGIN+INSET+22,top,150,ROW),value,BODY,BOLD,ACCENT,TRAILING);
 }
 
 /* ---------- date picker ---------- */
@@ -617,7 +622,7 @@ static int memos_page(unsigned mask,int y){
  int ids[MAX_MEMOS],n=0;for(int i=0;i<MAX_MEMOS;i++)if(memos[i].text[0])ids[n++]=i;
  section(&y,"یادداشت‌ها");
  if(!n){int top=y;card(box(MARGIN,y,CONTENT,0));int ci=planner.count-1;y+=12;
-  Part *t=wrapped(MARGIN+INSET,y,CONTENT-2*INSET,"هنوز یادداشتی ندارید. با «روی دسکتاپ»، یادداشت به‌صورت برگهٔ چسبان کنار کارهایتان می‌ماند.",FOOTNOTE,MUTED);
+  Part *t=wrapped(MARGIN+INSET,y,CONTENT-2*INSET,"هنوز یادداشتی ندارید. با انتخاب گزینهٔ «روی دسکتاپ»، یادداشت به‌صورت برگهٔ چسبان کنار کارهایتان می‌ماند.",FOOTNOTE,MUTED);
   y+=t->bounds.h+12;planner.parts[ci].bounds.h=y-top;return y;}
  enum { PER_PAGE=3 };
  if(v->memo_page*PER_PAGE>=n)v->memo_page=0;
@@ -968,7 +973,7 @@ static int general_page(unsigned mask,int y){
  Planner *v=&planner;(void)mask;
  section(&y,"ظاهر");
  card(box(MARGIN,y,CONTENT,3*(ROW+4)+ROW));
- {char label[160];snprintf(label,sizeof(label),"تم ـ %s",theme_names[v->theme]);nav_row(&y,OPEN_THEMES,label);rule(y);}
+ nav_value_row(&y,OPEN_THEMES,"تم برنامه",theme_names[v->theme]);rule(y);
  text(box(WIDTH-MARGIN-INSET-140,y,140,ROW+4),"حالت نمایش",BODY,REGULAR,INK,LEADING);
  segmented(box(MARGIN+INSET-6,y+8,170,30),THEME_FIRST,3,appearances,v->appearance);
  y+=ROW+4;rule(y);
@@ -992,9 +997,8 @@ static int general_page(unsigned mask,int y){
  section(&y,"ساعت");
  card(box(MARGIN,y,CONTENT,3*ROW));
  switch_row(&y,CLOCK_SWITCH,"نمایش ساعت‌ها در تقویم و کارت شناور",!v->no_clocks,true);rule(y);
- for(int k=0;k<2;k++){int c=k?v->clock3:v->clock2;char label[200];
-  snprintf(label,sizeof(label),"%s ـ %s",k?"ساعت سوم":"ساعت دوم",c>0&&c<=CITY_COUNT?cities[c-1].fa:"انتخاب نشده");
-  nav_row(&y,k?OPEN_CLOCK3:OPEN_CLOCK2,label);if(!k)rule(y);}
+ for(int k=0;k<2;k++){int c=k?v->clock3:v->clock2;
+  nav_value_row(&y,k?OPEN_CLOCK3:OPEN_CLOCK2,k?"ساعت سوم":"ساعت دوم",c>0&&c<=CITY_COUNT?cities[c-1].fa:"انتخاب نشده");if(!k)rule(y);}
  {char note[200];snprintf(note,sizeof(note),"ساعت اول، ساعت شهر شما (%s) است؛ آن را در اوقات شرعی عوض کنید.",current_city()->fa);
   Part *w=wrapped(MARGIN+INSET,y+4,CONTENT-2*INSET,note,CAPTION,MUTED);y+=w->bounds.h+8;}
  y+=12;
@@ -1006,7 +1010,7 @@ static int general_page(unsigned mask,int y){
  y+=16;
  section(&y,"موقعیت");
  card(box(MARGIN,y,CONTENT,ROW));
- {char label[160];snprintf(label,sizeof(label),"اوقات شرعی ـ %s",current_city()->fa);nav_row(&y,OPEN_PRAYER,label);}
+ nav_value_row(&y,OPEN_PRAYER,"اوقات شرعی",current_city()->fa);
  y+=16;
  section(&y,"به‌روزرسانی");
  card(box(MARGIN,y,CONTENT,ROW));
@@ -1155,7 +1159,7 @@ static int onboard_page(unsigned mask,int y){
   segmented(box(MARGIN+INSET-6,y+8,170,30),THEME_FIRST,3,appearances,v->appearance);
   y+=ROW+4;
   y+=10;card(box(MARGIN,y,CONTENT,ROW));
-  {char label[160];snprintf(label,sizeof(label),"تم ـ %s",theme_names[v->theme]);nav_row(&y,OPEN_THEMES,label);}
+  nav_value_row(&y,OPEN_THEMES,"تم برنامه",theme_names[v->theme]);
  }else if(step==2){
   step_title(&y,"رویدادها","کدام رویدادها در کارت روز و جست‌وجو بیایند.");
   bool on=(mask&8)!=0;
