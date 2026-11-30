@@ -7,16 +7,18 @@ A Persian (Solar Hijri) calendar for the macOS menu bar and the Windows taskbar.
 - Test the engine: `cc -O2 src/core.cpp tests/core.c -o /tmp/roozpod-test -lstdc++ && /tmp/roozpod-test`. Preview every page with `python tools/type_atlas.py && python tools/preview.py preview.png`.
 - The interface is Persian first. Text is drawn by the app itself with Vazirmatn (body) and Doran (headings); keep both.
 - Installers:
-  - Windows: `tools/installer.nsi`; it moves copies from the old `%LOCALAPPDATA%\Programs\RoozPod` location.
+  - Windows: `tools/installer.nsi`, for all users in `C:\Program Files\YoRHa Software\RoozPod` (asks for administrator rights). It removes per-user copies from earlier versions (`%LOCALAPPDATA%\Programs\RoozPod`, `C:\YoRHa Software\RoozPod`) and points "open at sign-in" at the new copy.
   - macOS: `tools/macos-pkg.sh` (shared with every YoRHa Software app), called from `tools/package.py`. `RoozPod-macOS.dmg` still ships, holding the `.pkg`, because 1.4.4 and earlier download it to update.
   - Installer artwork: `tools/installer/`, from the brand kit.
 - In-app update links point at `RoozPod-Windows-Setup.exe` (`src/windows.c`) and `RoozPod-macOS.pkg` (`src/mac.m`). Don't rename those files.
 - CI: `.github/workflows/desktop.yml` builds, tests, installs and uninstalls on every push and pull request.
 - Release:
   1. Change `RP_VERSION` and `RP_VERSION_FA` in `src/version.h`.
-  2. Write the notes in Persian in `docs/RELEASE.md`.
-  3. Merge to `main`: `.github/workflows/release.yml` publishes the release automatically.
+  2. Write the notes in Persian in a new file, `docs/releases/vX.Y.Z.md` (start with `## روزپاد X.Y.Z`), then run `python tools/rtl.py` on it.
+  3. Merge to `main`: `.github/workflows/release.yml` publishes the release automatically, with the notes from `tools/release_notes.sh`.
+  4. To fix a published version's notes, edit its file in `docs/releases/`; `.github/workflows/release-notes.yml` updates the release page.
 - Calendar data is updated once a year; see `docs/MAINTENANCE.md`.
+- `tools/rtl.py` is the brand kit's right-to-left tool; CI checks `README.md` and `docs/releases/` with it.
 
 ## YoRHa Software rules (shared by every YoRHa Software project)
 
@@ -40,15 +42,19 @@ Keep this order and these blocks (they come from `brand-kit/readme_parts.py`, so
 
 ### Installers and releases
 - Every installer puts the app in a **YoRHa Software** folder:
-  - Windows: `C:\YoRHa Software\<App>`, per user (no administrator rights), Start menu folder **YoRHa Software**.
+  - Windows: `C:\Program Files\YoRHa Software\<App>`, for all users, Start menu folder **YoRHa Software** (all users). The installer asks for administrator rights (UAC) before it copies anything, and starts the app afterwards as the signed-in user, not as administrator.
   - macOS: `/Applications/YoRHa Software/<App>.app`, built as a `.pkg` with `macos-pkg.sh` (shared, keep it identical in every project).
   - Linux: `/opt/yorha-software/<app>`, with a link in `/usr/bin`.
 - Installers are in **English**, short and plain: Welcome → Folder → Install → Finish. Publisher is always **YoRHa Software**. Use the installer artwork from the brand kit. Don't add extra pages, options or bundled software.
 - Release file names don't change, because download links and in-app updates depend on them: `<App>-Windows-Setup.exe`, `<App>-macOS.pkg`, `<App>-Linux-amd64.deb`, `<App>-Linux-x86_64.AppImage`. Every release also has `SHA256SUMS.txt`.
 - The apps are **not code-signed with paid certificates** (the project is free). macOS apps are signed ad hoc (free) so they run on Apple Silicon. Never add a step that needs a paid certificate, and keep the README's Installation notice in line with what the installers really do.
-- If an app's install location ever changes, migrate existing installs (move the files and keep "open at login" working), as the current installers do.
-- Release notes: write this version's changes in `docs/RELEASE.md`. CI adds them to the shared template in `.github/RELEASE_TEMPLATE.md` (download table and installation notice).
+- If an app's install location ever changes, migrate existing installs (remove the old copy, keep settings, shortcuts and "open at login" working), as the current installers do for the old per-user installs. CI installs the previous release first and checks the move.
+- Release notes: every version has its own file, `docs/releases/<tag>.md` (for example `docs/releases/v1.4.6.md`). Never reuse or overwrite another version's notes. The release workflow puts them inside the shared template (`.github/RELEASE_TEMPLATE.md`: download table and installation notice), and the **Release notes** workflow updates a published release whenever its file changes.
 - Versions follow semantic versioning: `x.y.Z` fixes, `x.Y.0` features, `X.0.0` big changes.
+
+### Persian text on GitHub
+- GitHub sets each paragraph's direction from its first letter, so a Persian line that starts with a Latin word, a number or Markdown markup shows left to right. Every Persian line in Markdown (README, release notes, any `.md`) starts with a RIGHT-TO-LEFT MARK (U+200F), after the Markdown markers (`## `, `- `, `> `, table cells). Persian sections also sit inside `<div dir="rtl">`.
+- Don't type the mark by hand: run `rtl.py` (in `brand-kit/`, and copied into each project) on the files you changed. CI runs `rtl.py --check` and fails if a Persian line is missing it.
 
 ### Working on the code
 - Every change goes through a pull request. Merge only when CI is green: CI builds every installer and installs and uninstalls it on clean machines.
