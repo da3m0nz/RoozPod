@@ -1107,7 +1107,7 @@ static int general_page(unsigned mask,int y){
  button(OPEN_SOURCES,box(MARGIN,y,CONTENT,22),"منابع داده و مجوزها",LINK);
  text(box(MARGIN,y+26,CONTENT,20),"روزپاد ـ نسخهٔ " RP_VERSION_FA,CAPTION,BOLD,MUTED,CENTER);
  text(box(MARGIN,y+46,CONTENT,20),RP_COPYRIGHT,CAPTION,REGULAR,MUTED,CENTER);
- text(box(MARGIN,y+66,CONTENT,20),"این نرم‌افزار آزاد است و تحت مجوز GPL نسخهٔ ۲ منتشر می‌شود.",CAPTION,REGULAR,FAINT,CENTER);
+ text(box(MARGIN,y+66,CONTENT,20),"این نرم‌افزار آزاد است و تحت مجوز GPL نسخهٔ ۳ منتشر می‌شود.",CAPTION,REGULAR,FAINT,CENTER);
  return y+88;
 }
 
