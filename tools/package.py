@@ -35,6 +35,7 @@ if 'windows' in sys.argv:
     if makensis:
         subprocess.run([makensis,'-V2',f"-DVERSION={define('RP_VERSION')}",f"-DYEAR={define('RP_YEAR')}",f'-DSOURCE={target}',
             f"-DICON={build/'icons'/'launcher.ico'}",f"-DART={root/'tools'/'installer'}",f"-DOUT={dist/'RoozPod-Windows-Setup.exe'}",str(root/'tools'/'installer.nsi')],check=True)
+    elif os.environ.get('CI'):sys.exit('makensis not found: install NSIS to build the Windows installer')
     else:print('makensis not found: skipping the Windows installer')
 if 'mac' in sys.argv:
     app=build/'RoozPod.app'
