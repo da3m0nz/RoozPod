@@ -13,7 +13,7 @@
 #include "raster.h"
 #include "version.h"
 
-enum { WIDTH=400, CONTENT=WIDTH-2*MARGIN };
+enum { WIDTH=440, CONTENT=WIDTH-2*MARGIN };
 enum { LEADING, CENTER, TRAILING, JUSTIFIED };
 typedef struct {int x,y,w,h;} Box;
 typedef struct Canvas Canvas;
@@ -179,16 +179,32 @@ static void paint_art(Raster *r,Palette p,float u){
  }
 }
 /* The backdrop for a palette at a size: painted once, then kept (a few sizes at a time). */
-static void backdrop(Canvas *c,Box b,Palette p){
+static const uint32_t *backdrop_pixels(Canvas *c,Box b,Palette p,int *pw,int *ph){
  enum { SLOTS=12 };
  static struct {uint32_t *px;int w,h,key;} cache[SLOTS];static int next;
- int d=pixel_density(c)>=2?2:1,w=b.w*d,h=b.h*d,key=(p.theme*8+p.season)*2+p.dark;
- for(int i=0;i<SLOTS;i++)if(cache[i].px&&cache[i].w==w&&cache[i].h==h&&cache[i].key==key){image_pixels(c,b,cache[i].px,w,h);return;}
- uint32_t *px=(uint32_t*)malloc((size_t)w*h*4);if(!px){fill(c,b,0,p.paper);return;}
+ int d=pixel_density(c)>=2?2:1,w=b.w*d,h=b.h*d,key=(p.theme*8+p.season)*2+p.dark;*pw=w;*ph=h;
+ for(int i=0;i<SLOTS;i++)if(cache[i].px&&cache[i].w==w&&cache[i].h==h&&cache[i].key==key)return cache[i].px;
+ uint32_t *px=(uint32_t*)malloc((size_t)w*h*4);if(!px)return NULL;
  Raster r={px,w,h};paint_art(&r,p,(float)d);
  for(int i=0;i<w*h;i++)px[i]|=0xff000000u;
  free(cache[next].px);cache[next].px=px;cache[next].w=w;cache[next].h=h;cache[next].key=key;next=(next+1)%SLOTS;
+ return px;
+}
+static void backdrop(Canvas *c,Box b,Palette p){
+ int w,h;const uint32_t *px=backdrop_pixels(c,b,p,&w,&h);if(!px){fill(c,b,0,p.paper);return;}
  image_pixels(c,b,px,w,h);
+}
+/* The top `band` points of a backdrop of size `full`, drawn again (over scrolled content). */
+static void backdrop_band(Canvas *c,Box full,int band,Palette p){
+ int w,h;const uint32_t *px=backdrop_pixels(c,full,p,&w,&h);if(!px){fill(c,box(0,0,full.w,band),0,p.paper);return;}
+ int d=h/(full.h>0?full.h:1);if(d<1)d=1;
+ image_pixels(c,box(full.x,full.y,full.w,band),px,w,band*d);
+}
+/* Whether a text is written entirely in Latin script (an English title): it then reads from the left. */
+static bool all_latin(const char *s){
+ bool letter=false;
+ for(const unsigned char *u=(const unsigned char*)s;*u;u++){if(*u>=0xd8&&*u<=0xdb)return false;if((*u|32)>='a'&&(*u|32)<='z')letter=true;}
+ return letter;
 }
 /* Panels: each theme its own. */
 static void glass(Canvas *c,Box b,int radius,Palette p){

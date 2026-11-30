@@ -33,22 +33,24 @@ def render(exe, page, dark, season, query=''):
                 region = img.crop((cx, cy, cx+cw, cy+ch)); target, at = ImageDraw.Draw(region), (cx, cy)
             font = ImageFont.truetype(FONTS[bold], size)
             fill = '#'+color[2:]
+            latin = not any('\u0600' <= ch <= '\u06ff' for ch in text) and any(ch.isascii() and ch.isalpha() for ch in text)
+            way = 'ltr' if latin else 'rtl'   # English reads left to right, as in the app
             lines = [text]
             if wrap == '1':
                 lines, line = [], ''
                 for word in text.split():
                     cand = f'{line} {word}' if line else word
-                    if line and pen.textlength(cand, font=font, direction='rtl') > w: lines.append(line); line = word
+                    if line and pen.textlength(cand, font=font, direction=way) > w: lines.append(line); line = word
                     else: line = cand
                 lines.append(line)
             lh = round(size*1.6)
             top = y if wrap == '1' else y + (h - lh*len(lines))//2
             for i, t in enumerate(lines):
-                tw = pen.textlength(t, font=font, direction='rtl')
+                tw = pen.textlength(t, font=font, direction=way)
                 while tw > w and len(t) > 1 and wrap != '1':
-                    t = t[:-2]+'…'; tw = pen.textlength(t, font=font, direction='rtl')
+                    t = t[:-2]+'…'; tw = pen.textlength(t, font=font, direction=way)
                 tx = x + (w-tw if align == '0' else (w-tw)/2 if align == '1' else 0)
-                target.text((tx-at[0], top+i*lh+lh*0.78-at[1]), t, font=font, fill=fill, anchor='ls', direction='rtl')
+                target.text((tx-at[0], top+i*lh+lh*0.78-at[1]), t, font=font, fill=fill, anchor='ls', direction=way)
             if at != (0, 0): img.paste(region, at)
         return img
 

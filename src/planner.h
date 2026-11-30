@@ -31,12 +31,7 @@ enum {
  THEME_FIRST=40, COPY_CAL_FIRST=44, REPEAT_FIRST=48, SOURCE_FIRST=52,
  DAY_FIRST=60, OPTION_FIRST=100, DELETE_FIRST=130, METHOD_FIRST=200, ASR_FIRST=210, CITY_FIRST=300, ACTION_LIMIT=600
 };
-/* Whether a line is written entirely in Latin script (an English title): it then reads from the left. */
-static bool all_latin(const char *s){
- bool letter=false;
- for(const unsigned char *u=(const unsigned char*)s;*u;u++){if(*u>=0xd8&&*u<=0xdb)return false;if((*u|32)>='a'&&(*u|32)<='z')letter=true;}
- return letter;
-}
+static int painting_part=-1;   /* the part being painted, for the scrolling title */
 /* Text flags */
 enum { MARQUEE=1<<10 };   /* a one-line title wider than its box: it scrolls to show the rest */
 /* Day flags */
@@ -84,7 +79,10 @@ typedef struct {
  int wheel_id,wheel_dir;  /* last column that rolled and its direction, for the animation */
  long anim_start,now_ms;  /* milliseconds; the backend sets now_ms before painting */
  int max_height;          /* tallest window the screen allows, set by the backend (0 = no limit) */
- bool marquee;            /* some title scrolls: the backend repaints about 25 times a second */
+ bool marquee;            /* a title is scrolling: the backend repaints about 25 times a second */
+ int marquee_part;        /* the long title under the pointer (-1 none), and when it started moving */
+ long marquee_start;
+ int scroll,content_height,fixed;   /* scrolling: how far down, the page's full height, how many parts (the tabs) stay put */
  char feedback[256],query[256],date_input[64],result[RP_TEXT],details[RP_TEXT];
 } Planner;
 static Planner planner;
@@ -115,6 +113,7 @@ static int parent_page(int page){
  return page>GENERAL?GENERAL:-1;
 }
 static void set_page(int page){
+ if(page!=planner.page)planner.scroll=0;
  planner.page=page;planner.feedback[0]=0;
  if(!planner.day)planner.day=today();
 }
@@ -505,7 +504,7 @@ static int upcoming_page(unsigned mask,int y){
   int j=0,cat=0,flags=0,at=0;if(sscanf(line,"%d\t%d\t%d\t%n",&j,&cat,&flags,&at)<3||!at)continue;
   if(j>to)break;items[count++]=(Item){j,cat,flags,line+at};
  }
- int room=(planner.max_height>0?planner.max_height:900)-MARGIN-34,shown=0,hidden=0;
+ int room=1<<30,shown=0,hidden=0;   /* the page scrolls, so everything is shown */
  for(int k=0;k<count;){
   int j=items[k].j,end=k;while(end<count&&items[end].j==j)end++;
   /* The day: its heading, then a card. */
@@ -532,7 +531,7 @@ static int upcoming_page(unsigned mask,int y){
     const char *st=status[0]?status+strlen(" ـ "):"";   /* "آغاز", "تاریخ تقریبی"… without the leading separator */
     int sw=*st?text_width(measure,st,CAPTION,REGULAR)+12:0;if(sw>140)sw=140;
     Part *t=text(box(MARGIN+INSET+sw,y,CONTENT-2*INSET-sw,26),items[i].title,BODY,BOLD,INK,LEADING);
-    if(text_width(measure,items[i].title,BODY,BOLD)>t->bounds.w){t->flags|=MARQUEE;v->marquee=true;}
+    if(text_width(measure,items[i].title,BODY,BOLD)>t->bounds.w)t->flags|=MARQUEE;
     if(*st)text(box(MARGIN+INSET,y,sw,26),st,CAPTION,REGULAR,items[i].flags&FUN_POSTPONED?RED:MUTED,TRAILING);
     y+=28;shown++;
    }
@@ -1311,9 +1310,9 @@ static int feeds_page(unsigned mask,int y){
 }
 
 static void planner_layout(unsigned mask){
- Planner *v=&planner;v->count=0;v->marquee=false;
+ Planner *v=&planner;v->count=0;v->marquee=false;v->marquee_part=-1;
  if(!v->day)v->day=today();
- toolbar();
+ toolbar();v->fixed=v->count;
  int y=v->page==ONBOARD?14:60,end;
  switch(v->page){
   case MONTH:end=month_page(mask,y);break;
@@ -1333,7 +1332,10 @@ static void planner_layout(unsigned mask){
   default:end=general_page(mask,y);break;
  }
  if(v->feedback[0]){text(box(MARGIN,end+8,CONTENT,20),v->feedback,CAPTION,REGULAR,MUTED,CENTER);end+=28;}
- v->height=end+MARGIN;
+ /* Taller than the screen allows: the window stops there and the page scrolls under the tabs. */
+ v->content_height=end+MARGIN<220?220:end+MARGIN;
+ v->height=v->max_height>0&&v->content_height>v->max_height?v->max_height:v->content_height;
+ {int most=v->content_height-v->height;if(v->scroll>most)v->scroll=most;if(v->scroll<0)v->scroll=0;}
  v->focus=-1;
  if(v->focus_id)for(int i=0;i<v->count;i++)if(v->parts[i].id==v->focus_id&&(v->parts[i].kind==BUTTON||v->parts[i].kind==DAY||v->parts[i].kind==SWITCH||v->parts[i].kind==WHEEL)){v->focus=i;break;}
  if(v->height<220)v->height=220;
@@ -1360,9 +1362,10 @@ static void paint_part(Canvas *c,Palette p,const Part *a,int hover){
   break;
  case TEXT:
   if(a->flags&MARQUEE){   /* pause, slide to the end, pause, slide back */
-   int full=a->size*0+text_width(c,a->text,a->size,a->bold)+4,over=full-b.w;if(over<1)over=1;
-   long travel=over*1000L/36,pause=1700,t=planner.now_ms%(2*pause+2*travel),off;
-   if(t<pause)off=0;else if((t-=pause)<travel)off=over*t/travel;else if((t-=travel)<pause)off=over;else off=over-over*(t-pause)/travel;
+   int full=text_width(c,a->text,a->size,a->bold)+4,over=full-b.w;if(over<1)over=1;
+   long off=0;
+   if(painting_part==planner.marquee_part){   /* under the pointer: a short wait, then once to the end, where it stays */
+    long t=planner.now_ms-planner.marquee_start-300;off=t<0?0:t*42/1000;if(off>=over){off=over;planner.marquee=false;}}
    bool latin=(unsigned char)a->text[0]<128;   /* English titles start on the left, Persian ones on the right */
    clip_begin(c,b);
    type(c,box(latin?b.x-(int)off:b.x+b.w-full+(int)off,b.y,full,b.h),a->text,a->size,a->bold,role_color(p,a->role),latin?TRAILING:LEADING,false);
@@ -1495,10 +1498,43 @@ static void planner_focus_step(int dir){
 /* Window opacity for a step: 255, 230, 204 or 179. */
 static int opacity_step(int step){static const int v[]={255,230,204,179};return v[step&3];}
 
+/* ---------- scrolling ---------- */
+enum { BAR_HEIGHT=56 };   /* the tabs (or the settings title) stay at the top */
+static int scroll_most(void){int m=planner.content_height-planner.height;return m>0?m:0;}
+/* Where a part is in the window now. */
+static Box on_screen(int i){Box b=planner.parts[i].bounds;if(i>=planner.fixed)b.y-=planner.scroll;return b;}
+/* Whether the point (window coordinates) is on part i; scrolled parts are hidden under the tabs. */
+static bool part_at(int i,int x,int y){
+ if(i>=planner.fixed&&planner.fixed&&planner.scroll>0&&y<BAR_HEIGHT)return false;
+ return inside(on_screen(i),x,y);
+}
+/* Scrolls by `delta` points; true if it moved. */
+static bool scroll_by(int delta){
+ int before=planner.scroll;planner.scroll+=delta;
+ if(planner.scroll>scroll_most())planner.scroll=scroll_most();if(planner.scroll<0)planner.scroll=0;
+ return planner.scroll!=before;
+}
+static int planner_hit(int x,int y){
+ for(int i=planner.count-1;i>=0;i--){const Part *a=&planner.parts[i];
+  if((a->kind==BUTTON||a->kind==DAY||a->kind==WHEEL||(a->kind==SWITCH&&a->enabled))&&part_at(i,x,y))return i;}
+ return -1;
+}
+/* A long title starts moving when the pointer comes onto it; true if that changed. */
+static bool marquee_hover(int x,int y){
+ int hit=-1;for(int i=0;i<planner.count;i++)if(planner.parts[i].kind==TEXT&&(planner.parts[i].flags&MARQUEE)&&part_at(i,x,y))hit=i;
+ if(hit==planner.marquee_part)return false;
+ planner.marquee_part=hit;planner.marquee_start=planner.now_ms;planner.marquee=hit>=0;return true;
+}
 static void planner_paint(Canvas *c,Palette p,int hover){
  backdrop(c,box(0,0,WIDTH,planner.height),p);
- for(int i=0;i<planner.count;i++){
-  const Part *a=&planner.parts[i];
+ bool scrolled=planner.fixed&&planner.scroll>0;
+ for(int pass=0;pass<2;pass++){
+ if(pass==1&&scrolled){   /* the tabs over the scrolled page */
+  backdrop_band(c,box(0,0,WIDTH,planner.height),BAR_HEIGHT,p);fill(c,box(0,BAR_HEIGHT-1,WIDTH,1),0,p.edge);}
+ for(int i=pass?0:planner.fixed;i<(pass?planner.fixed:planner.count);i++){
+  Part shown=planner.parts[i];shown.bounds=on_screen(i);const Part *a=&shown;
+  if(a->bounds.y>planner.height||a->bounds.y+a->bounds.h<0)continue;
+  painting_part=i;
   if(a->kind!=EDIT){
    paint_part(c,p,a,i==hover);
    if(i==planner.focus){Box f=a->bounds;
@@ -1529,11 +1565,13 @@ static void planner_paint(Canvas *c,Palette p,int hover){
   else if(planner.paint_placeholders&&value&&!value[0]&&a->text[0])
    type(c,fb,a->text,a->size,REGULAR,p.muted,a->align==CENTER?CENTER:LEADING,false);
  }
-}
-static int planner_hit(int x,int y){
- for(int i=planner.count-1;i>=0;i--){const Part *a=&planner.parts[i];Box b=a->bounds;
-  if((a->kind==BUTTON||a->kind==DAY||a->kind==WHEEL||(a->kind==SWITCH&&a->enabled))&&x>=b.x&&y>=b.y&&x<b.x+b.w&&y<b.y+b.h)return i;}
- return -1;
+ }
+ painting_part=-1;
+ if(scroll_most()>0){   /* where the window is in the page */
+  int track=planner.height-BAR_HEIGHT-12,thumb=track*planner.height/planner.content_height;if(thumb<28)thumb=28;
+  int top=BAR_HEIGHT+6+(track-thumb)*planner.scroll/scroll_most();
+  fill(c,box(WIDTH-7,top,4,thumb),2,with_alpha(p.ink,p.dark?70:60));
+ }
 }
 
 /* ---------- reminders ---------- */

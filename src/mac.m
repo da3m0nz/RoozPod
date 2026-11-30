@@ -65,7 +65,7 @@ static int text_width(Canvas *c,const char *s,int size,int weight){
 }
 static int type(Canvas *c,Box b,const char *s,int size,int bold,int rgb,int align,bool wrap){
  int rendered=shared_type(c,b,s,size,bold,rgb,align,wrap);if(rendered>=0)return rendered;
- NSMutableParagraphStyle *p=[NSMutableParagraphStyle new];p.baseWritingDirection=NSWritingDirectionRightToLeft;
+ NSMutableParagraphStyle *p=[NSMutableParagraphStyle new];p.baseWritingDirection=all_latin(s)?NSWritingDirectionLeftToRight:NSWritingDirectionRightToLeft;   /* English reads left to right */
  p.alignment=align==CENTER?NSTextAlignmentCenter:align==LEADING?NSTextAlignmentRight:NSTextAlignmentLeft;
  p.lineBreakMode=wrap?NSLineBreakByWordWrapping:NSLineBreakByTruncatingTail;
  NSDictionary *attrs=@{NSFontAttributeName:face(size,bold),NSForegroundColorAttributeName:color(rgb),NSParagraphStyleAttributeName:p};
@@ -261,6 +261,7 @@ static BOOL is_dark(NSAppearance *a){return [[a bestMatchFromAppearancesWithName
 @property(nonatomic,weak) RoozPod *controller;
 @property(nonatomic) int hover,pressed;
 @property(nonatomic) CGFloat wheel;
+@property BOOL dragging;@property CGFloat dragFrom,dragRest;
 @end
 @interface HoverCard : NSView
 @end
@@ -271,6 +272,7 @@ static BOOL is_dark(NSAppearance *a){return [[a bestMatchFromAppearancesWithName
  unsigned mask;int lastDay;BOOL lastDark,menuOpen;char snapshot[RP_TEXT];NSMenuItem *todayItem;
 }
 -(void)layoutBoard;
+-(void)syncFields;
 -(void)perform:(int)action;
 -(void)refresh:(BOOL)force;
 @end
@@ -339,23 +341,42 @@ static const int field_ids[]={QUERY_FIELD,TITLE_FIELD,CLOCK_FIELD,DATE_FIELD,FEE
 }
 -(int)hitAt:(NSEvent*)e{NSPoint p=[self convertPoint:e.locationInWindow fromView:nil];return planner_hit((int)p.x,(int)p.y);}
 -(void)mouseMoved:(NSEvent*)e{NSPoint p=[self convertPoint:e.locationInWindow fromView:nil];planner.mouse_x=(int)p.x;planner.mouse_y=(int)p.y;
+ planner.now_ms=(long)(CACurrentMediaTime()*1000);
+ if(marquee_hover((int)p.x,(int)p.y)&&planner.marquee)   /* a long title: once to its end while the pointer stays */
+  [NSTimer scheduledTimerWithTimeInterval:1/30.0 repeats:YES block:^(NSTimer *t){
+   planner.now_ms=(long)(CACurrentMediaTime()*1000);self.needsDisplay=YES;if(!planner.marquee)[t invalidate];}];
  int h=[self hitAt:e];self.hover=h;self.needsDisplay=YES;
  [(h>=0?NSCursor.pointingHandCursor:NSCursor.arrowCursor) set];}
--(void)mouseExited:(NSEvent*)e{self.hover=-1;planner.mouse_x=planner.mouse_y=-1;self.needsDisplay=YES;[NSCursor.arrowCursor set];}
--(void)mouseDown:(NSEvent*)e{self.pressed=[self hitAt:e];planner.focus=-1;planner.focus_id=0;[self.window makeFirstResponder:self];}
+-(void)mouseExited:(NSEvent*)e{self.hover=-1;planner.mouse_x=planner.mouse_y=-1;planner.marquee_part=-1;self.needsDisplay=YES;[NSCursor.arrowCursor set];}
+-(void)mouseDown:(NSEvent*)e{self.pressed=[self hitAt:e];planner.focus=-1;planner.focus_id=0;[self.window makeFirstResponder:self];
+ self.dragging=NO;self.dragFrom=[self convertPoint:e.locationInWindow fromView:nil].y;self.dragRest=0;}
+/* Dragging a date column: the faster the drag, the more it rolls. */
+-(void)mouseDragged:(NSEvent*)e{
+ if(self.pressed<0||self.pressed>=planner.count||planner.parts[self.pressed].kind!=WHEEL)return;
+ CGFloat y=[self convertPoint:e.locationInWindow fromView:nil].y;
+ if(!self.dragging){if(fabs(y-self.dragFrom)>4){self.dragging=YES;self.dragFrom=y;}return;}
+ CGFloat dy=y-self.dragFrom,speed=fabs(e.deltaY);self.dragFrom=y;
+ self.dragRest+=dy*(speed>14?3:speed>6?2:1);int steps=(int)(self.dragRest/(WHEEL_ROW*.6));
+ if(steps){self.dragRest-=steps*WHEEL_ROW*.6;[self roll:self.pressed steps:-steps clickY:-1];}
+}
 -(void)mouseUp:(NSEvent*)e{int h=[self hitAt:e];
- if(h>=0&&h==self.pressed&&planner.parts[h].kind==WHEEL)[self roll:h steps:0 clickY:(int)[self convertPoint:e.locationInWindow fromView:nil].y];
+ if(self.dragging){self.dragging=NO;self.pressed=-1;return;}   /* a drag, not a click */
+ if(h>=0&&h==self.pressed&&planner.parts[h].kind==WHEEL)[self roll:h steps:0 clickY:(int)[self convertPoint:e.locationInWindow fromView:nil].y+planner.scroll];
  else if(h>=0&&h==self.pressed)[self.controller perform:planner.parts[h].id];
  self.pressed=-1;}
 -(void)scrollWheel:(NSEvent*)e{
  NSPoint p=[self convertPoint:e.locationInWindow fromView:nil];
- for(int i=0;i<planner.count;i++)if(planner.parts[i].kind==WHEEL&&inside(planner.parts[i].bounds,(int)p.x,(int)p.y)){
+ for(int i=0;i<planner.count;i++)if(planner.parts[i].kind==WHEEL&&part_at(i,(int)p.x,(int)p.y)){
   /* Natural scrolling: moving the content up shows the next value, as on iOS. */
   self.wheel+=e.scrollingDeltaY*(e.hasPreciseScrollingDeltas?1:12);
   int steps=(int)(self.wheel/(WHEEL_ROW*.8));if(steps){self.wheel-=steps*WHEEL_ROW*.8;[self roll:i steps:-steps clickY:-1];}
   if(e.phase==NSEventPhaseEnded||e.momentumPhase==NSEventPhaseEnded)self.wheel=0;
   return;}
- if(planner.page!=MONTH)return;
+ /* On the month's days the wheel changes the month; elsewhere it scrolls a long page. */
+ bool on_days=false;for(int i=0;i<planner.count;i++)if(planner.parts[i].kind==DAY&&part_at(i,(int)p.x,(int)p.y))on_days=true;
+ if(!(planner.page==MONTH&&(on_days||!scroll_most()))){
+  if(scroll_by(-(int)(e.scrollingDeltaY*(e.hasPreciseScrollingDeltas?1:16)))){planner.marquee_part=-1;[self.controller syncFields];self.needsDisplay=YES;}
+  return;}
  self.wheel+=e.scrollingDeltaY*(e.hasPreciseScrollingDeltas?1:12);
  if(fabs(self.wheel)>40){[self.controller perform:self.wheel>0?PREV_MONTH:NEXT_MONTH];self.wheel=0;}
  if(e.phase==NSEventPhaseEnded||e.momentumPhase==NSEventPhaseEnded)self.wheel=0;
@@ -467,7 +488,8 @@ static void set_mask(unsigned value){
    if([fields[i] isKindOfClass:NSTextField.class])((NSTextField*)fields[i]).stringValue=string(value?value:"");
    else ((NSTextView*)((NSScrollView*)fields[i]).documentView).string=string(value?value:"");
   }
-  fields[i].frame=frame(a->bounds);
+  {Box b=on_screen((int)(a-planner.parts));   /* follows the scroll; hidden under the tabs */
+   fields[i].frame=frame(b);fields[i].hidden=(planner.fixed&&planner.scroll>0&&b.y<BAR_HEIGHT)||b.y+b.h>planner.height;}
   if([fields[i] isKindOfClass:NSTextField.class])((NSTextField*)fields[i]).textColor=color(p.ink);
   else ((NSTextView*)((NSScrollView*)fields[i]).documentView).textColor=color(p.ink);
  }
@@ -504,7 +526,7 @@ static void set_mask(unsigned value){
 -(void)applyOpacity{board.window.alphaValue=opacity_step(planner.board_alpha)/255.0;}
 -(void)openBoard:(int)page{
  [self hideHover];
- planner.max_height=(int)(item.button.window.screen?:NSScreen.mainScreen).visibleFrame.size.height-40;
+ planner.max_height=(int)(item.button.window.screen?:NSScreen.mainScreen).visibleFrame.size.height-70;
  if(!popover.shown||planner.page!=page)open_page(page);
  [self layoutBoard];
  if(!popover.shown)[popover showRelativeToRect:item.button.bounds ofView:item.button preferredEdge:NSRectEdgeMinY];

@@ -75,7 +75,7 @@ static void clip_end(Canvas *c){if(c&&c->dc)RestoreDC(c->dc,-1);}
 static int type(Canvas *c,Box b,const char *s,int size,int bold,int color,int align,bool wrap){
  if(!c)c=&measure_canvas;
  wchar_t text[2048];wide(s,text,2048);HDC dc=c->dc;HGDIOBJ old=SelectObject(dc,face(size,bold));
- UINT flags=DT_NOPREFIX|DT_RTLREADING|(align==CENTER?DT_CENTER:align==LEADING?DT_RIGHT:DT_LEFT);
+ UINT flags=DT_NOPREFIX|(all_latin(s)?0:DT_RTLREADING)|(align==CENTER?DT_CENTER:align==LEADING?DT_RIGHT:DT_LEFT);   /* English reads left to right */
  flags|=wrap?DT_WORDBREAK:DT_SINGLELINE;
  RECT r={scale(b.x),scale(b.y),scale(b.x+b.w),scale(b.y+b.h)},m=r;DrawTextW(dc,text,-1,&m,flags|DT_CALCRECT);
  if(b.h&&c->r.px){GdiFlush();SetBkMode(dc,TRANSPARENT);SetTextColor(dc,rgb(color&0xffffff));
@@ -422,7 +422,8 @@ static void sync_fields(void){
  for(int i=0;i<FIELD_COUNT;i++){
   const Part *a=field_part(field_ids[i]);
   if(!a){if(fields[i]){DestroyWindow(fields[i]);fields[i]=NULL;}continue;}
-  Box b=a->bounds;
+  Box b=on_screen((int)(a-planner.parts));
+  bool hidden=(planner.fixed&&planner.scroll>0&&b.y<BAR_HEIGHT)||b.y+b.h>planner.height;   /* scrolled under the tabs or below the window */
   if(!fields[i]){
    bool multi=a->flags&1,rtl=a->id==QUERY_FIELD||a->id==TITLE_FIELD||a->id==CITY_FIELD||a->id==MEMO_FIELD;
    DWORD style=WS_CHILD|WS_VISIBLE|WS_TABSTOP|(multi?ES_MULTILINE|ES_AUTOVSCROLL|ES_WANTRETURN|(a->id==MEMO_FIELD?0:WS_VSCROLL):ES_AUTOHSCROLL)|
@@ -444,7 +445,7 @@ static void sync_fields(void){
   }
   /* Single-line fields are drawn by the board; the edit only takes input (and stays
      readable by screen readers), so it has no size. */
-  if(!(a->flags&1))w=h=0;
+  if(!(a->flags&1)||hidden)w=h=0;
   SetWindowPos(fields[i],NULL,x,y,w,h,SWP_NOZORDER|SWP_NOACTIVATE);
  }
  planner.fields_dirty=false;
@@ -662,6 +663,7 @@ static void roll(int i,int steps,int click_y){
  if(click_y>=0)wheel_click(i,click_y);else wheel_roll(planner.parts[i].id,steps);
  board_layout();SetTimer(board,7,10,NULL);
 }
+static bool drag_active;static int drag_from;static float drag_rest;   /* dragging a date column */
 static void track_mouse(HWND w,LPARAM lp){
  planner.mouse_x=unscale(GET_X_LPARAM(lp));planner.mouse_y=unscale(GET_Y_LPARAM(lp));
 }
@@ -688,33 +690,50 @@ static LRESULT CALLBACK board_proc(HWND w,UINT msg,WPARAM wp,LPARAM lp){
   return 0;
  case WM_MOUSEMOVE:{
   track_mouse(w,lp);
+  /* Dragging a date column: the faster the drag, the more it rolls. */
+  if((wp&MK_LBUTTON)&&pressed_part>=0&&pressed_part<planner.count&&planner.parts[pressed_part].kind==WHEEL){
+   static int last_y;static DWORD last_t;int y=planner.mouse_y;DWORD now=GetTickCount();
+   if(!drag_active){if(abs(y-drag_from)>4){drag_active=true;last_y=y;last_t=now;drag_rest=0;}}
+   else{int dy=y-last_y;float speed=fabsf((float)dy)/(float)(now-last_t+1);float gain=speed>1.6f?3.f:speed>.7f?2.f:1.f;
+    drag_rest+=dy*gain;int steps=(int)(drag_rest/(WHEEL_ROW*.6f));
+    if(steps){drag_rest-=steps*WHEEL_ROW*.6f;roll(pressed_part,-steps,-1);}last_y=y;last_t=now;}
+   return 0;}
+  if(marquee_hover(planner.mouse_x,planner.mouse_y)){planner.now_ms=GetTickCount();planner.marquee_start=planner.now_ms;SetTimer(w,9,30,NULL);}
   int hit=planner_hit(planner.mouse_x,planner.mouse_y);
   hover_part=hit;InvalidateRect(w,NULL,FALSE);
   TRACKMOUSEEVENT t={sizeof(t),TME_LEAVE,w,0};TrackMouseEvent(&t);
-  bool over_field=false;for(int i=0;i<planner.count;i++){const Part *a=&planner.parts[i];if(a->kind==EDIT&&!(a->flags&1)&&inside(a->bounds,planner.mouse_x,planner.mouse_y))over_field=true;}
+  bool over_field=false;for(int i=0;i<planner.count;i++){const Part *a=&planner.parts[i];if(a->kind==EDIT&&!(a->flags&1)&&part_at(i,planner.mouse_x,planner.mouse_y))over_field=true;}
   SetCursor(LoadCursor(NULL,hit>=0?IDC_HAND:over_field?IDC_IBEAM:IDC_ARROW));return 0;}
  case WM_SETCURSOR:if(LOWORD(lp)==HTCLIENT&&(HWND)wp==w)return TRUE;break;
- case WM_MOUSELEAVE:hover_part=-1;planner.mouse_x=planner.mouse_y=-1;InvalidateRect(w,NULL,FALSE);return 0;
+ case WM_MOUSELEAVE:hover_part=-1;planner.mouse_x=planner.mouse_y=-1;planner.marquee_part=-1;InvalidateRect(w,NULL,FALSE);return 0;
  case WM_LBUTTONDOWN:{
   int x=unscale(GET_X_LPARAM(lp)),y=unscale(GET_Y_LPARAM(lp));
   /* A click on a drawn field focuses its edit, with the cursor at the end. */
   for(int i=0;i<planner.count;i++){const Part *a=&planner.parts[i];
-   if(a->kind==EDIT&&!(a->flags&1)&&inside(a->bounds,x,y)){int slot=field_slot(a->id);
+   if(a->kind==EDIT&&!(a->flags&1)&&part_at(i,x,y)){int slot=field_slot(a->id);
     if(slot>=0&&fields[slot]){SetFocus(fields[slot]);int n=GetWindowTextLengthW(fields[slot]);SendMessageW(fields[slot],EM_SETSEL,n,n);update_caret();return 0;}}}
-  pressed_part=planner_hit(x,y);planner.focus=-1;planner.focus_id=0;SetFocus(w);update_caret();return 0;}
+  pressed_part=planner_hit(x,y);planner.focus=-1;planner.focus_id=0;SetFocus(w);update_caret();
+  drag_active=false;drag_from=y;if(pressed_part>=0&&planner.parts[pressed_part].kind==WHEEL)SetCapture(w);
+  return 0;}
  case WM_LBUTTONUP:{
+  if(GetCapture()==w)ReleaseCapture();
   int hit=planner_hit(unscale(GET_X_LPARAM(lp)),unscale(GET_Y_LPARAM(lp)));
-  if(hit>=0&&hit==pressed_part&&planner.parts[hit].kind==WHEEL)roll(hit,0,unscale(GET_Y_LPARAM(lp)));
+  if(drag_active){drag_active=false;pressed_part=-1;return 0;}   /* a drag, not a click */
+  if(hit>=0&&hit==pressed_part&&planner.parts[hit].kind==WHEEL)roll(hit,0,unscale(GET_Y_LPARAM(lp))+planner.scroll);
   else if(hit>=0&&hit==pressed_part)perform(planner.parts[hit].id);
   pressed_part=-1;return 0;}
  case WM_MOUSEWHEEL:{
   /* Over a date-picker column the wheel rolls it; notches add up for precise touchpads. */
   static int rest;POINT pt={GET_X_LPARAM(lp),GET_Y_LPARAM(lp)};ScreenToClient(w,&pt);
   int x=unscale(pt.x),y=unscale(pt.y);
-  for(int i=0;i<planner.count;i++)if(planner.parts[i].kind==WHEEL&&inside(planner.parts[i].bounds,x,y)){
+  for(int i=0;i<planner.count;i++)if(planner.parts[i].kind==WHEEL&&part_at(i,x,y)){
    rest+=GET_WHEEL_DELTA_WPARAM(wp);int steps=rest/WHEEL_DELTA;rest-=steps*WHEEL_DELTA;
    if(steps)roll(i,-steps,-1);return 0;}
-  if(planner.page==MONTH){perform(GET_WHEEL_DELTA_WPARAM(wp)>0?PREV_MONTH:NEXT_MONTH);}return 0;}
+  /* On the month's days the wheel changes the month; elsewhere it scrolls a long page. */
+  bool on_days=false;for(int i=0;i<planner.count;i++)if(planner.parts[i].kind==DAY&&part_at(i,x,y))on_days=true;
+  if(planner.page==MONTH&&(on_days||!scroll_most())){perform(GET_WHEEL_DELTA_WPARAM(wp)>0?PREV_MONTH:NEXT_MONTH);return 0;}
+  if(scroll_by(-GET_WHEEL_DELTA_WPARAM(wp)*60/WHEEL_DELTA)){planner.marquee_part=-1;sync_fields();InvalidateRect(w,NULL,FALSE);}
+  return 0;}
  case WM_GETDLGCODE:return DLGC_WANTARROWS;   /* arrows move between days */
  case WM_DPICHANGED:set_dpi(HIWORD(wp));board_layout();return 0;
  case WM_KEYDOWN:
