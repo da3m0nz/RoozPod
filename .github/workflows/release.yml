@@ -34,7 +34,7 @@ jobs:
       - shell: bash
         run: |
           python -m pip install --quiet Pillow uharfbuzz freetype-py ziglang==0.13.0
-          choco install nsis -y --no-progress > /dev/null || true
+          for i in 1 2 3; do choco install nsis -y --no-progress > choco.log 2>&1 && break; tail -5 choco.log; sleep 20; done
           export ZIG="$(python -c 'import ziglang,os;print(os.path.join(os.path.dirname(ziglang.__file__),"zig.exe"))')"
           python tools/build.py windows
       - uses: actions/upload-artifact@v4
@@ -63,5 +63,8 @@ jobs:
         env: {GH_TOKEN: '${{ github.token }}'}
         run: |
           tag="${{ needs.version.outputs.tag }}"
+          (cd dist && sha256sum RoozPod-* > SHA256SUMS.txt && cat SHA256SUMS.txt)
+          # Shared YoRHa Software release notes, with this version's changes from docs/RELEASE.md.
+          sed "s/TAG/$tag/g" .github/RELEASE_TEMPLATE.md | awk -v f=docs/RELEASE.md '/<!-- Edit before publishing. -->/{while((getline l<f)>0)print l;next}1' > notes.md
           gh release create "$tag" dist/* --repo "${{ github.repository }}" --target "${{ github.sha }}" \
-            --title "روزپاد ${tag#v}" --notes-file docs/RELEASE.md
+            --title "RoozPod ${tag#v}" --notes-file notes.md

@@ -43,7 +43,7 @@ jobs:
         run: |
           set -o pipefail
           python -m pip install --quiet Pillow uharfbuzz freetype-py ziglang==0.13.0 2>&1 | tail -3
-          choco install nsis -y --no-progress > /dev/null || true
+          for i in 1 2 3; do choco install nsis -y --no-progress > choco.log 2>&1 && break; tail -5 choco.log; sleep 20; done
           export ZIG="$(python -c 'import ziglang,os;print(os.path.join(os.path.dirname(ziglang.__file__),"zig.exe"))')"
           python tools/build.py windows 2>&1 | tee build.log || { (grep -iE "error" build.log | head -15; tail -8 build.log) | sed 's/^/::error::/'; exit 1; }
       - name: Read an HTTPS calendar with the native subscription client
@@ -58,13 +58,15 @@ jobs:
         shell: pwsh
         run: |
           Start-Process downloads/RoozPod-Windows-Setup.exe -ArgumentList '/S' -Wait
-          $dir = "$env:LOCALAPPDATA\Programs\RoozPod"
-          if (-not (Test-Path "$dir\RoozPod.exe")) { throw "The installer did not install RoozPod.exe" }
+          $dir = "$env:SystemDrive\YoRHa Software\RoozPod"
+          if (-not (Test-Path "$dir\RoozPod.exe")) { throw "The installer did not install RoozPod.exe in $dir" }
+          if (-not (Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\YoRHa Software\RoozPod.lnk")) { throw "No Start menu shortcut in the YoRHa Software folder" }
           $entry = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\RoozPod'
           if ($entry.Publisher -ne "YoRHa Software" -or $entry.DisplayName -ne "RoozPod") { throw "Unexpected entry: $($entry.DisplayName) / $($entry.Publisher)" }
           Start-Process "$dir\Uninstall.exe" -ArgumentList '/S' -Wait
           Start-Sleep 3
           if (Test-Path "$dir\RoozPod.exe") { throw "The uninstaller left RoozPod.exe behind" }
+          if (Test-Path "$env:SystemDrive\YoRHa Software") { throw "The uninstaller left the empty YoRHa Software folder behind" }
       - name: Launch the packaged app
         shell: pwsh
         run: |
@@ -113,6 +115,9 @@ jobs:
           unzip -q downloads/RoozPod-macOS-Universal.zip
           codesign --verify --deep --strict --verbose=2 RoozPod.app
           hdiutil verify downloads/RoozPod-macOS.dmg
+          sudo installer -pkg downloads/RoozPod-macOS.pkg -target /
+          codesign --verify --deep --strict "/Applications/YoRHa Software/RoozPod.app"
+          sudo rm -rf "/Applications/YoRHa Software"
           lipo RoozPod.app/Contents/MacOS/RoozPod -verify_arch arm64 x86_64
           clang -fobjc-arc -dynamiclib -framework Cocoa tools/ci/capture_mac.m -o capture.dylib
           DYLD_INSERT_LIBRARIES="$PWD/capture.dylib" RoozPod.app/Contents/MacOS/RoozPod &

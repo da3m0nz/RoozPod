@@ -34,7 +34,8 @@ if 'windows' in sys.argv:
     makensis=shutil.which('makensis') or next((p for p in (r'C:\Program Files (x86)\NSIS\makensis.exe',r'C:\Program Files\NSIS\makensis.exe') if os.path.exists(p)),None)
     if makensis:
         subprocess.run([makensis,'-V2',f"-DVERSION={define('RP_VERSION')}",f"-DYEAR={define('RP_YEAR')}",f'-DSOURCE={target}',
-            f"-DICON={build/'icons'/'launcher.ico'}",f"-DOUT={dist/'RoozPod-Windows-Setup.exe'}",str(root/'tools'/'installer.nsi')],check=True)
+            f"-DICON={build/'icons'/'launcher.ico'}",f"-DART={root/'tools'/'installer'}",f"-DOUT={dist/'RoozPod-Windows-Setup.exe'}",str(root/'tools'/'installer.nsi')],check=True)
+    elif os.environ.get('CI'):sys.exit('makensis not found: install NSIS to build the Windows installer')
     else:print('makensis not found: skipping the Windows installer')
 if 'mac' in sys.argv:
     app=build/'RoozPod.app'
@@ -64,12 +65,14 @@ if 'mac' in sys.argv:
     if 'RCODESIGN' in os.environ:subprocess.run([os.environ['RCODESIGN'],'sign',str(app)],check=True)
     else:subprocess.run(['codesign','--force','--sign','-',str(app)],check=True)
     archive('RoozPod-macOS-Universal.zip',app)
-    # Disk image with the app and a shortcut to Applications.
+    # Installer package: installs to /Applications/YoRHa Software/RoozPod.app (tools/macos-pkg.sh).
+    pkg=dist/'RoozPod-macOS.pkg'
+    subprocess.run(['bash',str(root/'tools'/'macos-pkg.sh'),str(app),version,str(root/'tools'/'installer'/'installer-background.png'),str(pkg)],check=True)
+    # RoozPod 1.4.4 and earlier download RoozPod-macOS.dmg to update: it now holds the installer package.
     stage=build/'dmg'
     if stage.exists():shutil.rmtree(stage)
     stage.mkdir()
-    shutil.copytree(app,stage/'RoozPod.app',symlinks=True)
-    (stage/'Applications').symlink_to('/Applications')
+    shutil.copy2(pkg,stage/'Install RoozPod.pkg')
     dmg=dist/'RoozPod-macOS.dmg'
     if dmg.exists():dmg.unlink()
     subprocess.run(['hdiutil','create','-volname','RoozPod','-srcfolder',str(stage),'-ov','-format','UDZO',str(dmg)],check=True)
