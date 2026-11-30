@@ -14,6 +14,8 @@ typedef struct {
  void (*fetch_fun)(void);                  /* download the entertainment calendar now */
  void (*stickies)(void);                   /* show, move or remove the sticky notes to match the notes */
  void (*format)(int kind);                 /* format_note() on the note field's selection */
+ void (*check_update)(void);               /* look for a new release now */
+ void (*install_update)(void);             /* download the new release's installer and open it */
 } Platform;
 
 static void feedback(const char *s){snprintf(planner.feedback,sizeof(planner.feedback),"%s",s);}
@@ -32,10 +34,12 @@ static int version_compare(const char *a,const char *b){
 /* Called by the backend with the body of the GitHub "latest release" reply.
    Returns true when a newer version was found for the first time. */
 static bool release_checked(const char *json){
- const char *tag=json?strstr(json,"\"tag_name\""):NULL;if(!tag)return false;
+ const char *tag=json?strstr(json,"\"tag_name\""):NULL;if(!tag){planner.update_state=3;return false;}
  tag=strchr(tag+10,'"');if(!tag)return false;tag++;
  char found[32];size_t n=0;while(tag[n]&&tag[n]!='"'&&n<sizeof(found)-1){found[n]=tag[n];n++;}found[n]=0;
- if(version_compare(found,RP_VERSION)<=0||!strcmp(found,planner.update_tag))return false;
+ if(version_compare(found,RP_VERSION)<=0){planner.update_state=2;return false;}
+ planner.update_state=0;
+ if(!strcmp(found,planner.update_tag))return false;
  snprintf(planner.update_tag,sizeof(planner.update_tag),"%s",found);return true;
 }
 static void announce_update(Platform p){
@@ -151,19 +155,25 @@ static void planner_action(Platform p,int id,unsigned mask){
  }
  else if(id==OPEN_SOURCES)p.open_url(sources_url);
  else if(id==OPEN_PRAYER)open_page(PRAYER);
- else if(id==OPEN_CITIES){v->city_query[0]=0;v->city_pick=0;open_page(CITIES);}
+ else if(id==OPEN_CITIES){v->city_query[0]=0;v->city_pick=4;open_page(CITIES);}
+ else if(id==OPEN_LOCATION){v->city_query[0]=0;v->city_pick=1;open_page(CITIES);}
  else if(id==PRAYER_SWITCH){v->prayer_off=!v->prayer_off;p.save();}
  else if(id==AZAN_SWITCH){v->azan=!v->azan;p.save();}
  else if(id>=BOARD_ALPHA_FIRST&&id<BOARD_ALPHA_FIRST+4){v->board_alpha=id-BOARD_ALPHA_FIRST;p.save();}
  else if(id>=HOVER_ALPHA_FIRST&&id<HOVER_ALPHA_FIRST+4){v->hover_alpha=id-HOVER_ALPHA_FIRST;p.save();}
  else if(id==UPDATE_SWITCH){v->no_update_check=!v->no_update_check;p.save();}
  else if(id==GET_UPDATE)p.open_url(releases_url);
+ else if(id==CHECK_UPDATE&&p.check_update&&v->update_state!=1){v->update_state=1;p.check_update();}
+ else if(id==INSTALL_UPDATE&&p.install_update&&v->update_state!=4){v->update_state=4;v->update_progress=0;p.install_update();}
+ else if(id==LATER_UPDATE)snprintf(v->update_later,sizeof(v->update_later),"%s",v->update_tag);
  else if(id>=METHOD_FIRST&&id<METHOD_FIRST+METHOD_COUNT){v->method=id-METHOD_FIRST;p.save();}
  else if(id>=ASR_FIRST&&id<ASR_FIRST+2){v->asr=id-ASR_FIRST;p.save();}
- else if(id>=CITY_FIRST&&id<CITY_FIRST+CITY_COUNT&&v->city_pick){   /* a city for the second or third clock */
-  if(v->city_pick==2)v->clock2=id-CITY_FIRST+1;else v->clock3=id-CITY_FIRST+1;v->city_pick=0;p.save();open_page(GENERAL);}
- else if(id>=CITY_FIRST&&id<CITY_FIRST+CITY_COUNT){v->city=id-CITY_FIRST;p.save();open_page(v->onboarded?PRAYER:ONBOARD);}
- else if(id==CLOCK_NONE){if(v->city_pick==2)v->clock2=0;else v->clock3=0;v->city_pick=0;p.save();open_page(GENERAL);}
+ else if(id>=CITY_FIRST&&id<CITY_FIRST+CITY_COUNT){int i=id-CITY_FIRST,pick=v->city_pick;v->city_pick=0;
+  if(pick==2||pick==3){if(pick==2)v->clock2=i+1;else v->clock3=i+1;p.save();open_page(GENERAL);}   /* a clock */
+  else if(pick==4){v->prayer_city=i+1;p.save();open_page(PRAYER);}                                 /* prayer times */
+  else{v->city=i;p.save();open_page(v->onboarded?GENERAL:ONBOARD);}}                               /* your city */
+ else if(id==CLOCK_NONE){int pick=v->city_pick;v->city_pick=0;
+  if(pick==4){v->prayer_city=0;p.save();open_page(PRAYER);}else{if(pick==2)v->clock2=0;else v->clock3=0;p.save();open_page(GENERAL);}}
  else if(id==OPEN_CLOCK2||id==OPEN_CLOCK3){v->city_pick=id==OPEN_CLOCK2?2:3;v->city_query[0]=0;open_page(CITIES);}
  else if(id==CLOCK_SWITCH){v->no_clocks=!v->no_clocks;p.save();}
  else if(id==QUIT_APP)p.quit();
@@ -201,6 +211,7 @@ static void planner_action(Platform p,int id,unsigned mask){
  else if(id>=SOURCE_FIRST&&id<SOURCE_FIRST+3)v->source=id-SOURCE_FIRST;   /* same day, shown in the other calendar */
  else if(id==TODAY_INPUT)v->conv_day=today();
  else if(id==TODAY_INPUT2)v->conv_day2=today();
+ else if(id==TODAY_NOTE)v->note_day=today();
  else if(id>=WHEEL_FIRST&&id<WHEEL_FIRST+9)wheel_roll(id,1);   /* Space or Return on a column */
  else if(id>=MODE_FIRST&&id<MODE_FIRST+3){v->diff_mode=id-MODE_FIRST;if(v->diff_mode&&!v->conv_day2)v->conv_day2=today();}
  else if(id>=LEAD_FIRST&&id<LEAD_FIRST+3)v->lead=id-LEAD_FIRST;

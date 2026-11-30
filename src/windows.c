@@ -102,10 +102,13 @@ static const wchar_t runkey[]=L"Software\\Microsoft\\Windows\\CurrentVersion\\Ru
 static void refresh(int force);
 static void board_layout(void);
 static int save_plan(void){
- DWORD v=planner.appearance|(planner.alert<<8)|((DWORD)planner.city<<9)|((DWORD)planner.method<<17)|((DWORD)planner.asr<<20)|((DWORD)planner.prayer_off<<21)|((DWORD)planner.azan<<22)|((DWORD)planner.no_update_check<<23)|((DWORD)planner.board_alpha<<24)|((DWORD)planner.hover_alpha<<26)|((DWORD)planner.no_hotkey<<28)|((DWORD)planner.onboarded<<29);
+ DWORD v=planner.appearance|(planner.alert<<8)|((DWORD)(planner.city&255)<<9)|((DWORD)planner.method<<17)|((DWORD)planner.asr<<20)|((DWORD)planner.prayer_off<<21)|((DWORD)planner.azan<<22)|((DWORD)planner.no_update_check<<23)|((DWORD)planner.board_alpha<<24)|((DWORD)planner.hover_alpha<<26)|((DWORD)planner.no_hotkey<<28)|((DWORD)planner.onboarded<<29);
  DWORD clocks=(DWORD)planner.clock2|((DWORD)planner.clock3<<9)|((DWORD)planner.no_clocks<<18);
  RegSetKeyValueW(HKEY_CURRENT_USER,feed_key,L"Clocks",REG_DWORD,&clocks,sizeof(clocks));
  DWORD look=(DWORD)planner.theme;RegSetKeyValueW(HKEY_CURRENT_USER,feed_key,L"Theme",REG_DWORD,&look,sizeof(look));
+ /* Cities by number, past the 255 the Planner value has room for. */
+ DWORD home=(DWORD)planner.city,pray=(DWORD)planner.prayer_city;RegSetKeyValueW(HKEY_CURRENT_USER,feed_key,L"City",REG_DWORD,&home,sizeof(home));
+ RegSetKeyValueW(HKEY_CURRENT_USER,feed_key,L"PrayerCity",REG_DWORD,&pray,sizeof(pray));
  return RegSetKeyValueW(HKEY_CURRENT_USER,feed_key,L"Planner",REG_DWORD,&v,sizeof(v))==ERROR_SUCCESS &&
   RegSetKeyValueW(HKEY_CURRENT_USER,feed_key,L"Reminders",REG_BINARY,reminders,sizeof(reminders))==ERROR_SUCCESS &&
   RegSetKeyValueW(HKEY_CURRENT_USER,feed_key,L"Notes",REG_BINARY,memos,sizeof(memos))==ERROR_SUCCESS;
@@ -125,6 +128,7 @@ static void restore_plan(void){
  {DWORD size=sizeof(memos);if(RegGetValueW(HKEY_CURRENT_USER,feed_key,L"Notes",RRF_RT_REG_BINARY,NULL,memos,&size)!=ERROR_SUCCESS||size!=sizeof(memos))memset(memos,0,sizeof(memos));
   for(int i=0;i<MAX_MEMOS;i++){memos[i].text[MEMO_TEXT-1]=0;memos[i].color&=3;}}
  planner.theme=(int)setting(feed_key,L"Theme",0)%THEME_COUNT;ui_theme=planner.theme;
+ planner.city=(int)setting(feed_key,L"City",(DWORD)planner.city)%CITY_COUNT;planner.prayer_city=(int)setting(feed_key,L"PrayerCity",0)%(CITY_COUNT+1);
  DWORD clocks=setting(feed_key,L"Clocks",0);planner.clock2=(int)(clocks&511)%(CITY_COUNT+1);planner.clock3=(int)((clocks>>9)&511)%(CITY_COUNT+1);planner.no_clocks=(clocks>>18)&1;
 }
 static int clipboard_text(const char *s){
@@ -285,7 +289,8 @@ static LRESULT CALLBACK sticky_proc(HWND w,UINT msg,WPARAM wp,LPARAM lp){
  return DefWindowProcW(w,msg,wp,lp);
 }
 static void format_memo(int kind);
-static Platform desktop={save_plan,startup,clipboard_text,notify_user,set_mask,save_feeds,open_url,quit_app,apply_hotkey,export_text,import_text,fetch_fun,sync_stickies,format_memo};
+static void check_update_now(void);static void install_update(void);
+static Platform desktop={save_plan,startup,clipboard_text,notify_user,set_mask,save_feeds,open_url,quit_app,apply_hotkey,export_text,import_text,fetch_fun,sync_stickies,format_memo,check_update_now,install_update};
 
 /* ---------- painting ---------- */
 /* Text fields cannot be translucent, so they paint their background with a
@@ -729,9 +734,7 @@ static LRESULT CALLBACK board_proc(HWND w,UINT msg,WPARAM wp,LPARAM lp){
   for(int i=0;i<planner.count;i++)if(planner.parts[i].kind==WHEEL&&part_at(i,x,y)){
    rest+=GET_WHEEL_DELTA_WPARAM(wp);int steps=rest/WHEEL_DELTA;rest-=steps*WHEEL_DELTA;
    if(steps)roll(i,-steps,-1);return 0;}
-  /* On the month's days the wheel changes the month; elsewhere it scrolls a long page. */
-  bool on_days=false;for(int i=0;i<planner.count;i++)if(planner.parts[i].kind==DAY&&part_at(i,x,y))on_days=true;
-  if(planner.page==MONTH&&(on_days||!scroll_most())){perform(GET_WHEEL_DELTA_WPARAM(wp)>0?PREV_MONTH:NEXT_MONTH);return 0;}
+  /* The wheel scrolls a long page; the month changes only with its buttons (and Page Up/Down). */
   if(scroll_by(-GET_WHEEL_DELTA_WPARAM(wp)*60/WHEEL_DELTA)){planner.marquee_part=-1;sync_fields();InvalidateRect(w,NULL,FALSE);}
   return 0;}
  case WM_GETDLGCODE:return DLGC_WANTARROWS;   /* arrows move between days */
@@ -801,7 +804,7 @@ static LRESULT CALLBACK notice_proc(HWND w,UINT msg,WPARAM wp,LPARAM lp){
   if(notice_snoozable(notice_kind)){
    int h=notice_page(&measure_canvas,notice_kind,notice_title,notice_detail,theme(),false);
    if(inside(snooze_box(h),unscale(GET_X_LPARAM(lp)),unscale(GET_Y_LPARAM(lp)))){snooze_notice(notice_title,notice_detail);return 0;}}
-  if(!strcmp(notice_kind,"نسخهٔ تازه"))open_url(releases_url);else open_board(MONTH);return 0;
+  open_board(home_page());return 0;   /* a new release shows its banner on the calendar */
  case WM_SETCURSOR:SetCursor(LoadCursor(NULL,IDC_HAND));return TRUE;
  case WM_TIMER:{
   DWORD t=GetTickCount()-notice_start;float a=1;
@@ -833,6 +836,33 @@ static void check_release(void){
  if(planner.no_update_check)return;
  HANDLE worker=CreateThread(NULL,0,release_job,NULL,0,NULL);if(worker)CloseHandle(worker);
 }
+/* «بررسی الان»: the same check, even when automatic checks are off. */
+static void check_update_now(void){HANDLE worker=CreateThread(NULL,0,release_job,NULL,0,NULL);if(worker)CloseHandle(worker);else planner.update_state=3;}
+/* «نصب»: the new installer, downloaded to the temporary folder with its progress, then opened.
+   The installer closes RoozPod, replaces it and offers to start it again. */
+static DWORD WINAPI update_job(void *arg){
+ (void)arg;wchar_t *path=calloc(MAX_PATH,sizeof(wchar_t));bool ok=false;
+ if(path&&GetTempPathW(MAX_PATH,path)&&SUCCEEDED(StringCchCatW(path,MAX_PATH,L"RoozPod-Setup.exe"))){
+  HINTERNET session=WinHttpOpen(L"RoozPod/" RP_VERSION_W,WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,NULL,NULL,0);
+  if(session){WinHttpSetTimeouts(session,15000,15000,30000,60000);
+   HINTERNET conn=WinHttpConnect(session,L"github.com",INTERNET_DEFAULT_HTTPS_PORT,0);
+   HINTERNET req=conn?WinHttpOpenRequest(conn,L"GET",L"/da3m0nz/RoozPod/releases/latest/download/RoozPod-Windows-Setup.exe",NULL,WINHTTP_NO_REFERER,WINHTTP_DEFAULT_ACCEPT_TYPES,WINHTTP_FLAG_SECURE):NULL;
+   if(req&&WinHttpSendRequest(req,NULL,0,NULL,0,0,0)&&WinHttpReceiveResponse(req,NULL)){
+    DWORD status=0,size=0,count=sizeof(status);WinHttpQueryHeaders(req,WINHTTP_QUERY_STATUS_CODE|WINHTTP_QUERY_FLAG_NUMBER,NULL,&status,&count,NULL);
+    count=sizeof(size);WinHttpQueryHeaders(req,WINHTTP_QUERY_CONTENT_LENGTH|WINHTTP_QUERY_FLAG_NUMBER,NULL,&size,&count,NULL);
+    FILE *f=status==200?_wfopen(path,L"wb"):NULL;
+    if(f){static char chunk[65536];DWORD got=0,total=0;int shown=-1;ok=true;
+     for(;;){if(!WinHttpReadData(req,chunk,sizeof(chunk),&got)){ok=false;break;}if(!got)break;
+      if(fwrite(chunk,1,got,f)!=got){ok=false;break;}total+=got;
+      int percent=size?(int)((unsigned long long)total*100/size):0;if(percent!=shown){shown=percent;PostMessageW(owner,WM_APP+5,(WPARAM)percent,0);}}
+     if(fclose(f)!=0||total<100000)ok=false;}
+   }
+   if(req)WinHttpCloseHandle(req);if(conn)WinHttpCloseHandle(conn);WinHttpCloseHandle(session);}
+ }
+ if(!PostMessageW(owner,WM_APP+6,ok,(LPARAM)path))free(path);
+ return 0;
+}
+static void install_update(void){HANDLE worker=CreateThread(NULL,0,update_job,NULL,0,NULL);if(worker)CloseHandle(worker);else planner.update_state=5;}
 
 /* ---------- notification area ---------- */
 static void refresh(int force){
@@ -943,7 +973,11 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM wp,LPARAM lp){
  case WM_APP+2:finish_feed((FeedJob*)lp);refresh(1);return 0;
  case WM_APP+4:fun_arrived((Download*)lp);refresh(1);if(IsWindowVisible(board))board_layout();return 0;
  case WM_HOTKEY:if(IsWindowVisible(board)&&anim_dir>=0)hide_board();else open_board(home_page());return 0;
- case WM_APP+3:{char *body=(char*)lp;if(release_checked(body)){if(IsWindowVisible(board))board_layout();announce_update(desktop);}free(body);return 0;}
+ case WM_APP+3:{char *body=(char*)lp;if(release_checked(body))announce_update(desktop);free(body);if(IsWindowVisible(board))board_layout();return 0;}
+ case WM_APP+5:planner.update_progress=(int)wp;if(IsWindowVisible(board))board_layout();return 0;
+ case WM_APP+6:{wchar_t *path=(wchar_t*)lp;
+  if(wp&&(INT_PTR)ShellExecuteW(NULL,L"open",path,NULL,NULL,SW_SHOWNORMAL)>32)planner.update_state=6;else planner.update_state=5;
+  free(path);if(IsWindowVisible(board))board_layout();return 0;}
  case WM_ERASEBKGND:return 1;
  case WM_PAINT:if(w==pop){PAINTSTRUCT ps;HDC dc=BeginPaint(w,&ps);paint_window(w,dc);EndPaint(w,&ps);return 0;}break;
  case WM_NCHITTEST:if(w==pop)return HTTRANSPARENT;break;

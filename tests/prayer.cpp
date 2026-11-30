@@ -27,7 +27,9 @@ int main(){
    assert(labs((long)(t[SUNRISE]-solve(noon-14*3600,noon,city.lat,city.lon,-0.833,true)))<=5);
    assert(labs((long)(t[SUNSET]-solve(noon,noon+14*3600,city.lat,city.lon,-0.833,false)))<=5);
    /* Where the Sun never reaches the fajr depression, the middle-of-the-night rule applies instead. */
-   bool twilight_ends=altitude(noon-12*3600,city.lat,city.lon)<-prayer_methods[m].fajr;
+   /* Where the Sun only just reaches the depression (within a degree, as at 47° N at midsummer),
+      the high-latitude portion of the night may be the earlier limit, so only clear cases are compared. */
+   bool twilight_ends=altitude(noon-12*3600,city.lat,city.lon)<-prayer_methods[m].fajr-1;
    if(twilight_ends)assert(labs((long)(t[FAJR]-solve(noon-14*3600,noon,city.lat,city.lon,-prayer_methods[m].fajr,true)))<=5);
    assert(t[FAJR]<t[SUNRISE]&&t[SUNRISE]<t[DHUHR]&&t[DHUHR]<t[ASR]&&t[ASR]<t[SUNSET]&&t[SUNSET]<=t[MAGHRIB]&&t[MAGHRIB]<t[ISHA]);
   }

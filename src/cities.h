@@ -9,7 +9,7 @@
 #include <time.h>
 #include "core.h"
 /* Daylight-saving rules; offsets are standard time, minutes east of UTC. */
-enum { ZONE_NONE, ZONE_EU, ZONE_US, ZONE_AUSTRALIA, ZONE_NEW_ZEALAND, ZONE_EGYPT, ZONE_LEBANON, ZONE_IRAN };
+enum { ZONE_NONE, ZONE_EU, ZONE_US, ZONE_AUSTRALIA, ZONE_NEW_ZEALAND, ZONE_EGYPT, ZONE_LEBANON, ZONE_IRAN, ZONE_CHILE };
 typedef struct {const char *fa,*en;double lat,lon;int utc_minutes,dst;} City;
 static const City cities[]={
  {"تهران","Tehran",35.6892,51.3890,210,ZONE_IRAN},{"مشهد","Mashhad",36.2605,59.6168,210,ZONE_IRAN},{"اصفهان","Isfahan",32.6546,51.6680,210,ZONE_IRAN},
@@ -60,6 +60,55 @@ static const City cities[]={
  {"سن‌خوزه","San Jose",37.3382,-121.8863,-480,ZONE_US},{"سیاتل","Seattle",47.6062,-122.3321,-480,ZONE_US},{"هیوستون","Houston",29.7604,-95.3698,-360,ZONE_US},
  {"دالاس","Dallas",32.7767,-96.7970,-360,ZONE_US},{"شیکاگو","Chicago",41.8781,-87.6298,-360,ZONE_US},{"آتلانتا","Atlanta",33.7490,-84.3880,-300,ZONE_US},
  {"سیدنی","Sydney",-33.8688,151.2093,600,ZONE_AUSTRALIA},{"ملبورن","Melbourne",-37.8136,144.9631,600,ZONE_AUSTRALIA},{"اوکلند","Auckland",-36.8485,174.7633,720,ZONE_NEW_ZEALAND},
+ /* Capitals of the world (added in 1.4.2; kept after the earlier cities, whose places are saved by number). */
+ {"آتن","Athens",37.9838,23.7275,120,ZONE_EU},{"لیسبون","Lisbon",38.7223,-9.1393,0,ZONE_EU},{"دوبلین","Dublin",53.3498,-6.2603,0,ZONE_EU},
+ {"برن","Bern",46.9480,7.4474,60,ZONE_EU},{"پراگ","Prague",50.0755,14.4378,60,ZONE_EU},{"ورشو","Warsaw",52.2297,21.0122,60,ZONE_EU},
+ {"بوداپست","Budapest",47.4979,19.0402,60,ZONE_EU},{"براتیسلاوا","Bratislava",48.1486,17.1077,60,ZONE_EU},{"لیوبلیانا","Ljubljana",46.0569,14.5058,60,ZONE_EU},
+ {"زاگرب","Zagreb",45.8150,15.9819,60,ZONE_EU},{"بلگراد","Belgrade",44.7866,20.4489,60,ZONE_EU},{"سارایوو","Sarajevo",43.8563,18.4131,60,ZONE_EU},
+ {"پودگوریتسا","Podgorica",42.4304,19.2594,60,ZONE_EU},{"اسکوپیه","Skopje",41.9981,21.4254,60,ZONE_EU},{"تیرانا","Tirana",41.3275,19.8187,60,ZONE_EU},
+ {"پریشتینا","Pristina",42.6629,21.1655,60,ZONE_EU},{"صوفیه","Sofia",42.6977,23.3219,120,ZONE_EU},{"بخارست","Bucharest",44.4268,26.1025,120,ZONE_EU},
+ {"کیشیناو","Chisinau",47.0105,28.8638,120,ZONE_EU},{"کی‌یف","Kyiv",50.4501,30.5234,120,ZONE_EU},{"مینسک","Minsk",53.9006,27.5590,180,ZONE_NONE},
+ {"ویلنیوس","Vilnius",54.6872,25.2797,120,ZONE_EU},{"ریگا","Riga",56.9496,24.1052,120,ZONE_EU},{"تالین","Tallinn",59.4370,24.7536,120,ZONE_EU},
+ {"ریکیاویک","Reykjavik",64.1466,-21.9426,0,ZONE_NONE},{"لوکزامبورگ","Luxembourg",49.6116,6.1319,60,ZONE_EU},{"والتا","Valletta",35.8989,14.5146,60,ZONE_EU},
+ {"نیکوزیا","Nicosia",35.1856,33.3823,120,ZONE_EU},{"موناکو","Monaco",43.7384,7.4246,60,ZONE_EU},{"آندورا لا ولا","Andorra la Vella",42.5063,1.5218,60,ZONE_EU},
+ {"سن مارینو","San Marino",43.9424,12.4578,60,ZONE_EU},{"فادوتس","Vaduz",47.1410,9.5209,60,ZONE_EU},{"واتیکان","Vatican City",41.9029,12.4534,60,ZONE_EU},
+ {"سئول","Seoul",37.5665,126.9780,540,ZONE_NONE},{"پیونگ‌یانگ","Pyongyang",39.0392,125.7625,540,ZONE_NONE},{"تایپه","Taipei",25.0330,121.5654,480,ZONE_NONE},
+ {"اولان‌باتور","Ulaanbaatar",47.8864,106.9057,480,ZONE_NONE},{"هانوی","Hanoi",21.0278,105.8342,420,ZONE_NONE},{"بانکوک","Bangkok",13.7563,100.5018,420,ZONE_NONE},
+ {"وینتیان","Vientiane",17.9757,102.6331,420,ZONE_NONE},{"پنوم‌پن","Phnom Penh",11.5564,104.9282,420,ZONE_NONE},{"نی‌پی‌دو","Naypyidaw",19.7633,96.0785,390,ZONE_NONE},
+ {"داکا","Dhaka",23.8103,90.4125,360,ZONE_NONE},{"تیمفو","Thimphu",27.4728,89.6390,360,ZONE_NONE},{"کاتماندو","Kathmandu",27.7172,85.3240,345,ZONE_NONE},
+ {"کلمبو","Colombo",6.9271,79.8612,330,ZONE_NONE},{"ماله","Male",4.1755,73.5093,300,ZONE_NONE},{"مانیل","Manila",14.5995,120.9842,480,ZONE_NONE},
+ {"سنگاپور","Singapore",1.3521,103.8198,480,ZONE_NONE},{"بندر سری بگاوان","Bandar Seri Begawan",4.9031,114.9398,480,ZONE_NONE},{"دیلی","Dili",-8.5569,125.5603,540,ZONE_NONE},
+ {"آستانه","Astana",51.1694,71.4491,300,ZONE_NONE},{"بیشکک","Bishkek",42.8746,74.5698,360,ZONE_NONE},{"عشق‌آباد","Ashgabat",37.9601,58.3261,300,ZONE_NONE},
+ {"امان","Amman",31.9454,35.9284,180,ZONE_NONE},{"صنعا","Sanaa",15.3694,44.1910,180,ZONE_NONE},{"الجزیره","Algiers",36.7538,3.0588,60,ZONE_NONE},
+ {"تونس","Tunis",36.8065,10.1815,60,ZONE_NONE},{"طرابلس","Tripoli",32.8872,13.1913,120,ZONE_NONE},{"رباط","Rabat",34.0209,-6.8416,60,ZONE_NONE},
+ {"نواکشوت","Nouakchott",18.0735,-15.9582,0,ZONE_NONE},{"داکار","Dakar",14.7167,-17.4677,0,ZONE_NONE},{"بانجول","Banjul",13.4549,-16.5790,0,ZONE_NONE},
+ {"بیسائو","Bissau",11.8636,-15.5977,0,ZONE_NONE},{"کوناکری","Conakry",9.6412,-13.5784,0,ZONE_NONE},{"فری‌تاون","Freetown",8.4657,-13.2317,0,ZONE_NONE},
+ {"مونروویا","Monrovia",6.3156,-10.8074,0,ZONE_NONE},{"یاموسوکرو","Yamoussoukro",6.8276,-5.2893,0,ZONE_NONE},{"آکرا","Accra",5.6037,-0.1870,0,ZONE_NONE},
+ {"لومه","Lome",6.1256,1.2254,0,ZONE_NONE},{"پورتو-نوو","Porto-Novo",6.4969,2.6283,60,ZONE_NONE},{"آبوجا","Abuja",9.0765,7.3986,60,ZONE_NONE},
+ {"نیامی","Niamey",13.5116,2.1254,60,ZONE_NONE},{"واگادوگو","Ouagadougou",12.3714,-1.5197,0,ZONE_NONE},{"باماکو","Bamako",12.6392,-8.0029,0,ZONE_NONE},
+ {"پرایا","Praia",14.9330,-23.5133,-60,ZONE_NONE},{"انجامنا","N\'Djamena",12.1348,15.0557,60,ZONE_NONE},{"خارطوم","Khartoum",15.5007,32.5599,120,ZONE_NONE},
+ {"جوبا","Juba",4.8594,31.5713,120,ZONE_NONE},{"اسمره","Asmara",15.3229,38.9251,180,ZONE_NONE},{"آدیس‌آبابا","Addis Ababa",9.0300,38.7400,180,ZONE_NONE},
+ {"جیبوتی","Djibouti",11.5721,43.1456,180,ZONE_NONE},{"موگادیشو","Mogadishu",2.0469,45.3182,180,ZONE_NONE},{"نایروبی","Nairobi",-1.2921,36.8219,180,ZONE_NONE},
+ {"کامپالا","Kampala",0.3476,32.5825,180,ZONE_NONE},{"کیگالی","Kigali",-1.9441,30.0619,120,ZONE_NONE},{"گیتگا","Gitega",-3.4271,29.9246,120,ZONE_NONE},
+ {"دودوما","Dodoma",-6.1630,35.7516,180,ZONE_NONE},{"لیلونگوه","Lilongwe",-13.9626,33.7741,120,ZONE_NONE},{"لوزاکا","Lusaka",-15.3875,28.3228,120,ZONE_NONE},
+ {"هراره","Harare",-17.8252,31.0335,120,ZONE_NONE},{"ماپوتو","Maputo",-25.9692,32.5732,120,ZONE_NONE},{"پرتوریا","Pretoria",-25.7479,28.2293,120,ZONE_NONE},
+ {"گابورون","Gaborone",-24.6282,25.9231,120,ZONE_NONE},{"ویندهوک","Windhoek",-22.5609,17.0658,120,ZONE_NONE},{"ماسرو","Maseru",-29.3151,27.4869,120,ZONE_NONE},
+ {"مبابانه","Mbabane",-26.3054,31.1367,120,ZONE_NONE},{"آنتاناناریوو","Antananarivo",-18.8792,47.5079,180,ZONE_NONE},{"پورت لوئیس","Port Louis",-20.1609,57.5012,240,ZONE_NONE},
+ {"ویکتوریا","Victoria",-4.6191,55.4513,240,ZONE_NONE},{"مورونی","Moroni",-11.7172,43.2473,180,ZONE_NONE},{"لوآندا","Luanda",-8.8390,13.2894,60,ZONE_NONE},
+ {"کینشاسا","Kinshasa",-4.4419,15.2663,60,ZONE_NONE},{"برازاویل","Brazzaville",-4.2634,15.2429,60,ZONE_NONE},{"لیبرویل","Libreville",0.4162,9.4673,60,ZONE_NONE},
+ {"مالابو","Malabo",3.7504,8.7371,60,ZONE_NONE},{"یائونده","Yaounde",3.8480,11.5021,60,ZONE_NONE},{"بانگی","Bangui",4.3947,18.5582,60,ZONE_NONE},
+ {"سائوتومه","Sao Tome",0.3365,6.7273,0,ZONE_NONE},{"مکزیکوسیتی","Mexico City",19.4326,-99.1332,-360,ZONE_NONE},{"گواتمالاسیتی","Guatemala City",14.6349,-90.5069,-360,ZONE_NONE},
+ {"بلموپان","Belmopan",17.2510,-88.7590,-360,ZONE_NONE},{"سان سالوادور","San Salvador",13.6929,-89.2182,-360,ZONE_NONE},{"تگوسیگالپا","Tegucigalpa",14.0723,-87.1921,-360,ZONE_NONE},
+ {"ماناگوا","Managua",12.1140,-86.2362,-360,ZONE_NONE},{"سان خوزه (کاستاریکا)","San Jose (Costa Rica)",9.9281,-84.0907,-360,ZONE_NONE},{"پاناماسیتی","Panama City",8.9824,-79.5199,-300,ZONE_NONE},
+ {"هاوانا","Havana",23.1136,-82.3666,-300,ZONE_US},{"کینگستون","Kingston",17.9714,-76.7936,-300,ZONE_NONE},{"پورتو پرنس","Port-au-Prince",18.5944,-72.3074,-300,ZONE_US},
+ {"سانتو دومینگو","Santo Domingo",18.4861,-69.9312,-240,ZONE_NONE},{"ناسائو","Nassau",25.0443,-77.3504,-300,ZONE_US},{"پورت آو اسپین","Port of Spain",10.6549,-61.5019,-240,ZONE_NONE},
+ {"بریج‌تاون","Bridgetown",13.1132,-59.5988,-240,ZONE_NONE},{"بوگوتا","Bogota",4.7110,-74.0721,-300,ZONE_NONE},{"کاراکاس","Caracas",10.4806,-66.9036,-240,ZONE_NONE},
+ {"کیتو","Quito",-0.1807,-78.4678,-300,ZONE_NONE},{"لیما","Lima",-12.0464,-77.0428,-300,ZONE_NONE},{"لاپاز","La Paz",-16.4897,-68.1193,-240,ZONE_NONE},
+ {"سانتیاگو","Santiago",-33.4489,-70.6693,-240,ZONE_CHILE},{"بوئنوس آیرس","Buenos Aires",-34.6037,-58.3816,-180,ZONE_NONE},{"مونته‌ویدئو","Montevideo",-34.9011,-56.1645,-180,ZONE_NONE},
+ {"آسونسیون","Asuncion",-25.2637,-57.5759,-180,ZONE_NONE},{"برازیلیا","Brasilia",-15.7975,-47.8919,-180,ZONE_NONE},{"جورج‌تاون","Georgetown",6.8013,-58.1551,-240,ZONE_NONE},
+ {"پاراماریبو","Paramaribo",5.8520,-55.2038,-180,ZONE_NONE},{"کانبرا","Canberra",-35.2809,149.1300,600,ZONE_AUSTRALIA},{"ولینگتون","Wellington",-41.2865,174.7762,720,ZONE_NEW_ZEALAND},
+ {"پورت مورسبی","Port Moresby",-9.4438,147.1803,600,ZONE_NONE},{"سووا","Suva",-18.1248,178.4501,720,ZONE_NONE},{"هونیارا","Honiara",-9.4456,159.9729,660,ZONE_NONE},
+ {"پورت ویلا","Port Vila",-17.7333,168.3273,660,ZONE_NONE},{"آپیا","Apia",-13.8507,-171.7514,780,ZONE_NONE},{"نوکوآلوفا","Nuku\'alofa",-21.1394,-175.2049,780,ZONE_NONE},
 };
 enum { CITY_COUNT=sizeof(cities)/sizeof(cities[0]) };
 
@@ -84,6 +133,7 @@ static int city_offset(const City *c,time_t utc){
   case ZONE_US:if(y<2007)return std;s=city_nth(y,3,0,2)*86400+7200-std*60;e=city_nth(y,11,0,1)*86400+7200-(std+60)*60;break;
   case ZONE_AUSTRALIA:s=city_nth(y,10,0,1)*86400+7200-std*60;e=city_nth(y,4,0,1)*86400+10800-(std+60)*60;south=true;break;
   case ZONE_NEW_ZEALAND:s=city_last(y,9,0)*86400+7200-std*60;e=city_nth(y,4,0,1)*86400+10800-(std+60)*60;south=true;break;
+  case ZONE_CHILE:s=city_nth(y,9,0,1)*86400-std*60;e=city_nth(y,4,0,1)*86400-(std+60)*60;south=true;break;   /* first Sundays of September and April */
   case ZONE_EGYPT:if(y<2023)return std;s=city_last(y,4,5)*86400-std*60;e=(city_last(y,10,4)+1)*86400-(std+60)*60;break;
   case ZONE_LEBANON:s=city_last(y,3,0)*86400-std*60;e=city_last(y,10,0)*86400-(std+60)*60;break;
   case ZONE_IRAN:{

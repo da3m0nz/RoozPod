@@ -64,7 +64,8 @@ static int text_width(Canvas *c,const char *s,int size,int weight){
  return (int)ceil([string(s) sizeWithAttributes:@{NSFontAttributeName:face(size,weight)}].width)+1;
 }
 static int type(Canvas *c,Box b,const char *s,int size,int bold,int rgb,int align,bool wrap){
- int rendered=shared_type(c,b,s,size,bold,rgb,align,wrap);if(rendered>=0)return rendered;
+ /* The ⌃ and ⌥ keys are not in Vazirmatn: such text goes to the system's own fonts. */
+ if(!strstr(s,"\xe2\x8c\x83")&&!strstr(s,"\xe2\x8c\xa5")){int rendered=shared_type(c,b,s,size,bold,rgb,align,wrap);if(rendered>=0)return rendered;}
  NSMutableParagraphStyle *p=[NSMutableParagraphStyle new];p.baseWritingDirection=all_latin(s)?NSWritingDirectionLeftToRight:NSWritingDirectionRightToLeft;   /* English reads left to right */
  p.alignment=align==CENTER?NSTextAlignmentCenter:align==LEADING?NSTextAlignmentRight:NSTextAlignmentLeft;
  p.lineBreakMode=wrap?NSLineBreakByWordWrapping:NSLineBreakByTruncatingTail;
@@ -97,14 +98,14 @@ static int save_plan(void){
  NSUserDefaults *d=NSUserDefaults.standardUserDefaults;[d setInteger:planner.appearance forKey:@"appearance"];[d setBool:planner.alert forKey:@"meetingAlert"];
  [d setInteger:planner.city forKey:@"prayerCity"];[d setInteger:planner.method forKey:@"prayerMethod"];[d setInteger:planner.asr forKey:@"prayerAsr"];
  [d setBool:planner.prayer_off forKey:@"prayerHidden"];[d setBool:planner.azan forKey:@"prayerNotice"];[d setBool:planner.no_update_check forKey:@"noUpdateCheck"];
- [d setInteger:planner.board_alpha forKey:@"boardOpacity"];[d setInteger:planner.hover_alpha forKey:@"hoverOpacity"];[d setBool:planner.no_hotkey forKey:@"noHotkey"];[d setBool:planner.onboarded forKey:@"onboarded"];[d setInteger:planner.clock2 forKey:@"clock2"];[d setInteger:planner.clock3 forKey:@"clock3"];[d setBool:planner.no_clocks forKey:@"hideClocks"];[d setInteger:planner.theme forKey:@"theme"];
+ [d setInteger:planner.board_alpha forKey:@"boardOpacity"];[d setInteger:planner.hover_alpha forKey:@"hoverOpacity"];[d setBool:planner.no_hotkey forKey:@"noHotkey"];[d setBool:planner.onboarded forKey:@"onboarded"];[d setInteger:planner.clock2 forKey:@"clock2"];[d setInteger:planner.clock3 forKey:@"clock3"];[d setBool:planner.no_clocks forKey:@"hideClocks"];[d setInteger:planner.theme forKey:@"theme"];[d setInteger:planner.prayer_city forKey:@"prayerTimesCity"];
  [d setObject:[NSData dataWithBytes:reminders length:sizeof(reminders)] forKey:@"localReminders"];[d setObject:[NSData dataWithBytes:memos length:sizeof(memos)] forKey:@"notes"];return [d synchronize];
 }
 static void restore_plan(void){
  NSUserDefaults *d=NSUserDefaults.standardUserDefaults;planner.appearance=(int)MAX(0,[d integerForKey:@"appearance"])%3;planner.alert=[d boolForKey:@"meetingAlert"];
  planner.city=(int)MAX(0,[d integerForKey:@"prayerCity"])%CITY_COUNT;planner.method=(int)MAX(0,[d integerForKey:@"prayerMethod"])%METHOD_COUNT;planner.asr=(int)[d integerForKey:@"prayerAsr"]&1;
  planner.prayer_off=[d boolForKey:@"prayerHidden"];planner.azan=[d boolForKey:@"prayerNotice"];planner.no_update_check=[d boolForKey:@"noUpdateCheck"];
- planner.board_alpha=(int)[d integerForKey:@"boardOpacity"]&3;planner.hover_alpha=(int)[d integerForKey:@"hoverOpacity"]&3;planner.no_hotkey=[d boolForKey:@"noHotkey"];planner.onboarded=[d boolForKey:@"onboarded"];planner.clock2=(int)MAX(0,[d integerForKey:@"clock2"])%(CITY_COUNT+1);planner.clock3=(int)MAX(0,[d integerForKey:@"clock3"])%(CITY_COUNT+1);planner.no_clocks=[d boolForKey:@"hideClocks"];planner.theme=(int)MAX(0,[d integerForKey:@"theme"])%THEME_COUNT;ui_theme=planner.theme;
+ planner.board_alpha=(int)[d integerForKey:@"boardOpacity"]&3;planner.hover_alpha=(int)[d integerForKey:@"hoverOpacity"]&3;planner.no_hotkey=[d boolForKey:@"noHotkey"];planner.onboarded=[d boolForKey:@"onboarded"];planner.clock2=(int)MAX(0,[d integerForKey:@"clock2"])%(CITY_COUNT+1);planner.clock3=(int)MAX(0,[d integerForKey:@"clock3"])%(CITY_COUNT+1);planner.no_clocks=[d boolForKey:@"hideClocks"];planner.theme=(int)MAX(0,[d integerForKey:@"theme"])%THEME_COUNT;ui_theme=planner.theme;planner.prayer_city=(int)MAX(0,[d integerForKey:@"prayerTimesCity"])%(CITY_COUNT+1);
  planner.login=[NSFileManager.defaultManager fileExistsAtPath:login_file().path];
  NSData *data=[d dataForKey:@"localReminders"];if(data.length==sizeof(reminders))memcpy(reminders,data.bytes,sizeof(reminders));
  reminders_loaded();
@@ -250,7 +251,25 @@ static void format_memo(int kind){
  NSUInteger ua=[[NSString alloc] initWithBytes:draft_memo length:(NSUInteger)a encoding:NSUTF8StringEncoding].length,ub=[[NSString alloc] initWithBytes:draft_memo length:(NSUInteger)b encoding:NSUTF8StringEncoding].length;
  t.selectedRange=NSMakeRange(ua,ub>ua?ub-ua:0);[t.window makeFirstResponder:t];
 }
-static Platform desktop={save_plan,startup,clipboard_text,notify_user,set_mask,save_feeds,open_url,quit_app,apply_hotkey,export_text,import_text,fetch_fun,sync_stickies,format_memo};
+/* «بررسی الان», and «نصب»: the new disk image, downloaded to Downloads with its progress, then opened. */
+static void check_update_now(void){[(id)NSApp.delegate performSelector:NSSelectorFromString(@"checkReleaseNow")];}
+static void install_update(void){
+ NSURL *url=[NSURL URLWithString:@"https://github.com/da3m0nz/RoozPod/releases/latest/download/RoozPod-macOS.dmg"];
+ NSURL *target=[[NSFileManager.defaultManager URLsForDirectory:NSDownloadsDirectory inDomains:NSUserDomainMask].firstObject URLByAppendingPathComponent:@"RoozPod-macOS.dmg"];
+ NSURLSessionDownloadTask *task=[NSURLSession.sharedSession downloadTaskWithURL:url completionHandler:^(NSURL *file,NSURLResponse *r,NSError *error){
+  BOOL ok=!error&&file&&[(NSHTTPURLResponse*)r statusCode]==200;
+  if(ok){[NSFileManager.defaultManager removeItemAtURL:target error:nil];ok=[NSFileManager.defaultManager moveItemAtURL:file toURL:target error:nil];}
+  dispatch_async(dispatch_get_main_queue(),^{
+   planner.update_state=ok&&[NSWorkspace.sharedWorkspace openURL:target]?6:5;
+   [(id)NSApp.delegate performSelector:NSSelectorFromString(@"funArrived")];});
+ }];
+ [task resume];
+ [NSTimer scheduledTimerWithTimeInterval:.3 repeats:YES block:^(NSTimer *t){
+  if(planner.update_state!=4){[t invalidate];return;}
+  if(task.countOfBytesExpectedToReceive>0)planner.update_progress=(int)(task.countOfBytesReceived*100/task.countOfBytesExpectedToReceive);
+  [(id)NSApp.delegate performSelector:NSSelectorFromString(@"funArrived")];}];
+}
+static Platform desktop={save_plan,startup,clipboard_text,notify_user,set_mask,save_feeds,open_url,quit_app,apply_hotkey,export_text,import_text,fetch_fun,sync_stickies,format_memo,check_update_now,install_update};
 static NSTextView *memo_view(void){return [(id)NSApp.delegate performSelector:NSSelectorFromString(@"memoView")];}
 
 static BOOL is_dark(NSAppearance *a){return [[a bestMatchFromAppearancesWithNames:@[NSAppearanceNameAqua,NSAppearanceNameDarkAqua]] isEqual:NSAppearanceNameDarkAqua];}
@@ -372,14 +391,8 @@ static const int field_ids[]={QUERY_FIELD,TITLE_FIELD,CLOCK_FIELD,DATE_FIELD,FEE
   int steps=(int)(self.wheel/(WHEEL_ROW*.8));if(steps){self.wheel-=steps*WHEEL_ROW*.8;[self roll:i steps:-steps clickY:-1];}
   if(e.phase==NSEventPhaseEnded||e.momentumPhase==NSEventPhaseEnded)self.wheel=0;
   return;}
- /* On the month's days the wheel changes the month; elsewhere it scrolls a long page. */
- bool on_days=false;for(int i=0;i<planner.count;i++)if(planner.parts[i].kind==DAY&&part_at(i,(int)p.x,(int)p.y))on_days=true;
- if(!(planner.page==MONTH&&(on_days||!scroll_most()))){
-  if(scroll_by(-(int)(e.scrollingDeltaY*(e.hasPreciseScrollingDeltas?1:16)))){planner.marquee_part=-1;[self.controller syncFields];self.needsDisplay=YES;}
-  return;}
- self.wheel+=e.scrollingDeltaY*(e.hasPreciseScrollingDeltas?1:12);
- if(fabs(self.wheel)>40){[self.controller perform:self.wheel>0?PREV_MONTH:NEXT_MONTH];self.wheel=0;}
- if(e.phase==NSEventPhaseEnded||e.momentumPhase==NSEventPhaseEnded)self.wheel=0;
+ /* The wheel scrolls a long page; the month changes only with its buttons (and Page Up/Down). */
+ if(scroll_by(-(int)(e.scrollingDeltaY*(e.hasPreciseScrollingDeltas?1:16)))){planner.marquee_part=-1;[self.controller syncFields];self.needsDisplay=YES;}
 }
 -(void)keyDown:(NSEvent*)e{
  unichar k=e.charactersIgnoringModifiers.length?[e.charactersIgnoringModifiers characterAtIndex:0]:0;
@@ -420,7 +433,7 @@ static const int field_ids[]={QUERY_FIELD,TITLE_FIELD,CLOCK_FIELD,DATE_FIELD,FEE
 -(void)mouseUp:(NSEvent*)e{[self.window orderOut:nil];
  if(notice_snoozable(self.kind.UTF8String)){NSPoint p=[self convertPoint:e.locationInWindow fromView:nil];
   if(inside(snooze_box((int)self.bounds.size.height),(int)p.x,(int)p.y)){snooze_notice(self.title.UTF8String,self.detail.UTF8String);return;}}
- if([self.kind isEqual:@"نسخهٔ تازه"])open_url(releases_url);
+ if([self.kind isEqual:@"نسخهٔ تازه"])[(id)NSApp.delegate performSelector:NSSelectorFromString(@"menuCalendar:") withObject:nil];   /* the banner on the calendar */
  else [(id)NSApp.delegate performSelector:NSSelectorFromString(@"menuCalendar:") withObject:nil];}
 @end
 /* Notifications are RoozPod cards below the menu bar: fade in, stay eight
@@ -609,12 +622,15 @@ static void set_mask(unsigned value){
 -(void)funArrived{[self refresh:YES];if(popover.shown)[self layoutBoard];}
 -(void)checkRelease{
  if(planner.no_update_check)return;
+ [self checkReleaseNow];
+}
+-(void)checkReleaseNow{
  NSMutableURLRequest *req=[NSMutableURLRequest requestWithURL:[NSURL URLWithString:string(releases_api)]];
  [req setValue:@"application/vnd.github+json" forHTTPHeaderField:@"Accept"];[req setValue:@"RoozPod/" RP_VERSION_NS forHTTPHeaderField:@"User-Agent"];
  NSURLSessionConfiguration *config=NSURLSessionConfiguration.ephemeralSessionConfiguration;config.timeoutIntervalForRequest=15;
  [[[NSURLSession sessionWithConfiguration:config] dataTaskWithRequest:req completionHandler:^(NSData *data,NSURLResponse *r,NSError *error){
-  if(error||!data)return;NSString *body=[[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding];if(!body)return;
-  dispatch_async(dispatch_get_main_queue(),^{if(release_checked(body.UTF8String)){if(self->popover.shown)[self layoutBoard];announce_update(desktop);}});
+  NSString *body=data&&!error?[[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding]:@"";
+  dispatch_async(dispatch_get_main_queue(),^{if(release_checked(body.UTF8String?:""))announce_update(desktop);if(self->popover.shown)[self layoutBoard];});
  }] resume];
 }
 -(void)refresh:(BOOL)force{
