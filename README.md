@@ -1,28 +1,161 @@
-<div dir="rtl">
-
-# روزپاد
-
-<img src="docs/RoozPod-icon.png" alt="آیکون روزپاد" width="72" align="left">
-
-**تقویم فارسی برای نوار منوی مک و نوار وظیفهٔ ویندوز.**
-عدد دو رقمی روی آیکون (مثل ۰۷) همیشه روزِ ماه شمسی است. با یک کلیک تقویم ماه کنار آیکون باز می‌شود و مناسبت‌ها، تعطیلات، یادآورها و رویدادهای Google Calendar شما را نشان می‌دهد.
-
 <p align="center">
-  <img src="docs/RoozPod-1.2.png" alt="روزپاد در حالت روشن و تیره" width="720">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset=".github/brand/banner-dark.svg">
+    <img src=".github/brand/banner-light.svg" alt="RoozPod: A Persian calendar for your menu bar and taskbar" width="100%">
+  </picture>
 </p>
 
-## دریافت
+<p align="center">
+  <a href="https://github.com/da3m0nz/RoozPod/releases/latest"><img src=".github/brand/badge-download.svg" alt="Download the latest release" height="24"></a>
+  <img src=".github/brand/badge-platforms.svg" alt="Platforms" height="24">
+  <a href="https://github.com/da3m0nz"><img src=".github/brand/badge-yorha.svg" alt="Made by YoRHa Software" height="24"></a>
+</p>
 
-| سیستم | فایل | نصب |
+<p align="center">
+  <a href="#download"><b>Download</b></a> &nbsp;·&nbsp;
+  <a href="#features"><b>Features</b></a> &nbsp;·&nbsp;
+  <a href="#build-from-source"><b>Build from source</b></a> &nbsp;·&nbsp;
+  <a href="#contributors"><b>Contributors</b></a> &nbsp;·&nbsp;
+  <a href="#فارسی"><b>فارسی</b></a>
+</p>
+
+RoozPod is a Persian (Solar Hijri) calendar for the macOS menu bar and the Windows taskbar. The two-digit number on its icon is always today's day of the Persian month. One click opens the month beside the icon, with holidays, events, reminders and your Google Calendar.
+
+<p align="center"><img src="docs/RoozPod-1.2.png" alt="RoozPod in light and dark mode" width="720"></p>
+
+## Download
+
+| Platform | File | Installs to |
 |---|---|---|
-| ویندوز ۱۰ و ۱۱ (۶۴ بیتی) | [RoozPod-Windows-Setup.exe](https://github.com/da3m0nz/RoozPod/releases/latest/download/RoozPod-Windows-Setup.exe) | فایل را اجرا کنید. نصب به دسترسی مدیر نیاز ندارد و روزپاد به منوی Start اضافه می‌شود. حذف از «Settings ← Apps». |
-| macOS ۱۲ به بعد (Apple Silicon و Intel) | [RoozPod-macOS.dmg](https://github.com/da3m0nz/RoozPod/releases/latest/download/RoozPod-macOS.dmg) | فایل را باز کنید و RoozPod را روی پوشهٔ Applications بکشید. |
+| Windows 10 and 11 (64-bit) | [`RoozPod-Windows-Setup.exe`](https://github.com/da3m0nz/RoozPod/releases/latest/download/RoozPod-Windows-Setup.exe) | `C:\YoRHa Software\RoozPod` |
+| macOS 12 or later (Apple Silicon and Intel) | [`RoozPod-macOS.pkg`](https://github.com/da3m0nz/RoozPod/releases/latest/download/RoozPod-macOS.pkg) | `/Applications/YoRHa Software/RoozPod.app` |
 
-نسخهٔ بدون نصب هم هست: [ویندوز (zip)](https://github.com/da3m0nz/RoozPod/releases/latest/download/RoozPod-Windows-x64.zip) و [مک (zip)](https://github.com/da3m0nz/RoozPod/releases/latest/download/RoozPod-macOS-Universal.zip). همهٔ نسخه‌ها در [صفحهٔ انتشارها](https://github.com/da3m0nz/RoozPod/releases) هستند و برنامه انتشار نسخهٔ تازه را خودش اطلاع می‌دهد.
+No administrator rights are needed on Windows; uninstall from Settings → Apps. Portable versions are also available: [Windows (zip)](https://github.com/da3m0nz/RoozPod/releases/latest/download/RoozPod-Windows-x64.zip) and [macOS (zip)](https://github.com/da3m0nz/RoozPod/releases/latest/download/RoozPod-macOS-Universal.zip). RoozPod tells you when a new version is out and can download it for you.
 
-> برنامه هنوز امضای ناشر اپل یا مایکروسافت ندارد. در مک بار اول روی برنامه راست‌کلیک کنید و «Open» را بزنید. در ویندوز اگر SmartScreen هشدار داد، «More info» و سپس «Run anyway» را بزنید.
+All versions are on the [Releases](https://github.com/da3m0nz/RoozPod/releases) page, each with a `SHA256SUMS.txt` file.
 
-## امکانات
+## Installation notice
+
+YoRHa Software apps are free, and their source code is public. We don't buy code-signing certificates, so your operating system shows a warning the first time you run an installer. This is expected: every release is built by GitHub Actions straight from this repository.
+
+### Windows
+1. Run `RoozPod-Windows-Setup.exe`.
+2. If **"Windows protected your PC"** appears, click **More info**.
+3. Click **Run anyway**.
+
+### macOS
+1. Open `RoozPod-macOS.pkg`.
+2. If macOS says the installer **"cannot be opened"**, click **Done**.
+3. Open **System Settings → Privacy & Security**.
+4. Scroll down and click **Open Anyway** next to the installer's name.
+5. Confirm with your password and continue the installation.
+
+### Verify your download (optional)
+Each release includes a `SHA256SUMS.txt` file. Compare it with:
+- **Windows (PowerShell):** `Get-FileHash .\RoozPod-Windows-Setup.exe`
+- **macOS / Linux:** `shasum -a 256 -c SHA256SUMS.txt --ignore-missing`
+
+## Features
+
+- **Month calendar:** today in the colour of the season, holidays in red and a dot on days with reminders. The Gregorian or lunar Hijri day can be shown under each Persian date. Move between months with the buttons, the mouse wheel or Page Up / Page Down.
+- **Day card:** the Persian, Gregorian and lunar Hijri dates, whether it's a holiday, and the day's events by category. Copy any date as text or numbers.
+- **Hover card:** a summary of today when you rest the pointer on the icon.
+- **Up next:** release dates of games, films, series and albums, and events such as WWDC, The Game Awards, the Oscars and the World Cup, week by week (off by default).
+- **Notes:** coloured notes, each of which can also live on the desktop as a sticky note.
+- **Clocks and search:** your city's time and up to two more cities; search events, reminders and releases up to two years ahead.
+- **Offline reminders:** once, monthly or yearly, with an early alert and a "10 minutes later" button. No account or internet needed.
+- **Date tools:** convert between the Persian, Gregorian and lunar calendars (1304–1498 SH), count the days between two dates, and work out an age.
+- **Personal calendars:** read-only Google Calendar and iCal subscriptions, with an optional alert 10 minutes before each meeting.
+- **Sky and prayer times:** the moment of Nowruz and each season, moon phases and signs, and prayer times for about 290 cities, all offline.
+- **Themes:** eight themes, each in light and dark, painted by the app itself. The default follows the YoRHa Software look: warm paper, frosted panels and a seasonal accent colour.
+- **Keyboard and accessibility:** open it from anywhere with Ctrl+Alt+R (Windows) or Control+Option+R (Mac); every control works with Tab and Space and with screen readers (Narrator, NVDA, VoiceOver).
+
+<p align="center"><img src="docs/RoozPod-1.2-pages.png" alt="RoozPod pages in light and dark mode" width="900"></p>
+
+## Build from source
+
+The calendar engine is written in C++, and the interface in C (Windows) and Objective-C (macOS). Both share one design (`src/planner.h`, `src/design.h`) and need no other interface library.
+
+```sh
+python -m pip install Pillow uharfbuzz freetype-py
+python tools/build.py          # on macOS (needs Xcode command line tools)
+python tools/build.py windows  # on Windows, Linux or macOS (needs Zig 0.13 and NSIS)
+```
+
+Packages are written to `downloads`. Test the calendar engine with:
+
+```sh
+cc -O2 src/core.cpp tests/core.c -o /tmp/roozpod-test -lstdc++ && /tmp/roozpod-test
+```
+
+## Builds and releases
+
+On every push, GitHub Actions builds RoozPod for Windows and macOS, runs the tests, installs and uninstalls it, and captures every page. A new release is published when `RP_VERSION` in `src/version.h` changes, with the notes in `docs/RELEASE.md`. The installers share one layout with every YoRHa Software app:
+
+| | Windows | macOS |
+|---|---|---|
+| Installer | NSIS (`tools/installer.nsi`) | Installer package (`tools/macos-pkg.sh`) |
+| Location | `C:\YoRHa Software\RoozPod` | `/Applications/YoRHa Software/` |
+| Menu | Start → YoRHa Software | Launchpad |
+
+## Project layout
+
+| Path | Contents |
+|---|---|
+| `src/core.cpp` | Date conversion, events, holidays and search |
+| `src/theme.h` | Colours, type sizes and spacing |
+| `src/version.h` | Version, publisher and copyright |
+| `src/design.h` | Icons, the day card and the hover card |
+| `src/planner.h` | The main window's pages and how they're drawn |
+| `src/windows.c`, `src/mac.m` | Windows and macOS integration |
+| `tools/` | Data, fonts, icons, installers and packages |
+
+## Contributors
+
+<table>
+  <tr>
+    <td align="center" width="140">
+      <a href="https://github.com/da3m0nz"><img src="https://github.com/da3m0nz.png?size=160" width="72" alt=""><br><b>Da3m0nZ</b></a><br>
+      <sub>Design · Product</sub>
+    </td>
+    <td align="center" width="140">
+      <a href="https://github.com/claude"><img src="https://github.com/claude.png?size=160" width="72" alt=""><br><b>Claude</b></a><br>
+      <sub>Engineering</sub>
+    </td>
+  </tr>
+</table>
+
+Ideas, bug reports and pull requests are welcome. See [CONTRIBUTING.md](.github/CONTRIBUTING.md).
+
+## License
+
+© 2026 YoRHa Software. RoozPod's code is released under the [GNU General Public License, version 2](LICENSE). The data and fonts have their own licenses, in the `assets` folder. Events come from [Persian Calendar](https://github.com/persian-calendar/events); see [SOURCES.md](SOURCES.md) for every source.
+
+## فارسی
+
+<div dir="rtl">
+
+**روزپاد** تقویم فارسی برای نوار منوی مک و نوار وظیفهٔ ویندوز است. عدد دو رقمی روی آیکون (مثل ۰۷) همیشه روزِ ماه شمسی است. با یک کلیک تقویم ماه کنار آیکون باز می‌شود و مناسبت‌ها، تعطیلات، یادآورها و رویدادهای Google Calendar شما را نشان می‌دهد.
+
+### دریافت
+
+| سیستم | فایل | محل نصب |
+|---|---|---|
+| ویندوز ۱۰ و ۱۱ (۶۴ بیتی) | [RoozPod-Windows-Setup.exe](https://github.com/da3m0nz/RoozPod/releases/latest/download/RoozPod-Windows-Setup.exe) | `C:\YoRHa Software\RoozPod` |
+| macOS ۱۲ به بعد (Apple Silicon و Intel) | [RoozPod-macOS.pkg](https://github.com/da3m0nz/RoozPod/releases/latest/download/RoozPod-macOS.pkg) | `/Applications/YoRHa Software` |
+
+همهٔ برنامه‌های YoRHa Software در پوشهٔ **YoRHa Software** نصب می‌شوند. نصب در ویندوز به دسترسی مدیر نیاز ندارد و روزپاد به پوشهٔ YoRHa Software در منوی Start اضافه می‌شود؛ حذف از «Settings ← Apps». نسخهٔ بدون نصب هم هست: [ویندوز (zip)](https://github.com/da3m0nz/RoozPod/releases/latest/download/RoozPod-Windows-x64.zip) و [مک (zip)](https://github.com/da3m0nz/RoozPod/releases/latest/download/RoozPod-macOS-Universal.zip). برنامه انتشار نسخهٔ تازه را خودش اطلاع می‌دهد.
+
+### نکتهٔ نصب
+
+برنامه‌های YoRHa Software رایگان‌اند و کدشان عمومی است. ما گواهی پولی امضای دیجیتال نمی‌خریم؛ برای همین بار اولی که فایل نصب را اجرا می‌کنید، سیستم‌عامل هشدار می‌دهد. این طبیعی است: همهٔ نسخه‌ها را GitHub Actions مستقیماً از همین مخزن می‌سازد.
+
+- **ویندوز:** اگر پیام «Windows protected your PC» آمد، روی **More info** و بعد **Run anyway** بزنید.
+- **مک:** اگر پیام داد که فایل نصب «cannot be opened»، روی **Done** بزنید. به **System Settings ← Privacy & Security** بروید، پایین صفحه کنار نام فایل روی **Open Anyway** بزنید و با رمز عبور تأیید کنید.
+
+برای اطمینان از سالم بودن فایل، آن را با `SHA256SUMS.txt` همان نسخه مقایسه کنید.
+
+### امکانات
 
 - **تقویم ماه:** امروز با رنگ فصل، تعطیلات با رنگ قرمز و روزهای دارای یادآور با یک نقطه مشخص‌اند. با انتخاب «میلادی» یا «قمری» در پایین پنجره، روز همان تقویم زیر هر روز شمسی نمایش داده می‌شود. برای جابه‌جایی بین ماه‌ها از دکمه‌ها، چرخ ماوس یا کلیدهای Page Up و Page Down استفاده کنید. کلیدهای جهت روز انتخاب‌شده را جابه‌جا می‌کنند.
 - **کارت روز:** تاریخ شمسی، میلادی و قمری، اعلام تعطیلی و مناسبت‌های روز به تفکیک دسته. تاریخ را می‌توانید به‌صورت متنی یا عددی و با هر سه تقویم کپی کنید.
@@ -49,7 +182,7 @@
   <img src="docs/RoozPod-1.2-pages.png" alt="صفحه‌های روزپاد در حالت روشن و تیره" width="900">
 </p>
 
-## استفاده
+### استفاده
 
 | کار | مک | ویندوز |
 |---|---|---|
@@ -60,7 +193,7 @@
 
 در ویندوز اگر آیکون در بخش آیکون‌های پنهان قرار گرفت، آن را به کنار ساعت بکشید تا همیشه دیده شود.
 
-### اتصال Google Calendar
+#### اتصال Google Calendar
 
 ۱. در نسخهٔ وب Google Calendar به **Settings** بروید و تقویم مورد نظر را از **Settings for my calendars** انتخاب کنید.
 ۲. در بخش **Integrate calendar**، نشانی **Secret address in iCal format** را کپی کنید.
@@ -68,7 +201,7 @@
 
 تا پنج نشانی HTTPS پذیرفته می‌شود و هر نشانی باید در یک سطر باشد. رویدادهای امروز و قرارهای هفت روز آینده حدود هر ۱۵ دقیقه دریافت می‌شوند. نشانی‌ها در مک در Keychain و در ویندوز با DPAPI رمزگذاری و نگهداری می‌شوند. اگر مدیر حساب Google Workspace امکان نشانی خصوصی را بسته باشد، از یک اشتراک iCal دیگر استفاده کنید.
 
-## داده‌ها
+### داده‌ها
 
 - مناسبت‌ها از [Persian Calendar](https://github.com/persian-calendar/events) گرفته شده‌اند. مبنای تقویم رسمی ایران در این نسخه تقویم ۱۴۰۵ مرکز تقویم دانشگاه تهران است و جمعه‌ها تعطیل هفتگی‌اند.
 - تبدیل تاریخ و کبیسه‌ها بر پایهٔ [جدول‌های Persian Calendar](https://github.com/persian-calendar/calendar) است. پس از ۱۴۰۵، تاریخ قمری با برچسب «محاسباتی» و تعطیلات قمری با برچسب «پیش‌بینی‌شده» نمایش داده می‌شوند.
@@ -79,7 +212,7 @@
 
 [منابع و روش دسته‌بندی رویدادها](SOURCES.md)
 
-## ساخت از سورس
+### ساخت از سورس
 
 موتور تقویم با C++ و رابط کاربری با C و Objective-C نوشته شده است. هر دو سیستم یک طراحی مشترک دارند (`src/planner.h` و `src/design.h`) و هیچ کتابخانهٔ رابط کاربری دیگری لازم نیست.
 
@@ -125,8 +258,20 @@ cc -O2 src/core.cpp tests/core.c -o /tmp/roozpod-test -lstdc++ && /tmp/roozpod-t
 
 با هر push، GitHub Actions نسخهٔ ویندوز و مک را از سورس می‌سازد، آزمون‌ها را اجرا می‌کند و از همهٔ صفحه‌ها اسکرین‌شات می‌گیرد. با ساخت برچسب `v*`، نسخهٔ جدید در صفحهٔ Releases منتشر می‌شود.
 
-## مجوز
+#### مجوز
 
 © ۲۰۲۶ YoRHa Software. کد روزپاد تحت [مجوز GPL نسخهٔ ۲](LICENSE) منتشر شده است. داده‌ها و فونت مجوز خودشان را دارند (پوشهٔ `assets`).
 
 </div>
+
+---
+
+<p align="center">
+  <a href="https://github.com/da3m0nz">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset=".github/brand/logo-paper.svg">
+      <img src=".github/brand/logo-ink.svg" alt="YoRHa Software" height="40">
+    </picture>
+  </a>
+</p>
+<p align="center"><sub>Designed by <a href="https://github.com/da3m0nz">Da3m0nZ</a> · Built with <a href="https://github.com/claude">Claude</a> · © 2026 YoRHa Software</sub></p>

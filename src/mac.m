@@ -111,6 +111,8 @@ static void restore_plan(void){
   if(now&&!planner.onboarded)[d setInteger:(NSInteger)now forKey:@"installedCopy"];if(now&&![d objectForKey:@"installedCopy"])[d setInteger:(NSInteger)now forKey:@"installedCopy"];}
  planner.still=[d boolForKey:@"stillBackdrop"];planner.clock2=(int)MAX(0,[d integerForKey:@"clock2"])%(CITY_COUNT+1);planner.clock3=(int)MAX(0,[d integerForKey:@"clock3"])%(CITY_COUNT+1);planner.no_clocks=[d boolForKey:@"hideClocks"];planner.theme=(int)MAX(0,[d integerForKey:@"theme"])%THEME_COUNT;ui_theme=planner.theme;planner.prayer_city=(int)MAX(0,[d integerForKey:@"prayerTimesCity"])%(CITY_COUNT+1);
  planner.login=[NSFileManager.defaultManager fileExistsAtPath:login_file().path];
+ /* Open at login keeps working when the app moves (into /Applications/YoRHa Software, for example). */
+ if(planner.login&&![[NSDictionary dictionaryWithContentsOfURL:login_file()][@"ProgramArguments"] isEqual:@[NSBundle.mainBundle.executablePath]])startup(1);
  NSData *data=[d dataForKey:@"localReminders"];if(data.length==sizeof(reminders))memcpy(reminders,data.bytes,sizeof(reminders));
  reminders_loaded();
  NSData *notes=[d dataForKey:@"notes"];if(notes.length==sizeof(memos)){memcpy(memos,notes.bytes,sizeof(memos));for(int i=0;i<MAX_MEMOS;i++){memos[i].text[MEMO_TEXT-1]=0;memos[i].color&=3;}}
@@ -255,11 +257,11 @@ static void format_memo(int kind){
  NSUInteger ua=[[NSString alloc] initWithBytes:draft_memo length:(NSUInteger)a encoding:NSUTF8StringEncoding].length,ub=[[NSString alloc] initWithBytes:draft_memo length:(NSUInteger)b encoding:NSUTF8StringEncoding].length;
  t.selectedRange=NSMakeRange(ua,ub>ua?ub-ua:0);[t.window makeFirstResponder:t];
 }
-/* «بررسی الان», and «نصب»: the new disk image, downloaded to Downloads with its progress, then opened. */
+/* «بررسی الان», and «نصب»: the new installer package, downloaded to Downloads with its progress, then opened. */
 static void check_update_now(void){[(id)NSApp.delegate performSelector:NSSelectorFromString(@"checkReleaseNow")];}
 static void install_update(void){
- NSURL *url=[NSURL URLWithString:@"https://github.com/da3m0nz/RoozPod/releases/latest/download/RoozPod-macOS.dmg"];
- NSURL *target=[[NSFileManager.defaultManager URLsForDirectory:NSDownloadsDirectory inDomains:NSUserDomainMask].firstObject URLByAppendingPathComponent:@"RoozPod-macOS.dmg"];
+ NSURL *url=[NSURL URLWithString:@"https://github.com/da3m0nz/RoozPod/releases/latest/download/RoozPod-macOS.pkg"];
+ NSURL *target=[[NSFileManager.defaultManager URLsForDirectory:NSDownloadsDirectory inDomains:NSUserDomainMask].firstObject URLByAppendingPathComponent:@"RoozPod-macOS.pkg"];
  NSURLSessionDownloadTask *task=[NSURLSession.sharedSession downloadTaskWithURL:url completionHandler:^(NSURL *file,NSURLResponse *r,NSError *error){
   BOOL ok=!error&&file&&[(NSHTTPURLResponse*)r statusCode]==200;
   if(ok){[NSFileManager.defaultManager removeItemAtURL:target error:nil];ok=[NSFileManager.defaultManager moveItemAtURL:file toURL:target error:nil];}

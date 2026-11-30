@@ -63,5 +63,8 @@ jobs:
         env: {GH_TOKEN: '${{ github.token }}'}
         run: |
           tag="${{ needs.version.outputs.tag }}"
+          (cd dist && sha256sum RoozPod-* > SHA256SUMS.txt && cat SHA256SUMS.txt)
+          # Shared YoRHa Software release notes, with this version's changes from docs/RELEASE.md.
+          sed "s/TAG/$tag/g" .github/RELEASE_TEMPLATE.md | awk -v f=docs/RELEASE.md '/<!-- Edit before publishing. -->/{while((getline l<f)>0)print l;next}1' > notes.md
           gh release create "$tag" dist/* --repo "${{ github.repository }}" --target "${{ github.sha }}" \
-            --title "روزپاد ${tag#v}" --notes-file docs/RELEASE.md
+            --title "RoozPod ${tag#v}" --notes-file notes.md

@@ -58,13 +58,15 @@ jobs:
         shell: pwsh
         run: |
           Start-Process downloads/RoozPod-Windows-Setup.exe -ArgumentList '/S' -Wait
-          $dir = "$env:LOCALAPPDATA\Programs\RoozPod"
-          if (-not (Test-Path "$dir\RoozPod.exe")) { throw "The installer did not install RoozPod.exe" }
+          $dir = "$env:SystemDrive\YoRHa Software\RoozPod"
+          if (-not (Test-Path "$dir\RoozPod.exe")) { throw "The installer did not install RoozPod.exe in $dir" }
+          if (-not (Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\YoRHa Software\RoozPod.lnk")) { throw "No Start menu shortcut in the YoRHa Software folder" }
           $entry = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\RoozPod'
           if ($entry.Publisher -ne "YoRHa Software" -or $entry.DisplayName -ne "RoozPod") { throw "Unexpected entry: $($entry.DisplayName) / $($entry.Publisher)" }
           Start-Process "$dir\Uninstall.exe" -ArgumentList '/S' -Wait
           Start-Sleep 3
           if (Test-Path "$dir\RoozPod.exe") { throw "The uninstaller left RoozPod.exe behind" }
+          if (Test-Path "$env:SystemDrive\YoRHa Software") { throw "The uninstaller left the empty YoRHa Software folder behind" }
       - name: Launch the packaged app
         shell: pwsh
         run: |
@@ -113,6 +115,9 @@ jobs:
           unzip -q downloads/RoozPod-macOS-Universal.zip
           codesign --verify --deep --strict --verbose=2 RoozPod.app
           hdiutil verify downloads/RoozPod-macOS.dmg
+          sudo installer -pkg downloads/RoozPod-macOS.pkg -target /
+          codesign --verify --deep --strict "/Applications/YoRHa Software/RoozPod.app"
+          sudo rm -rf "/Applications/YoRHa Software"
           lipo RoozPod.app/Contents/MacOS/RoozPod -verify_arch arm64 x86_64
           clang -fobjc-arc -dynamiclib -framework Cocoa tools/ci/capture_mac.m -o capture.dylib
           DYLD_INSERT_LIBRARIES="$PWD/capture.dylib" RoozPod.app/Contents/MacOS/RoozPod &
