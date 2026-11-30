@@ -12,6 +12,8 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: {python-version: '3.12'}
+      - name: Persian text reads right to left on GitHub
+        run: python tools/rtl.py --check README.md docs/releases/*.md
       - name: Calendar engine and iCalendar reader
         run: |
           cc -O2 src/core.cpp tests/core.c -o check -lstdc++ -lm && ./check > /dev/null && TZ=Asia/Tehran ./check > /dev/null
@@ -54,19 +56,31 @@ jobs:
           g++ -O1 -c src/core.cpp -o core.o
           gcc tests/subscription_transport.c core.o feed.o duk.o -lwinhttp -lcrypt32 -ladvapi32 -luser32 -o feedcheck.exe
           ./feedcheck.exe "https://raw.githubusercontent.com/${{ github.repository }}/${{ github.sha }}/tests/example.ics"
-      - name: Install, check and uninstall with the installer
+      - name: Install over the previous per-user version, check and uninstall
         shell: pwsh
         run: |
+          # The last per-user release (1.4.5) must be moved to Program Files.
+          Invoke-WebRequest https://github.com/da3m0nz/RoozPod/releases/download/v1.4.5/RoozPod-Windows-Setup.exe -OutFile old-setup.exe
+          Start-Process old-setup.exe -ArgumentList '/S' -Wait
+          $old = "$env:SystemDrive\YoRHa Software\RoozPod"
+          if (-not (Test-Path "$old\RoozPod.exe")) { throw "The previous version did not install" }
+          New-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name RoozPod -Value "`"$old\RoozPod.exe`"" -Force | Out-Null
           Start-Process downloads/RoozPod-Windows-Setup.exe -ArgumentList '/S' -Wait
-          $dir = "$env:SystemDrive\YoRHa Software\RoozPod"
+          $dir = "$env:ProgramFiles\YoRHa Software\RoozPod"
           if (-not (Test-Path "$dir\RoozPod.exe")) { throw "The installer did not install RoozPod.exe in $dir" }
-          if (-not (Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\YoRHa Software\RoozPod.lnk")) { throw "No Start menu shortcut in the YoRHa Software folder" }
-          $entry = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\RoozPod'
+          if (Test-Path "$env:SystemDrive\YoRHa Software") { throw "The previous per-user copy was left behind" }
+          if (Test-Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\RoozPod') { throw "The previous per-user Apps entry was left behind" }
+          $run = (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run').RoozPod
+          if ($run -ne "`"$dir\RoozPod.exe`"") { throw "Open at sign-in still points at $run" }
+          if (-not (Test-Path "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\YoRHa Software\RoozPod.lnk")) { throw "No Start menu shortcut in the YoRHa Software folder" }
+          if (Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\YoRHa Software\RoozPod.lnk") { throw "The per-user Start menu shortcut was left behind" }
+          $entry = Get-ItemProperty 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\RoozPod'
           if ($entry.Publisher -ne "YoRHa Software" -or $entry.DisplayName -ne "RoozPod") { throw "Unexpected entry: $($entry.DisplayName) / $($entry.Publisher)" }
           Start-Process "$dir\Uninstall.exe" -ArgumentList '/S' -Wait
           Start-Sleep 3
           if (Test-Path "$dir\RoozPod.exe") { throw "The uninstaller left RoozPod.exe behind" }
-          if (Test-Path "$env:SystemDrive\YoRHa Software") { throw "The uninstaller left the empty YoRHa Software folder behind" }
+          if (Test-Path "$env:ProgramFiles\YoRHa Software") { throw "The uninstaller left the empty YoRHa Software folder behind" }
+          Remove-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name RoozPod -ErrorAction SilentlyContinue
       - name: Launch the packaged app
         shell: pwsh
         run: |
