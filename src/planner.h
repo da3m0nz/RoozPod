@@ -61,6 +61,7 @@ typedef struct {
  int no_update_check;     /* do not look for new releases */
  int board_alpha,hover_alpha;   /* window opacity steps: 0 100%, 1 90%, 2 80%, 3 70% */
  int still;               /* the theme's backdrop does not move */
+ int confirm_id;          /* a delete button pressed once: it now asks «حذف؟» and a second press deletes */
  bool reduce_motion;      /* the system asks for less motion (set by the backend) */
  int focus,focus_id;      /* part with keyboard focus (-1 none) and its action id, kept across layouts */
  char update_tag[32];     /* newer release found on GitHub, e.g. "v1.2.0" */
@@ -163,9 +164,14 @@ static Part *button(int id,Box b,const char *s,int style){
  p->size=style==PROMINENT?BODY:FOOTNOTE;p->bold=style==PROMINENT||style==TINTED;p->align=CENTER;return p;
 }
 /* A link on the left, its words lined up with the text inside the cards (as the captions are on the right). */
-static Part *edge_link(int id,int y,const char *label){Part *b=button(id,box(MARGIN+INSET,y,110,26),label,LINK);b->align=TRAILING;return b;}
+static Part *edge_link(int id,int y,const char *label){Part *b=button(id,box(MARGIN+INSET,y-3,110,32),label,LINK);b->align=TRAILING;return b;}
 static Part *icon_button(int id,Box b,int glyph,const char *label){
  Part *p=button(id,b,label,ICON_BUTTON);p->glyph=glyph;return p;
+}
+/* A delete button that asks first: pressed once it becomes «حذف؟», pressed again it deletes. */
+static Part *delete_button(int id,Box b,const char *label){
+ if(planner.confirm_id==id){Part *p=button(id,box(b.x,b.y,58,b.h),"حذف؟",DANGER);snprintf(p->text,sizeof(p->text),"حذف؟");return p;}
+ Part *p=icon_button(id,b,ICON_TRASH,label);p->role=RED;return p;
 }
 static void card(Box b){add(CARD,0,b);}
 static void rule(int y){add(RULE,0,box(MARGIN+INSET,y,CONTENT-INSET,1));}
@@ -676,7 +682,7 @@ static int memos_page(unsigned mask,int y){
   /* Actions: on the desktop or not, edit, delete. */
   button(MEMO_PIN_FIRST+ids[k],box(WIDTH-MARGIN-INSET-150,y,150,28),m->pinned?"برداشتن از دسکتاپ":"روی دسکتاپ",TINTED);
   button(MEMO_EDIT_FIRST+ids[k],box(WIDTH-MARGIN-INSET-150-8-70,y,70,28),"ویرایش",PLAIN);
-  Part *del=icon_button(MEMO_DELETE_FIRST+ids[k],box(MARGIN+8,y-2,32,32),ICON_TRASH,"حذف یادداشت");del->role=RED;
+  delete_button(MEMO_DELETE_FIRST+ids[k],box(MARGIN+8,y-2,32,32),"حذف یادداشت");
   y=top+h+58+10;
  }
  if(n>PER_PAGE){char more[96],fa[160];snprintf(more,sizeof(more),"صفحهٔ %d از %d ـ بعدی",v->memo_page+1,(n+PER_PAGE-1)/PER_PAGE);persian_text(more,fa,sizeof(fa));
@@ -862,10 +868,10 @@ static int notes_page(unsigned mask,int y){
  int ids[MAX_REMINDERS],n=0;
  for(int i=0;i<MAX_REMINDERS;i++)if(reminders[i].title[0])ids[n++]=i;
  section(&y,"یادآورهای ذخیره‌شده");
- if(!n){
-  card(box(MARGIN,y,CONTENT,ROW));
-  text(box(MARGIN+INSET,y,CONTENT-2*INSET,ROW),"هنوز یادآوری ندارید.",FOOTNOTE,REGULAR,MUTED,LEADING);
-  y+=ROW;
+ if(!n){   /* empty: say what to do next */
+  int top=y;card(box(MARGIN,y,CONTENT,0));int ci=planner.count-1;y+=12;
+  Part *t=wrapped(MARGIN+INSET,y,CONTENT-2*INSET,"هنوز یادآوری ندارید؛ عنوان و ساعت را بالا بنویسید و «افزودن یادآور» را بزنید.",FOOTNOTE,MUTED);
+  y+=t->bounds.h+12;planner.parts[ci].bounds.h=y-top;
  }else{
  enum { PER_PAGE=3 };
  if(v->note_page*PER_PAGE>=n)v->note_page=0;
@@ -879,7 +885,7 @@ static int notes_page(unsigned mask,int y){
   snprintf(raw,sizeof(raw),"%s ـ %02d:%02d ـ %s%s%s",date,r->minute/60,r->minute%60,repeats[r->repeat],lead?" ـ هشدار ":"",lead?leads[lead]:"");persian_text(raw,when,sizeof(when));
   text(box(MARGIN+INSET+44,y+6,CONTENT-2*INSET-44,24),r->title,BODY,BOLD,INK,LEADING);
   text(box(MARGIN+INSET+44,y+30,CONTENT-2*INSET-44,18),when,CAPTION,REGULAR,MUTED,LEADING);
-  Part *del=icon_button(DELETE_FIRST+ids[k],box(MARGIN+8,y+11,32,32),ICON_TRASH,"حذف یادآور");del->role=RED;
+  delete_button(DELETE_FIRST+ids[k],box(MARGIN+8,y+11,32,32),"حذف یادآور");
   y+=54;
  }
  if(n>PER_PAGE){

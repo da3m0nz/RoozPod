@@ -326,7 +326,7 @@ static void refresh_field_brush(HDC target){
    cross-fade with a short slide in the direction of travel while the window
    height eases to its new size. Frames only blend the two images, so the
    animation keeps up with the screen. */
-enum { PAGE_MS=280 };
+enum { PAGE_MS=200 };   /* interaction feedback stays within 200 ms */
 static uint32_t *trans_bits,*trans_next;static int trans_w,trans_h,trans_from_height,next_w,next_h,trans_dir;static DWORD trans_start;
 static float transition_ease(void){
  if(!trans_bits)return 1;float t=(GetTickCount()-trans_start)/(float)PAGE_MS;if(t>1)t=1;

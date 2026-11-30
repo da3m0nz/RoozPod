@@ -10,6 +10,7 @@
 #define ROOZPOD_THEME_H
 #include <stdbool.h>
 #include "core.h"
+#include <math.h>
 
 static int with_alpha(int rgb,int a){if(a<=0)a=1;if(a>=255)return rgb&0xffffff;return (int)(((unsigned)a<<24)|((unsigned)rgb&0xffffff));}
 static int opacity_of(int color){unsigned a=((unsigned)color>>24)&255;return a?(int)a:255;}
@@ -83,6 +84,18 @@ static Palette season_palette(int season,bool dark){
    design.h, the backdrop and the panels. */
 enum { THEME_SEASON, THEME_MINIMAL, THEME_GLASS, THEME_STARRY, THEME_MEADOW, THEME_YORHA, THEME_NEON, THEME_VICE, THEME_COUNT };   /* NEON is «رترو» */
 static int ui_theme;   /* the chosen theme, set by the backend */
+/* Contrast between two colours, 1 to 21, as WCAG measures it. */
+static double channel_light(int c){double v=c/255.0;return v<=.04045?v/12.92:pow((v+.055)/1.055,2.4);}
+static double luminance(int rgb){return .2126*channel_light((rgb>>16)&255)+.7152*channel_light((rgb>>8)&255)+.0722*channel_light(rgb&255);}
+static double contrast_ratio(int a,int b){double x=luminance(a&0xffffff),y=luminance(b&0xffffff);return x>y?(x+.05)/(y+.05):(y+.05)/(x+.05);}
+/* A colour with an opacity (top byte, 0 opaque) laid over another. */
+static int layer_over(int top,int under){unsigned op=((unsigned)top>>24)&255;return op?mix_color(under&0xffffff,top&0xffffff,op/255.f):top&0xffffff;}
+/* `fg` moved toward `toward` in small steps until it reaches `min` against both backgrounds. */
+static int readable(int fg,int bg1,int bg2,int toward,double min){
+ int c=fg&0xffffff;
+ for(int k=1;k<=20&&(contrast_ratio(c,bg1)<min||contrast_ratio(c,bg2)<min);k++)c=mix_color(fg&0xffffff,toward,k*.05f);
+ return c;
+}
 static Palette theme_palette(int theme,int season,bool dark){
  Palette p=season_palette(season,dark);p.theme=theme<0||theme>=THEME_COUNT?0:theme;
  #define SET(paper_,ink_,muted_,faint_,accent_,on_) do{p.paper=paper_;p.ink=ink_;p.muted=muted_;p.faint=faint_;p.accent=accent_;p.onAccent=on_;}while(0)
@@ -117,6 +130,14 @@ static Palette theme_palette(int theme,int season,bool dark){
   break;
  }
  #undef SET
+ /* Readable in every theme (WCAG AA, as the ui-design rules ask): text colours are moved toward the ink,
+    keeping their hue, until they stand out enough from both the page and a card on it. */
+ {int card=layer_over(p.glass,p.paper);
+  p.muted=readable(p.muted,p.paper,card,p.ink,4.5);
+  p.accent=readable(p.accent,p.paper,card,p.ink,4.5);
+  p.red=readable(p.red,p.paper,card,p.ink,4.5);
+  p.faint=readable(p.faint,p.paper,card,p.ink,3.0);
+  if(contrast_ratio(p.onAccent,p.accent)<4.5)p.onAccent=contrast_ratio(0xffffff,p.accent)>=contrast_ratio(p.paper,p.accent)?0xffffff:p.paper;}
  p.tint=with_alpha(p.accent,dark?60:40);p.redTint=with_alpha(p.red,dark?50:30);
  return p;
 }

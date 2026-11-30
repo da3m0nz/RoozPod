@@ -116,6 +116,10 @@ static bool planner_field_changed(int id){return id==QUERY_FIELD||id==DATE_FIELD
 static void planner_action(Platform p,int id,unsigned mask){
  Planner *v=&planner;
  feedback("");
+ /* Deleting asks first (the ui-design rules: confirm what cannot be undone). */
+ bool deleting=(id>=DELETE_FIRST&&id<DELETE_FIRST+MAX_REMINDERS)||(id>=MEMO_DELETE_FIRST&&id<MEMO_DELETE_FIRST+MAX_MEMOS);
+ if(deleting&&v->confirm_id!=id){v->confirm_id=id;return;}
+ v->confirm_id=0;
  if(id==GO_SETTINGS)open_page(GENERAL);
  else if(id>=TAB_MONTH&&id<=TAB_CONVERT)open_page(MONTH+id-TAB_MONTH);
  else if(id==GO_BACK){int parent=parent_page(v->page);v->city_pick=0;open_page(parent<0?MONTH:parent);}
