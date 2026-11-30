@@ -64,6 +64,8 @@ jobs:
           Start-Process old-setup.exe -ArgumentList '/S' -Wait
           $old = "$env:SystemDrive\YoRHa Software\RoozPod"
           if (-not (Test-Path "$old\RoozPod.exe")) { throw "The previous version did not install" }
+          $runKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+          if (-not (Test-Path $runKey)) { New-Item $runKey | Out-Null }  # missing on some runners
           New-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name RoozPod -Value "`"$old\RoozPod.exe`"" -Force | Out-Null
           Start-Process downloads/RoozPod-Windows-Setup.exe -ArgumentList '/S' -Wait
           $dir = "$env:ProgramFiles\YoRHa Software\RoozPod"
