@@ -34,10 +34,17 @@ static Box box(int x,int y,int w,int h){return (Box){x,y,w,h};}
 static bool inside(Box b,int x,int y){return x>=b.x&&y>=b.y&&x<b.x+b.w&&y<b.y+b.h;}
 
 /* ---------- theme art ---------- */
-/* Each theme's backdrop is painted once per size, in device pixels, then kept. */
+/* Each theme's backdrop has a still layer, painted once per size in device pixels
+   and kept, and a moving layer drawn over a copy of it for each frame. Where
+   nothing moves (the hover card, notices, the theme thumbnails) both are shown
+   at time 0. */
+static float art_time=-1;   /* seconds into the motion of the next backdrop drawn; below 0 it stays still */
 static uint32_t art_seed;
 static float art_rand(void){art_seed=art_seed*1664525u+1013904223u;return (float)((art_seed>>8)&0xffff)/65535.f;}
 static void art_fill(Raster *r,int rgb){for(int i=0;i<r->w*r->h;i++)r->px[i]=(uint32_t)rgb&0xffffff;}
+/* The paper laid over a theme's art so text stays easy to read; moving parts are drawn through it. */
+static int art_paper;static float art_mist;
+static int art_tone(int rgb){return (int)(((unsigned)rgb&0xff000000u)|(unsigned)mix_color(rgb&0xffffff,art_paper,art_mist));}
 /* A vertical gradient through three colours, the middle one at `mid` (0..1). */
 static void art_gradient(Raster *r,int top,int middle,int bottom,float mid){
  for(int y=0;y<r->h;y++){float t=(float)y/(r->h>1?r->h-1:1);
@@ -52,13 +59,72 @@ static void art_glow(Raster *r,float cx,float cy,float radius,int rgb,float stre
   float a=strength*expf(-2.6f*d);if(a>.003f)raster_blend(r,x,y,rgb,a);}
 }
 static void art_disc(Raster *r,float cx,float cy,float radius,int rgb){raster_round_rect(r,cx-radius,cy-radius,2*radius,2*radius,radius,rgb);}
-/* Paper over the art, so text stays easy to read. */
 static void art_veil(Raster *r,int paper,float amount){
+ if(amount<=0)return;
  for(int i=0;i<r->w*r->h;i++)r->px[i]=(uint32_t)mix_color((int)(r->px[i]&0xffffff),paper,amount);
 }
 static void art_grain(Raster *r,int amount){
  for(int i=0;i<r->w*r->h;i++){int n=(int)(art_rand()*2*amount)-amount;uint32_t c=r->px[i];int out=0;
   for(int k=0;k<24;k+=8){int v=(int)((c>>k)&255)+n;out|=(v<0?0:v>255?255:v)<<k;}r->px[i]=(uint32_t)out;}
+}
+/* Smooth noise, 0..1, that changes slowly when `t` runs. */
+static float art_hash(int x,int y){uint32_t h=(uint32_t)x*374761393u+(uint32_t)y*668265263u;h=(h^(h>>13))*1274126177u;h^=h>>16;return (float)(h&0xffff)/65535.f;}
+static float art_noise(float x,float y){
+ float fx=floorf(x),fy=floorf(y),tx=x-fx,ty=y-fy;int xi=(int)fx,yi=(int)fy;tx=tx*tx*(3-2*tx);ty=ty*ty*(3-2*ty);
+ float a=art_hash(xi,yi),b=art_hash(xi+1,yi),c=art_hash(xi,yi+1),d=art_hash(xi+1,yi+1);
+ return a+(b-a)*tx+(c-a)*ty+(a-b-c+d)*tx*ty;
+}
+static float art_fbm(float x,float y){return .55f*art_noise(x,y)+.3f*art_noise(2.03f*x+17.1f,2.03f*y+9.2f)+.15f*art_noise(4.1f*x+31.7f,4.1f*y+3.3f);}
+static float art_flow(float x,float y,float t){
+ float a=art_fbm(x+t*.05f,y+t*.02f),b=art_fbm(x-t*.03f+43.f,y+t*.04f+11.f),k=.5f+.5f*sinf(t*.25f);
+ return a+(b-a)*k;
+}
+static float art_clamp(float v){return v<0?0:v>1?1:v;}
+/* Light of a colour at a strength, for adding to the picture. */
+static uint32_t art_light(int rgb,float a){
+ if(a<=0)return 0;if(a>1)a=1;
+ return ((uint32_t)(((rgb>>16)&255)*a)<<16)|((uint32_t)(((rgb>>8)&255)*a)<<8)|(uint32_t)((rgb&255)*a);
+}
+/* A coarse picture, one sample every `step` device pixels, for soft fields that move:
+   filled per sample, then spread smoothly over the raster. */
+typedef struct {uint32_t *px;int w,h;float step;} Coarse;
+static Coarse art_coarse(Raster *r,float step){
+ static uint32_t *buf;static size_t cap;
+ Coarse c={0,(int)(r->w/step)+2,(int)(r->h/step)+2,step};size_t n=(size_t)c.w*c.h;
+ if(n>cap){free(buf);buf=(uint32_t*)malloc(n*4);cap=buf?n:0;}
+ c.px=buf;if(!buf)c.w=c.h=0;return c;
+}
+/* Replaces the raster with the coarse picture, or with `add` adds it as light; `grain`
+   scatters film grain. Soft fields are worked out once per `block` square of pixels. */
+static void art_spread(Raster *r,Coarse c,bool add,int grain,int block){
+ if(!c.px)return;if(block<1)block=1;
+ static int *cols;static uint32_t *weights;static int cap;
+ int bw=(r->w+block-1)/block;
+ if(bw>cap){free(cols);free(weights);cols=(int*)malloc(bw*sizeof(int));weights=(uint32_t*)malloc(bw*4);cap=cols&&weights?bw:0;if(!cap)return;}
+ for(int bx=0;bx<bw;bx++){float f=(bx*block+.5f*(block-1))/c.step;int i=(int)f;if(i>c.w-2)i=c.w-2;cols[bx]=i;uint32_t w=(uint32_t)((f-i)*256);weights[bx]=w>256?256:w;}
+ #define ART_MIX(a,b,w) (((((a)&0xff00ffu)*(256-(w))+((b)&0xff00ffu)*(w))>>8&0xff00ffu)|((((a)&0xff00u)*(256-(w))+((b)&0xff00u)*(w))>>8&0xff00u))
+ for(int y0=0;y0<r->h;y0+=block){
+  float f=(y0+.5f*(block-1))/c.step;int j=(int)f;if(j>c.h-2)j=c.h-2;uint32_t wy=(uint32_t)((f-j)*256);if(wy>256)wy=256;
+  const uint32_t *r0=c.px+(size_t)j*c.w,*r1=r0+c.w;int rows=r->h-y0<block?r->h-y0:block;
+  for(int bx=0;bx<bw;bx++){
+   int i=cols[bx];uint32_t wx=weights[bx];
+   uint32_t top=ART_MIX(r0[i],r0[i+1],wx),bottom=ART_MIX(r1[i],r1[i+1],wx),v=ART_MIX(top,bottom,wy);
+   if(add&&!v)continue;
+   int n=0;if(grain){uint32_t h=((uint32_t)bx*73856093u^(uint32_t)y0*19349663u)*2654435761u;n=(int)(((h>>24)*(uint32_t)(2*grain+1))>>8)-grain;}
+   int x0=bx*block,cols_n=r->w-x0<block?r->w-x0:block;
+   uint32_t grained=v;   /* the grain, added to or taken from each channel without overflow */
+   if(n>0){uint32_t k=(uint32_t)n*0x010101u,rb=(v&0xff00ffu)+(k&0xff00ffu),g=(v&0xff00u)+(k&0xff00u);
+    if(rb&0x100u)rb|=0xffu;if(rb&0x1000000u)rb|=0xff0000u;if(g&0x10000u)g|=0xff00u;grained=(rb&0xff00ffu)|(g&0xff00u);}
+   else if(n<0){uint32_t inv=~v&0xffffffu,k=(uint32_t)(-n)*0x010101u,rb=(inv&0xff00ffu)+(k&0xff00ffu),g=(inv&0xff00u)+(k&0xff00u);
+    if(rb&0x100u)rb|=0xffu;if(rb&0x1000000u)rb|=0xff0000u;if(g&0x10000u)g|=0xff00u;grained=~((rb&0xff00ffu)|(g&0xff00u))&0xffffffu;}
+   for(int yy=0;yy<rows;yy++){uint32_t *out=r->px+(size_t)(y0+yy)*r->w+x0;
+    for(int xx=0;xx<cols_n;xx++){
+     if(add){uint32_t o=out[xx],sum=(o&0xff00ffu)+(v&0xff00ffu),g=(o&0xff00u)+(v&0xff00u);
+      if(sum&0x100u)sum|=0xffu;if(sum&0x1000000u)sum|=0xff0000u;if(g&0x10000u)g|=0xff00u;out[xx]=(sum&0xff00ffu)|(g&0xff00u);}
+     else out[xx]=grained;}}
+  }
+ }
+ #undef ART_MIX
 }
 /* Brush strokes that follow swirling currents, as in The Starry Night. */
 static void art_swirls(Raster *r,float u,float x0,float y0,float x1,float y1,const int *colors,int ncolors,int count,float length){
@@ -85,138 +151,258 @@ static void art_palm(Raster *r,float u,float bx,float by,float h,float lean,int 
  for(int f=0;f<8;f++){float a=-2.9f+f*.75f,len=h*.42f,px=x,py=y;
   for(int k=1;k<=10;k++){float t=k/10.f,qx=x+cosf(a)*len*t,qy=y+sinf(a)*len*t+len*.55f*t*t;raster_line(r,px,py,qx,qy,(3.2f-2*t)*u,rgb);px=qx;py=qy;}}
 }
-static void paint_art(Raster *r,Palette p,float u){
- int W=r->w,H=r->h;art_seed=1234567u+p.theme*7919u+p.dark*31u;
+/* A cumulus cloud of overlapping discs, with a shaded underside. */
+static void art_cloud(Raster *r,float cx,float cy,float s,int shade,int white,uint32_t seed){
+ art_seed=seed;
+ for(int pass=0;pass<2;pass++)for(int k=0;k<12;k++){float a=k/12.f*3.14159f,rx=cx+cosf(a)*46*s*(k%2?1:.7f),ry=cy-sinf(a)*18*s,rad=(14+art_rand()*12)*s;
+  art_disc(r,rx+(pass?0:3*s),ry+(pass?0:6*s),rad,pass?white:shade);}
+ raster_round_rect(r,cx-50*s,cy-4*s,100*s,22*s,11*s,white);
+}
+/* A streak of light with a fading tail, from (x,y) back along (dx,dy). */
+static void art_streak(Raster *r,float x,float y,float dx,float dy,float length,float width,int rgb,float strength){
+ for(int k=0;k<10;k++){float a=k/10.f,b=(k+1)/10.f;
+  raster_line(r,x-dx*length*a,y-dy*length*a,x-dx*length*b,y-dy*length*b,width*(1-a*.6f),with_alpha(rgb,(int)(255*strength*(1-a))));}
+}
+/* How much paper is laid over each theme's art. */
+static float theme_mist(Palette p){
  switch(p.theme){
- case THEME_MINIMAL:art_fill(r,p.paper);return;
- case THEME_GLASS:{
-  art_fill(r,p.paper);
+ case THEME_STARRY:return p.dark?.6f:.4f;
+ case THEME_MEADOW:return p.dark?.45f:.28f;
+ case THEME_NEON:return p.dark?.18f:.26f;
+ case THEME_VICE:return p.dark?.4f:.3f;
+ default:return 0;
+ }
+}
+/* stage 0 paints the still layer; stage 1 the moving one over it, `t` seconds in. */
+static void paint_art(Raster *r,Palette p,float u,int stage,float t){
+ int W=r->w,H=r->h;art_seed=1234567u+p.theme*7919u+p.dark*31u+stage*104729u;
+ art_paper=p.paper;art_mist=theme_mist(p);
+ if(!stage)art_fill(r,p.paper);
+ switch(p.theme){
+ case THEME_MINIMAL:   /* a dot grid stirred by two ripples that cross */
+  if(!stage){art_fill(r,p.paper);return;}
+  {float gap=18*u,ax=W*(.2f+.06f*sinf(t*.1f)),ay=H*.2f,bx=W*.82f,by=H*(.8f+.04f*sinf(t*.13f));
+   for(float y=gap*.5f;y<H;y+=gap)for(float x=gap*.5f;x<W;x+=gap){
+    float d1=sqrtf((x-ax)*(x-ax)+(y-ay)*(y-ay))/u,d2=sqrtf((x-bx)*(x-bx)+(y-by)*(y-by))/u;
+    float h=.5f*(sinf(d1*.09f-t*1.4f)+sinf(d2*.075f-t*1.1f));
+    art_disc(r,x,y,(.85f+.55f*h)*u,with_alpha(p.muted,(int)((p.dark?85:75)+(p.dark?65:55)*h)));}}
+  return;
+ case THEME_GLASS:{   /* clouds of colour drifting under film grain */
+  if(!stage)return;
   static const int light[]={0x7fd1ff,0xb59cff,0xff9ec7,0x8cf5d2},deep[]={0x2b6cff,0x8a2be2,0xff3d8b,0x00c2a8};
   static const float spot[][3]={{.12f,.08f,.62f},{.92f,.32f,.55f},{.18f,.70f,.62f},{.86f,.96f,.60f}};
-  for(int k=0;k<4;k++)art_glow(r,spot[k][0]*W,spot[k][1]*H,spot[k][2]*W,p.dark?deep[k]:light[k],p.dark?.62f:.85f);
-  art_grain(r,3);return;}
+  float cx[4],cy[4],rad[4];
+  for(int k=0;k<4;k++){cx[k]=(spot[k][0]+.14f*sinf(t*(.11f+.03f*k)+k*1.7f))*W;cy[k]=spot[k][1]*H+.12f*W*cosf(t*(.09f+.02f*k)+k);
+   rad[k]=spot[k][2]*W*(1+.08f*sinf(t*.2f+k));}
+  Coarse c=art_coarse(r,5*u);
+  for(int j=0;j<c.h;j++)for(int i=0;i<c.w;i++){float x=i*c.step,y=j*c.step;int col=p.paper;
+   for(int k=0;k<4;k++){float d=((x-cx[k])*(x-cx[k])+(y-cy[k])*(y-cy[k]))/(rad[k]*rad[k]);
+    float a=(p.dark?.62f:.85f)*expf(-2.6f*d);if(a>.003f)col=mix_color(col,p.dark?deep[k]:light[k],a);}
+   c.px[j*c.w+i]=(uint32_t)col;}
+  art_spread(r,c,false,3,(int)u);
+  return;}
  case THEME_STARRY:
   if(p.dark){
-   art_gradient(r,0x0a1838,0x15306b,0x0f2452,.55f);
-   static const int blues[]={0x2a56a8,0x3f74c9,0x6fa0e0,0x1b3b7a,0x5a8ad6,0xc9dbf2};
-   art_swirls(r,u,0,0,1,.8f,blues,6,W*H/(int)(230*u*u),3.2f);
-   art_glow(r,.9f*W,.035f*H,26*u,0xf8d84a,.45f);art_disc(r,.9f*W,.035f*H,13*u,0xf8d84a);art_disc(r,.9f*W+5*u,.035f*H-4*u,12*u,0x10265a);
-   for(int s=0;s<6;s++){float sx=(.06f+.82f*art_rand())*W,sy=(.16f+.36f*art_rand())*H;
-    art_glow(r,sx,sy,18*u,0xf6d55c,.22f);art_disc(r,sx,sy,2.4f*u,0xfffbe0);}
-   for(int k=0;k<W;k+=(int)u){float t=(float)k/W,hy=H*(.88f-.05f*sinf(t*7));for(int y=(int)hy;y<H;y++)raster_blend(r,k,y,0x0c1a3a,.95f);}
-   for(int w=0;w<26;w++){float wx=(.35f+.6f*art_rand())*W,wy=H*(.9f+.07f*art_rand());raster_round_rect(r,wx,wy,3*u,3*u,u,0xf6d55c);}
-   art_cypress(r,u,.12f*W,(float)H,.55f*H,0x07130e);
-   art_veil(r,p.paper,.6f);
+   if(!stage){
+    art_gradient(r,0x0a1838,0x15306b,0x0f2452,.55f);
+    static const int blues[]={0x2a56a8,0x3f74c9,0x6fa0e0,0x1b3b7a,0x5a8ad6,0xc9dbf2};
+    art_swirls(r,u,0,0,1,.8f,blues,6,W*H/(int)(230*u*u),3.2f);
+    art_glow(r,.9f*W,.035f*H,26*u,0xf8d84a,.45f);art_disc(r,.9f*W,.035f*H,13*u,0xf8d84a);art_disc(r,.9f*W+5*u,.035f*H-4*u,12*u,0x10265a);
+    for(int k=0;k<W;k+=(int)u){float x=(float)k/W,hy=H*(.88f-.05f*sinf(x*7));for(int y=(int)hy;y<H;y++)raster_blend(r,k,y,0x0c1a3a,.95f);}
+    for(int w=0;w<26;w++){float wx=(.35f+.6f*art_rand())*W,wy=H*(.9f+.07f*art_rand());raster_round_rect(r,wx,wy,3*u,3*u,u,0xf6d55c);}
+    art_cypress(r,u,.12f*W,(float)H,.55f*H,0x07130e);
+    art_veil(r,p.paper,art_mist);return;}
+   /* Stars that breathe, small ones twinkling, and now and then a shooting star. */
+   art_seed=4242u;
+   for(int s=0;s<6;s++){float sx=(.06f+.82f*art_rand())*W,sy=(.16f+.36f*art_rand())*H,ph=art_rand()*6.28f,b=.75f+.25f*sinf(t*1.3f+ph);
+    art_glow(r,sx,sy,18*u*(.85f+.2f*b),art_tone(0xf6d55c),.26f*b);art_disc(r,sx,sy,2.4f*u,art_tone(0xfffbe0));}
+   for(int s=0;s<50;s++){float x=art_rand()*W,y=art_rand()*.6f*H,ph=art_rand()*6.28f,sp=.8f+art_rand()*2,a=.5f+.5f*sinf(t*sp+ph);
+    if(a>.2f)art_disc(r,x,y,(.5f+.6f*a)*u,with_alpha(art_tone(0xfffbe0),(int)(220*a)));}
+   {float period=7.f,phase=fmodf(t,period)/1.1f;int n=(int)(t/period);
+    if(phase<1){float x0=(.35f+.55f*art_hash(n,7))*W,y0=(.04f+.22f*art_hash(n,11))*H,dx=-.86f,dy=.5f,go=phase*.5f*W;
+     art_streak(r,x0+dx*go,y0+dy*go,dx,dy,70*u*(phase<.2f?phase/.2f:1),1.6f*u,art_tone(0xfff6d8),phase>.8f?(1-phase)/.2f:1);}}
   }else{
-   art_gradient(r,0xb9d1f2,0xdbe7f8,0xe9c85a,.66f);
-   static const int sky[]={0x9fbfe9,0xbcd3f2,0x7da7e0,0xe9f1fb,0x6b98d8};
-   art_swirls(r,u,0,0,1,.62f,sky,5,W*H/(int)(170*u*u),3.f);
-   static const int wheat[]={0xe8c14f,0xd49a2e,0xf1d77a,0xc9892a};
-   for(int n=0;n<W*H/(int)(260*u*u);n++){float x=art_rand()*W,y=(.66f+.34f*art_rand())*H,a=-1.3f+art_rand()*.5f;
-    raster_line(r,x,y,x+cosf(a)*9*u,y+sinf(a)*9*u,1.6f*u,with_alpha(wheat[n%4],200));}
-   art_glow(r,.2f*W,.1f*H,46*u,0xffe066,.7f);art_disc(r,.2f*W,.1f*H,18*u,0xffe680);
-   for(int k=1;k<4;k++)raster_outline(r,.2f*W-(18+k*9)*u,.1f*H-(18+k*9)*u,2*(18+k*9)*u,2*(18+k*9)*u,(18+k*9)*u,1.6f*u,with_alpha(0xf3c94a,170-k*35));
-   art_cypress(r,u,.88f*W,(float)H,.5f*H,0x1f3b2a);
-   art_veil(r,p.paper,.4f);
+   if(!stage){
+    art_gradient(r,0xb9d1f2,0xdbe7f8,0xe9c85a,.66f);
+    static const int sky[]={0x9fbfe9,0xbcd3f2,0x7da7e0,0xe9f1fb,0x6b98d8};
+    art_swirls(r,u,0,0,1,.62f,sky,5,W*H/(int)(170*u*u),3.f);
+    static const int wheat[]={0xe8c14f,0xd49a2e,0xf1d77a,0xc9892a};
+    for(int n=0;n<W*H/(int)(260*u*u);n++){float x=art_rand()*W,y=(.66f+.34f*art_rand())*H,a=-1.3f+art_rand()*.5f;
+     raster_line(r,x,y,x+cosf(a)*9*u,y+sinf(a)*9*u,1.6f*u,with_alpha(wheat[n%4],200));}
+    art_glow(r,.2f*W,.1f*H,46*u,0xffe066,.7f);art_disc(r,.2f*W,.1f*H,18*u,0xffe680);
+    art_cypress(r,u,.88f*W,(float)H,.5f*H,0x1f3b2a);
+    art_veil(r,p.paper,art_mist);return;}
+   /* Rings of light leaving the sun, and gusts of wind running through the wheat. */
+   for(int k=0;k<3;k++){float f=fmodf(k/3.f+t*.08f,1),rr=(20+40*f)*u;
+    raster_outline(r,.2f*W-rr,.1f*H-rr,2*rr,2*rr,rr,1.6f*u,with_alpha(art_tone(0xf3c94a),(int)(190*(1-f)*(f<.15f?f/.15f:1))));}
+   Coarse c=art_coarse(r,5*u);float front=fmodf(t*.11f,1.7f)-.35f;
+   for(int j=0;j<c.h;j++)for(int i=0;i<c.w;i++){float x=i*c.step/W,y=j*c.step/H;uint32_t v=0;
+    if(y>.6f){float g=x-front+(y-.66f)*.9f,a=expf(-g*g/.03f)*art_clamp((y-.6f)/.1f)*(.5f+.5f*art_noise(x*14-t*.8f,y*20));
+     v=art_light(0xfff0b0,a*.13f*(1-art_mist));}
+    c.px[j*c.w+i]=v;}
+   art_spread(r,c,true,0,(int)u);
   }
   return;
- case THEME_MEADOW:
-  if(p.dark){
-   art_gradient(r,0x0a1e30,0x163d55,0x1d4a60,.55f);
-   for(int s=0;s<120;s++){float sx=art_rand()*W,sy=art_rand()*.6f*H;art_disc(r,sx,sy,(.6f+art_rand())*u,with_alpha(0xffffff,120+(int)(art_rand()*120)));}
-  }else art_gradient(r,0x5fb6ea,0xa9dcf5,0xdff3fb,.5f);
-  {static const float cloud[][3]={{.2f,.05f,.8f},{.62f,.025f,.55f},{.1f,.6f,.9f},{.85f,.66f,.75f}};
-   for(int c=0;c<4;c++){float cx=cloud[c][0]*W,cy=cloud[c][1]*H,s=cloud[c][2]*u;
-    int shade=p.dark?0x223f52:0xd6e4ef,white=p.dark?0x35596e:0xffffff;
-    for(int pass=0;pass<2;pass++)for(int k=0;k<12;k++){float a=k/12.f*3.14159f,rx=cx+cosf(a)*46*s*(k%2?1:.7f),ry=cy-sinf(a)*18*s,rad=(14+art_rand()*12)*s;
-     art_disc(r,rx+(pass?0:3*s),ry+(pass?0:6*s),rad,pass?white:shade);}
-    raster_round_rect(r,cx-50*s,cy-4*s,100*s,22*s,11*s,p.dark?0x35596e:0xffffff);}}
-  {static const int light[]={0xa7d276,0x7fb85b,0x5e9a43},deep[]={0x1f3d2c,0x183324,0x122a1c};
+ case THEME_MEADOW:{
+  static const float cloud[][3]={{.2f,.05f,.8f},{.62f,.025f,.55f},{.1f,.6f,.9f},{.85f,.66f,.75f}};
+  int shade=p.dark?0x223f52:0xd6e4ef,white=p.dark?0x35596e:0xffffff;
+  if(!stage){
+   if(p.dark){
+    art_gradient(r,0x0a1e30,0x163d55,0x1d4a60,.55f);
+    for(int s=0;s<120;s++){float sx=art_rand()*W,sy=art_rand()*.6f*H;art_disc(r,sx,sy,(.6f+art_rand())*u,with_alpha(0xffffff,120+(int)(art_rand()*120)));}
+   }else art_gradient(r,0x5fb6ea,0xa9dcf5,0xdff3fb,.5f);
+   for(int c=2;c<4;c++)art_cloud(r,cloud[c][0]*W,cloud[c][1]*H,cloud[c][2]*u,shade,white,77u+c);
+   static const int light[]={0xa7d276,0x7fb85b,0x5e9a43},deep[]={0x1f3d2c,0x183324,0x122a1c};
    for(int layer=0;layer<3;layer++){float base=(.74f+layer*.08f)*H,amp=(18-layer*4)*u,freq=2.f+layer*1.3f;
-    for(int x=0;x<W;x++){int top=(int)(base+amp*sinf((float)x/W*freq*3.14159f+layer));for(int y=top<0?0:top;y<H;y++)r->px[y*W+x]=(uint32_t)(p.dark?deep[layer]:light[layer]);}}}
-  if(p.dark)for(int f=0;f<34;f++){float fx=art_rand()*W,fy=(.6f+.38f*art_rand())*H;art_glow(r,fx,fy,7*u,0xd9f27a,.7f);art_disc(r,fx,fy,1.4f*u,0xf4ffb0);}
-  else for(int f=0;f<90;f++){static const int petals[]={0xffffff,0xffe066,0xff9ec7};float fx=art_rand()*W,fy=(.86f+.14f*art_rand())*H;art_disc(r,fx,fy,1.7f*u,petals[f%3]);}
-  art_veil(r,p.paper,p.dark?.45f:.28f);
-  return;
+    for(int x=0;x<W;x++){int top=(int)(base+amp*sinf((float)x/W*freq*3.14159f+layer));for(int y=top<0?0:top;y<H;y++)r->px[y*W+x]=(uint32_t)(p.dark?deep[layer]:light[layer]);}}
+   if(!p.dark)for(int f=0;f<90;f++){static const int petals[]={0xffffff,0xffe066,0xff9ec7};float fx=art_rand()*W,fy=(.86f+.14f*art_rand())*H;art_disc(r,fx,fy,1.7f*u,petals[f%3]);}
+   art_veil(r,p.paper,art_mist);return;}
+  /* High clouds drifting across. */
+  for(int c=0;c<2;c++){float s=cloud[c][2]*u,span=W+130*s,x=fmodf(cloud[c][0]*W+65*s+t*(c?2.2f:3.f)*u,span)-65*s;
+   art_cloud(r,x,cloud[c][1]*H,s,art_tone(shade),art_tone(white),77u+c);}
+  Coarse c=art_coarse(r,4*u);
+  if(p.dark){   /* curtains of the northern lights, and fireflies */
+   for(int j=0;j<c.h;j++)for(int i=0;i<c.w;i++){float x=i*c.step/W,y=j*c.step/H;uint32_t v=0;
+    if(y<.62f){float mid=.2f+.06f*sinf(x*4.6f+t*.32f)+.025f*sinf(x*12.f-t*.55f),d=(y-mid)/.06f;
+     float shape=d>0?expf(-d*d*2.5f):expf(-d*d*.22f),rays=.45f+.55f*art_noise(x*30+t*.3f,t*.12f),band=.55f+.45f*sinf(x*3.3f-t*.21f);
+     float a=shape*rays*band*.5f*(1-art_mist);
+     v=art_light(mix_color(0x46f5a0,0x9d7bff,art_clamp(-d*.18f)),a);}
+    c.px[j*c.w+i]=v;}
+   art_spread(r,c,true,0,(int)u);
+   art_seed=9001u;
+   for(int f=0;f<34;f++){float fx=art_rand()*W,fy=(.6f+.38f*art_rand())*H,ph=art_rand()*6.28f,sp=.6f+art_rand();
+    fx+=sinf(t*.3f*sp+ph)*10*u;fy+=cosf(t*.23f*sp+ph*1.3f)*7*u;float a=.35f+.65f*(.5f+.5f*sinf(t*1.6f*sp+ph));
+    art_glow(r,fx,fy,7*u,art_tone(0xd9f27a),.7f*a);art_disc(r,fx,fy,1.4f*u,with_alpha(art_tone(0xf4ffb0),(int)(255*a)));}
+  }else{   /* patches of sunlight that swell and dim, as through leaves */
+   for(int j=0;j<c.h;j++)for(int i=0;i<c.w;i++){float x=i*c.step,y=j*c.step,yy=y/H;
+    float n=art_flow(x/(60*u),y/(60*u),t*.7f),a=art_clamp((n-.5f)*4.5f)*.2f*art_clamp((yy-.66f)/.1f);
+    c.px[j*c.w+i]=art_light(0xfff2c0,a*(1-art_mist));}
+   art_spread(r,c,true,0,(int)u);
+  }
+  return;}
  case THEME_YORHA:{
-  art_fill(r,p.paper);art_grain(r,4);
   int ink=p.ink,step=(int)(12*u);
-  for(int y=0;y<H;y+=step)for(int x=0;x<W;x++)raster_blend(r,x,y,ink,y%(step*4)?.05f:.11f);
-  for(int x=0;x<W;x+=step)for(int y=0;y<H;y++)raster_blend(r,x,y,ink,x%(step*4)?.05f:.11f);
-  for(int k=-H;k<W;k+=(int)(7*u))raster_line(r,(float)k,0,(float)k+14*u,14*u,u,with_alpha(ink,40));   /* hatching along the top */
-  for(int m=0;m<10;m++){float mx=(.1f+.8f*art_rand())*W,my=(.1f+.8f*art_rand())*H;raster_round_rect(r,mx,my,4*u,4*u,0,with_alpha(ink,90));}
+  if(!stage){
+   art_fill(r,p.paper);art_grain(r,4);
+   for(int y=0;y<H;y+=step)for(int x=0;x<W;x++)raster_blend(r,x,y,ink,y%(step*4)?.05f:.11f);
+   for(int x=0;x<W;x+=step)for(int y=0;y<H;y++)raster_blend(r,x,y,ink,x%(step*4)?.05f:.11f);
+   for(int k=-H;k<W;k+=(int)(7*u))raster_line(r,(float)k,0,(float)k+14*u,14*u,u,with_alpha(ink,40));   /* hatching along the top */
+   for(int m=0;m<10;m++){float mx=(.1f+.8f*art_rand())*W,my=(.1f+.8f*art_rand())*H;raster_round_rect(r,mx,my,4*u,4*u,0,with_alpha(ink,90));}
+   return;}
+  /* Drifting clouds of tone drawn as small squares, and beams running along the grid. */
+  float cell=6*u;
+  for(float y=0;y<H;y+=cell)for(float x=0;x<W;x+=cell){
+   float n=art_flow(x/(80*u),y/(80*u),t*.6f),s=art_clamp((n-.52f)*3.4f);
+   if(s>.08f){float side=s*cell*.6f;raster_round_rect(r,x+(cell-side)/2,y+(cell-side)/2,side,side,0,with_alpha(ink,p.dark?44:38));}}
+  int major=step*4;
+  for(int k=0;k<4;k++){float period=6.f,f=fmodf(t+k*1.6f,period)/period;int n=(int)((t+k*1.6f)/period);
+   bool across=k%2==0;int lines=(across?H:W)/major;if(lines<1)continue;
+   float at=(float)(major*(1+(int)(art_hash(n,k)*(lines-1)))),len=(across?W:H),tail=90*u,head=-tail+f*(len+2*tail);
+   if(across)art_streak(r,head,at,1,0,tail,1.6f*u,ink,.55f);else art_streak(r,at,head,0,1,tail,1.6f*u,ink,.55f);}
   return;}
  case THEME_NEON:{
-  float horizon=.64f*H;
-  if(p.dark)art_gradient(r,0x120827,0x4a1460,0xff5e7e,.64f);else art_gradient(r,0xa98bff,0xff8fb8,0xffd29e,.64f);
-  for(int s=0;p.dark&&s<70;s++)art_disc(r,art_rand()*W,art_rand()*.45f*H,(.5f+art_rand()*.8f)*u,with_alpha(0xffffff,150));
-  /* The sun, striped in its lower half. */
-  float sx=.5f*W,sy=horizon,sr=.3f*W;
-  art_glow(r,sx,sy-sr*.3f,sr*1.3f,p.dark?0xff3d8b:0xff6fae,.45f);
-  for(int y=(int)(sy-sr);y<(int)sy;y++){if(y<0)continue;float t=(y-(sy-sr))/sr;
-   if(t>.45f&&fmodf((sy-y)/u,(1-t)*22+4)<(t-.45f)*9)continue;
-   int col=mix_color(0xffe27a,0xff3d8b,t);float half=sqrtf(fmaxf(0,sr*sr-(sy-y)*(sy-y)));
-   for(int x=(int)(sx-half);x<(int)(sx+half);x++)if(x>=0&&x<W)r->px[y*W+x]=(uint32_t)col;}
-  /* The floor: a neon grid running to the horizon. */
-  for(int y=(int)horizon;y<H;y++)for(int x=0;x<W;x++)r->px[y*W+x]=(uint32_t)(p.dark?0x12062a:0xf5d3ee);
-  int line=p.dark?0x2de2e6:0xff4fa3;
-  for(int k=1;k<14;k++){float y=horizon+(H-horizon)*powf(k/13.f,1.8f);raster_line(r,0,y,(float)W,y,1.2f*u,with_alpha(line,170));}
-  for(int k=-12;k<=12;k++){raster_line(r,sx,horizon,sx+k*W*.16f,(float)H,1.2f*u,with_alpha(line,150));}
-  int palm=p.dark?0x10041c:0x4a1d6b;
-  art_palm(r,u,.1f*W,.95f*H,.42f*H,.25f,palm);art_palm(r,u,.92f*W,.97f*H,.34f*H,-.2f,palm);
-  art_veil(r,p.paper,p.dark?.18f:.26f);
+  float horizon=.64f*H,sx=.5f*W;int line=p.dark?0x2de2e6:0xff4fa3;
+  if(!stage){
+   if(p.dark)art_gradient(r,0x120827,0x4a1460,0xff5e7e,.64f);else art_gradient(r,0xa98bff,0xff8fb8,0xffd29e,.64f);
+   for(int s=0;p.dark&&s<70;s++)art_disc(r,art_rand()*W,art_rand()*.45f*H,(.5f+art_rand()*.8f)*u,with_alpha(0xffffff,150));
+   /* The sun, striped in its lower half. */
+   float sy=horizon,sr=.3f*W;
+   art_glow(r,sx,sy-sr*.3f,sr*1.3f,p.dark?0xff3d8b:0xff6fae,.45f);
+   for(int y=(int)(sy-sr);y<(int)sy;y++){if(y<0)continue;float f=(y-(sy-sr))/sr;
+    if(f>.45f&&fmodf((sy-y)/u,(1-f)*22+4)<(f-.45f)*9)continue;
+    int col=mix_color(0xffe27a,0xff3d8b,f);float half=sqrtf(fmaxf(0,sr*sr-(sy-y)*(sy-y)));
+    for(int x=(int)(sx-half);x<(int)(sx+half);x++)if(x>=0&&x<W)r->px[y*W+x]=(uint32_t)col;}
+   /* The floor: a neon grid running to the horizon. */
+   for(int y=(int)horizon;y<H;y++)for(int x=0;x<W;x++)r->px[y*W+x]=(uint32_t)(p.dark?0x12062a:0xf5d3ee);
+   for(int k=-12;k<=12;k++)raster_line(r,sx,horizon,sx+k*W*.16f,(float)H,1.2f*u,with_alpha(line,150));
+   art_veil(r,p.paper,art_mist);return;}
+  /* The grid's crossing lines run toward the viewer; a glow rides the horizon. */
+  float f0=fmodf(t*.35f,1);
+  for(int k=0;k<14;k++){float f=(k+f0)/13.f;if(f>1)continue;float y=horizon+(H-horizon)*powf(f,1.8f);
+   raster_line(r,0,y,(float)W,y,1.2f*u,with_alpha(art_tone(line),(int)(175*art_clamp(f*6))));}
+  raster_line(r,0,horizon,(float)W,horizon,1.4f*u,with_alpha(art_tone(line),(int)(120+60*sinf(t*1.5f))));
+  int palm=art_tone(p.dark?0x10041c:0x4a1d6b);
+  art_palm(r,u,.1f*W,.95f*H,.42f*H,.25f+.015f*sinf(t*.7f),palm);art_palm(r,u,.92f*W,.97f*H,.34f*H,-.2f+.015f*sinf(t*.8f+1),palm);
   return;}
- case THEME_VICE:{   /* a Miami shore: sky, towers on the horizon, the sea and sand */
-  float horizon=.6f*H;
-  if(p.dark){   /* the sunset of the user's own GTA VI–style artwork: lavender and blue to pink and peach */
-   for(int y=0;y<H;y++){float t=(float)y/H;
-    for(int x=0;x<W;x++){float sx=(float)x/W;int top=mix_color(0xa262a6,0x6d93c6,sx*sx);int col;
-     if(t<.42f)col=mix_color(top,0xc98ab6,t/.42f);
-     else if(t<.74f)col=mix_color(0xc98ab6,0xff9f70,(t-.42f)/.32f);
-     else col=mix_color(0xff9f70,0xffbf7c,(t-.74f)/.26f);
-     r->px[y*W+x]=(uint32_t)col;}}
-   art_veil(r,p.paper,.4f);   /* dusk over it, so light text stays clear */
+ case THEME_VICE:{   /* a Miami shore by day; at night the sunset of the user's own GTA VI–style artwork */
+  float horizon=.6f*H,shore=.74f*H;
+  if(p.dark){
+   if(!stage)return;
+   /* Lavender and blue to pink and peach, its bands slowly swaying. */
+   Coarse c=art_coarse(r,6*u);
+   for(int j=0;j<c.h;j++)for(int i=0;i<c.w;i++){float sx=(float)i*c.step/W,y=(float)j*c.step/H;
+    float f=y+.03f*sinf(sx*3.1f+t*.25f)+.018f*sinf(sx*7.3f-t*.37f);f=art_clamp(f);
+    int top=mix_color(0xa262a6,0x6d93c6,art_clamp(sx*sx+.15f*sinf(t*.12f)));int col;
+    if(f<.42f)col=mix_color(top,0xc98ab6,f/.42f);
+    else if(f<.74f)col=mix_color(0xc98ab6,0xff9f70,(f-.42f)/.32f);
+    else col=mix_color(0xff9f70,0xffbf7c,(f-.74f)/.26f);
+    c.px[j*c.w+i]=(uint32_t)mix_color(col,p.paper,art_mist);}
+   art_spread(r,c,false,0,(int)u);
    return;
   }
-  if(p.dark)art_gradient(r,0x0b0a2a,0x3b1460,0xff5a7a,.6f);else art_gradient(r,0x3fa9f5,0x9fd9ff,0xffd6a5,.6f);
-  if(p.dark)for(int s=0;s<60;s++)art_disc(r,art_rand()*W,art_rand()*.4f*H,(.5f+art_rand()*.7f)*u,with_alpha(0xffffff,140));
-  else{art_glow(r,.82f*W,.12f*H,70*u,0xfff3c4,.8f);art_disc(r,.82f*W,.12f*H,16*u,0xfffbe8);}
-  /* The skyline: towers with windows (pastel by day, neon by night). */
-  static const int day[]={0xf7a8c4,0xffc49b,0x7fd6cf,0xfbf3ea,0xc9b6f2},night[]={0x1c1238,0x24164a,0x180f30};
-  for(float x=.30f*W;x<.98f*W;){float bw=(10+art_rand()*18)*u,bh=(30+art_rand()*90)*u;int col=p.dark?night[(int)(art_rand()*3)%3]:day[(int)(art_rand()*5)%5];
-   raster_round_rect(r,x,horizon-bh,bw,bh,u,col);
-   for(float wy=horizon-bh+5*u;wy<horizon-4*u;wy+=6*u)for(float wx=x+3*u;wx<x+bw-3*u;wx+=5*u)if(art_rand()<(p.dark?.35f:.25f))
-    raster_round_rect(r,wx,wy,2*u,2.4f*u,0,p.dark?(art_rand()<.5f?0xff5fa2:0x34e0d4):with_alpha(0x2a1838,60));
-   if(p.dark&&art_rand()<.4f)raster_line(r,x,horizon-bh,x+bw,horizon-bh,1.6f*u,art_rand()<.5f?0xff5fa2:0x34e0d4);
-   x+=bw+(1+art_rand()*4)*u;}
-  /* The sea, with light on the water. */
-  for(int y=(int)horizon;y<(int)(.74f*H);y++){float t=(y-horizon)/(.14f*H);int col=p.dark?mix_color(0x1a1446,0x0b0c26,t):mix_color(0x19b8c6,0x0b86a2,t);for(int x=0;x<W;x++)r->px[y*W+x]=(uint32_t)col;}
-  for(int k=0;k<180;k++){float x=art_rand()*W,y=horizon+art_rand()*.14f*H,len=(4+art_rand()*14)*u;
-   int col=p.dark?(art_rand()<.5f?0xff5fa2:0x34e0d4):0xffffff;raster_line(r,x,y,x+len,y,1.1f*u,with_alpha(col,p.dark?120:150));}
-  /* Sand. */
-  for(int y=(int)(.74f*H);y<H;y++){int col=p.dark?0x1a1230:mix_color(0xf6dfb8,0xe9c995,(y-.74f*H)/(.26f*H));for(int x=0;x<W;x++)r->px[y*W+x]=(uint32_t)col;}
-  art_veil(r,p.paper,p.dark?.22f:.3f);
+  if(!stage){
+   art_gradient(r,0x3fa9f5,0x9fd9ff,0xffd6a5,.6f);
+   art_glow(r,.82f*W,.12f*H,70*u,0xfff3c4,.8f);art_disc(r,.82f*W,.12f*H,16*u,0xfffbe8);
+   /* The skyline: pastel towers with windows. */
+   static const int day[]={0xf7a8c4,0xffc49b,0x7fd6cf,0xfbf3ea,0xc9b6f2};
+   for(float x=.30f*W;x<.98f*W;){float bw=(10+art_rand()*18)*u,bh=(30+art_rand()*90)*u;int col=day[(int)(art_rand()*5)%5];
+    raster_round_rect(r,x,horizon-bh,bw,bh,u,col);
+    for(float wy=horizon-bh+5*u;wy<horizon-4*u;wy+=6*u)for(float wx=x+3*u;wx<x+bw-3*u;wx+=5*u)if(art_rand()<.25f)
+     raster_round_rect(r,wx,wy,2*u,2.4f*u,0,with_alpha(0x2a1838,60));
+    x+=bw+(1+art_rand()*4)*u;}
+   /* The sea, then sand. */
+   for(int y=(int)horizon;y<(int)shore;y++){int col=mix_color(0x19b8c6,0x0b86a2,(y-horizon)/(shore-horizon));for(int x=0;x<W;x++)r->px[y*W+x]=(uint32_t)col;}
+   for(int y=(int)shore;y<H;y++){int col=mix_color(0xf6dfb8,0xe9c995,(y-shore)/(H-shore));for(int x=0;x<W;x++)r->px[y*W+x]=(uint32_t)col;}
+   art_veil(r,p.paper,art_mist);return;}
+  /* Light glinting on the water, and waves washing up the sand. */
+  art_seed=31337u;
+  for(int k=0;k<200;k++){float x=art_rand()*W,y=horizon+(.03f+.97f*art_rand())*(shore-horizon),len=(4+art_rand()*14)*u,ph=art_rand()*6.28f,sp=art_rand();
+   float a=.5f+.5f*sinf(t*(1+sp*1.6f)+ph);x+=sinf(t*.35f+ph)*5*u;
+   if(a>.12f)raster_line(r,x,y,x+len*(.6f+.4f*a),y,1.1f*u,with_alpha(art_tone(0xffffff),(int)(165*a)));}
+  float wash=sinf(t*.75f);
+  for(float x=0;x<W;x+=u){float edge=shore+(3+4*wash)*u+2*u*sinf(x/(34*u)+t*.9f)+1.2f*u*sinf(x/(13*u)-t*1.4f);
+   raster_round_rect(r,x,shore-u,u,edge-shore+u,0,with_alpha(art_tone(0xffffff),70));
+   raster_round_rect(r,x,edge-1.4f*u,u,1.6f*u,0,with_alpha(art_tone(0xffffff),190));
+   raster_round_rect(r,x,edge,u,(2.5f+1.5f*wash)*u,0,with_alpha(art_tone(0xc8a874),50));}   /* wet sand */
   return;}
- default:{   /* the seasons: two large, very soft colour fields on the paper */
-  float rr=W*1.05f,ax=W*.08f,ay=-W*.25f,bx=W*1.02f,by=H+W*.12f;
-  for(int y=0;y<H;y++)for(int x=0;x<W;x++){
+ default:{   /* the seasons: two large, very soft colour fields drifting over the paper */
+  if(!stage)return;
+  float rr=W*1.05f,ax=W*(.08f+.1f*sinf(t*.13f)),ay=-W*.25f+W*.1f*sinf(t*.1f+1),bx=W*(1.02f-.1f*sinf(t*.11f+2)),by=H+W*.12f-W*.1f*sinf(t*.09f);
+  Coarse c=art_coarse(r,8*u);
+  for(int j=0;j<c.h;j++)for(int i=0;i<c.w;i++){float x=i*c.step,y=j*c.step;
    float d1=((x-ax)*(x-ax)+(y-ay)*(y-ay))/(rr*rr),d2=((x-bx)*(x-bx)+(y-by)*(y-by))/(rr*rr);
    float w1=expf(-2.4f*d1)*p.fieldAlpha/255.f,w2=expf(-2.4f*d2)*p.fieldAlpha/255.f*.85f;
-   int col=mix_color(p.paper,p.field[0],w1);col=mix_color(col,p.field[1],w2);r->px[y*W+x]=(uint32_t)col;}
+   int col=mix_color(p.paper,p.field[0],w1);col=mix_color(col,p.field[1],w2);c.px[j*c.w+i]=(uint32_t)col;}
+  art_spread(r,c,false,0,(int)u);
   return;}
  }
 }
-/* The backdrop for a palette at a size: painted once, then kept (a few sizes at a time). */
+/* The backdrop for a palette at a size. The still layer (or, where nothing moves,
+   the whole still picture) is kept for a few sizes at a time; a moving frame is
+   drawn over a copy of it whenever art_time changes. */
 static const uint32_t *backdrop_pixels(Canvas *c,Box b,Palette p,int *pw,int *ph){
  enum { SLOTS=12 };
  static struct {uint32_t *px;int w,h,key;} cache[SLOTS];static int next;
- int d=pixel_density(c)>=2?2:1,w=b.w*d,h=b.h*d,key=(p.theme*8+p.season)*2+p.dark;*pw=w;*ph=h;
- for(int i=0;i<SLOTS;i++)if(cache[i].px&&cache[i].w==w&&cache[i].h==h&&cache[i].key==key)return cache[i].px;
- uint32_t *px=(uint32_t*)malloc((size_t)w*h*4);if(!px)return NULL;
- Raster r={px,w,h};paint_art(&r,p,(float)d);
- for(int i=0;i<w*h;i++)px[i]|=0xff000000u;
- free(cache[next].px);cache[next].px=px;cache[next].w=w;cache[next].h=h;cache[next].key=key;next=(next+1)%SLOTS;
- return px;
+ bool live=art_time>=0;
+ int d=pixel_density(c)>=2?2:1,w=b.w*d,h=b.h*d,key=((p.theme*8+p.season)*2+p.dark)*2+live;*pw=w;*ph=h;
+ if(w<=0||h<=0)return NULL;
+ uint32_t *still=NULL;
+ for(int i=0;i<SLOTS;i++)if(cache[i].px&&cache[i].w==w&&cache[i].h==h&&cache[i].key==key)still=cache[i].px;
+ if(!still){
+  still=(uint32_t*)malloc((size_t)w*h*4);if(!still)return NULL;
+  Raster r={still,w,h};paint_art(&r,p,(float)d,0,0);if(!live)paint_art(&r,p,(float)d,1,0);
+  for(int i=0;i<w*h;i++)still[i]|=0xff000000u;
+  free(cache[next].px);cache[next].px=still;cache[next].w=w;cache[next].h=h;cache[next].key=key;next=(next+1)%SLOTS;
+ }
+ if(!live)return still;
+ static uint32_t *frame;static size_t frame_cap;static int fw,fh,fkey=-1;static float ft=-1;
+ if(frame&&fw==w&&fh==h&&fkey==key&&ft==art_time)return frame;
+ if((size_t)w*h>frame_cap){free(frame);frame=(uint32_t*)malloc((size_t)w*h*4);frame_cap=frame?(size_t)w*h:0;if(!frame)return still;}
+ memcpy(frame,still,(size_t)w*h*4);
+ Raster r={frame,w,h};paint_art(&r,p,(float)d,1,art_time);
+ for(int i=0;i<w*h;i++)frame[i]|=0xff000000u;
+ fw=w;fh=h;fkey=key;ft=art_time;
+ return frame;
 }
 static void backdrop(Canvas *c,Box b,Palette p){
  int w,h;const uint32_t *px=backdrop_pixels(c,b,p,&w,&h);if(!px){fill(c,b,0,p.paper);return;}

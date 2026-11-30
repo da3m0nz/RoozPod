@@ -161,6 +161,7 @@ static void planner_action(Platform p,int id,unsigned mask){
  else if(id==AZAN_SWITCH){v->azan=!v->azan;p.save();}
  else if(id>=BOARD_ALPHA_FIRST&&id<BOARD_ALPHA_FIRST+4){v->board_alpha=id-BOARD_ALPHA_FIRST;p.save();}
  else if(id>=HOVER_ALPHA_FIRST&&id<HOVER_ALPHA_FIRST+4){v->hover_alpha=id-HOVER_ALPHA_FIRST;p.save();}
+ else if(id==MOTION_SWITCH){v->still=!v->still;p.save();}
  else if(id==UPDATE_SWITCH){v->no_update_check=!v->no_update_check;p.save();}
  else if(id==GET_UPDATE)p.open_url(releases_url);
  else if(id==CHECK_UPDATE&&p.check_update&&v->update_state!=1){v->update_state=1;p.check_update();}

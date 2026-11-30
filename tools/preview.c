@@ -4,6 +4,7 @@
  * drawn by tools/preview.py.
  *
  *   preview <atlas> <out-prefix> <page|hover> <dark 0/1> <season 0-3> [query] */
+#include <time.h>
 #include "../src/feed_state.h"
 #include "../src/design.h"
 #include "../src/raster.h"
@@ -112,6 +113,18 @@ int main(int argc,char **argv){
   if(pg==NOTES)snprintf(draft_title,sizeof(draft_title),"قرار دندان‌پزشکی");
   FILE *log=c.log;c.log=NULL;planner_layout(mask);c.log=log;
   c.r.w=WIDTH*2;c.r.h=planner.height*2;c.r.px=calloc((size_t)c.r.w*c.r.h,4);
+  if(getenv("RP_TIME"))planner.now_ms=atol(getenv("RP_TIME"));   /* moment of the moving backdrop, in ms */
+  if(getenv("RP_STILL"))planner.still=1;
+  /* RP_MOTION=frames,ms: the backdrop alone at one point per pixel, frame after frame, as raw RGB in <prefix>.rgb */
+  if(getenv("RP_MOTION")){int frames=0,ms=50;sscanf(getenv("RP_MOTION"),"%d,%d",&frames,&ms);
+   char rp[512];snprintf(rp,sizeof(rp),"%s.rgb",argv[2]);FILE *o=fopen(rp,"wb");Canvas one={{0},1,NULL};
+   one.r.w=WIDTH;one.r.h=planner.height;one.r.px=calloc((size_t)WIDTH*planner.height,4);
+   for(int k=0;k<frames;k++){art_time=k*ms/1000.f;backdrop(&one,box(0,0,WIDTH,planner.height),p);art_time=-1;
+    for(int i=0;i<one.r.w*one.r.h;i++){uint32_t v=one.r.px[i];fputc((v>>16)&255,o);fputc((v>>8)&255,o);fputc(v&255,o);}}
+   fclose(o);}
+  if(getenv("RP_BENCH")){int n=atoi(getenv("RP_BENCH"));clock_t t0=clock();   /* the moving backdrop's cost per frame, at two pixels per point */
+   int bw,bh;for(int k=0;k<n;k++){art_time=1+k*.05f;if(getenv("RP_FULL"))backdrop(&c,box(0,0,WIDTH,planner.height),p);else backdrop_pixels(&c,box(0,0,WIDTH,planner.height),p,&bw,&bh);art_time=-1;}
+   fprintf(stderr,"%.2f ms a frame\n",(clock()-t0)*1000.0/CLOCKS_PER_SEC/n);}
   planner_paint(&c,p,-1);
   for(int i=0;i<planner.count;i++){Part *a=&planner.parts[i];if(a->kind!=EDIT)continue;
    size_t cap;char *val=field_buffer(a->id,&cap);bool empty=!val||!*val;

@@ -98,14 +98,14 @@ static int save_plan(void){
  NSUserDefaults *d=NSUserDefaults.standardUserDefaults;[d setInteger:planner.appearance forKey:@"appearance"];[d setBool:planner.alert forKey:@"meetingAlert"];
  [d setInteger:planner.city forKey:@"prayerCity"];[d setInteger:planner.method forKey:@"prayerMethod"];[d setInteger:planner.asr forKey:@"prayerAsr"];
  [d setBool:planner.prayer_off forKey:@"prayerHidden"];[d setBool:planner.azan forKey:@"prayerNotice"];[d setBool:planner.no_update_check forKey:@"noUpdateCheck"];
- [d setInteger:planner.board_alpha forKey:@"boardOpacity"];[d setInteger:planner.hover_alpha forKey:@"hoverOpacity"];[d setBool:planner.no_hotkey forKey:@"noHotkey"];[d setBool:planner.onboarded forKey:@"onboarded"];[d setInteger:planner.clock2 forKey:@"clock2"];[d setInteger:planner.clock3 forKey:@"clock3"];[d setBool:planner.no_clocks forKey:@"hideClocks"];[d setInteger:planner.theme forKey:@"theme"];[d setInteger:planner.prayer_city forKey:@"prayerTimesCity"];
+ [d setInteger:planner.board_alpha forKey:@"boardOpacity"];[d setInteger:planner.hover_alpha forKey:@"hoverOpacity"];[d setBool:planner.no_hotkey forKey:@"noHotkey"];[d setBool:planner.onboarded forKey:@"onboarded"];[d setBool:planner.still forKey:@"stillBackdrop"];[d setInteger:planner.clock2 forKey:@"clock2"];[d setInteger:planner.clock3 forKey:@"clock3"];[d setBool:planner.no_clocks forKey:@"hideClocks"];[d setInteger:planner.theme forKey:@"theme"];[d setInteger:planner.prayer_city forKey:@"prayerTimesCity"];
  [d setObject:[NSData dataWithBytes:reminders length:sizeof(reminders)] forKey:@"localReminders"];[d setObject:[NSData dataWithBytes:memos length:sizeof(memos)] forKey:@"notes"];return [d synchronize];
 }
 static void restore_plan(void){
  NSUserDefaults *d=NSUserDefaults.standardUserDefaults;planner.appearance=(int)MAX(0,[d integerForKey:@"appearance"])%3;planner.alert=[d boolForKey:@"meetingAlert"];
  planner.city=(int)MAX(0,[d integerForKey:@"prayerCity"])%CITY_COUNT;planner.method=(int)MAX(0,[d integerForKey:@"prayerMethod"])%METHOD_COUNT;planner.asr=(int)[d integerForKey:@"prayerAsr"]&1;
  planner.prayer_off=[d boolForKey:@"prayerHidden"];planner.azan=[d boolForKey:@"prayerNotice"];planner.no_update_check=[d boolForKey:@"noUpdateCheck"];
- planner.board_alpha=(int)[d integerForKey:@"boardOpacity"]&3;planner.hover_alpha=(int)[d integerForKey:@"hoverOpacity"]&3;planner.no_hotkey=[d boolForKey:@"noHotkey"];planner.onboarded=[d boolForKey:@"onboarded"];planner.clock2=(int)MAX(0,[d integerForKey:@"clock2"])%(CITY_COUNT+1);planner.clock3=(int)MAX(0,[d integerForKey:@"clock3"])%(CITY_COUNT+1);planner.no_clocks=[d boolForKey:@"hideClocks"];planner.theme=(int)MAX(0,[d integerForKey:@"theme"])%THEME_COUNT;ui_theme=planner.theme;planner.prayer_city=(int)MAX(0,[d integerForKey:@"prayerTimesCity"])%(CITY_COUNT+1);
+ planner.board_alpha=(int)[d integerForKey:@"boardOpacity"]&3;planner.hover_alpha=(int)[d integerForKey:@"hoverOpacity"]&3;planner.no_hotkey=[d boolForKey:@"noHotkey"];planner.onboarded=[d boolForKey:@"onboarded"];planner.still=[d boolForKey:@"stillBackdrop"];planner.clock2=(int)MAX(0,[d integerForKey:@"clock2"])%(CITY_COUNT+1);planner.clock3=(int)MAX(0,[d integerForKey:@"clock3"])%(CITY_COUNT+1);planner.no_clocks=[d boolForKey:@"hideClocks"];planner.theme=(int)MAX(0,[d integerForKey:@"theme"])%THEME_COUNT;ui_theme=planner.theme;planner.prayer_city=(int)MAX(0,[d integerForKey:@"prayerTimesCity"])%(CITY_COUNT+1);
  planner.login=[NSFileManager.defaultManager fileExistsAtPath:login_file().path];
  NSData *data=[d dataForKey:@"localReminders"];if(data.length==sizeof(reminders))memcpy(reminders,data.bytes,sizeof(reminders));
  reminders_loaded();
@@ -509,6 +509,7 @@ static void set_mask(unsigned value){
  planner.fields_dirty=false;
 }
 -(void)layoutBoard{
+ planner.reduce_motion=NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion;
  planner_layout(mask);
  if(board.hover>=planner.count)board.hover=-1;
  NSSize size=NSMakeSize(WIDTH,planner.height);
@@ -519,6 +520,10 @@ static void set_mask(unsigned value){
  static NSTimer *marquee;
  if(planner.marquee&&!marquee)marquee=[NSTimer scheduledTimerWithTimeInterval:.04 repeats:YES block:^(NSTimer *t){
   if(!planner.marquee){[t invalidate];marquee=nil;return;}if(self->popover.shown)self->board.needsDisplay=YES;}];
+ /* The moving backdrop: about 20 frames a second while the calendar is open. */
+ static NSTimer *motion;
+ if(backdrop_moves()&&!motion)motion=[NSTimer scheduledTimerWithTimeInterval:.05 repeats:YES block:^(NSTimer *t){
+  if(!backdrop_moves()||!self->popover.shown){[t invalidate];motion=nil;return;}self->board.needsDisplay=YES;}];
 }
 -(void)focusFirstField{
  for(int i=0;i<7;i++)if(fields[i]){

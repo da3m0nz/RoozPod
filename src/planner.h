@@ -27,7 +27,7 @@ enum {
  UP_PREV=258, UP_TODAY=259, UP_NEXT=260, UP_FILTER_FIRST=262, OPEN_UPCOMING_DAY=270,
  CLOCK_SWITCH=271, OPEN_CLOCK2=272, OPEN_CLOCK3=273, CLOCK_NONE=274, MEMO_SAVE=275, MEMO_CANCEL=276, MEMO_COLOR_FIRST=277, MEMO_MORE=281,
  MEMO_FORMAT_FIRST=282,   /* 5: bold, underline, strike, list, checklist */
- MEMO_PIN_FIRST=500, MEMO_EDIT_FIRST=530, MEMO_DELETE_FIRST=560, THEME_FIRST_ID=586, OPEN_THEMES=594, OPEN_LOCATION=595, TODAY_NOTE=596, CHECK_UPDATE=597, INSTALL_UPDATE=598, LATER_UPDATE=599,
+ MEMO_PIN_FIRST=500, MEMO_EDIT_FIRST=530, MEMO_DELETE_FIRST=560, THEME_FIRST_ID=586, OPEN_THEMES=594, OPEN_LOCATION=595, TODAY_NOTE=596, CHECK_UPDATE=597, INSTALL_UPDATE=598, LATER_UPDATE=599, MOTION_SWITCH=600,
  THEME_FIRST=40, COPY_CAL_FIRST=44, REPEAT_FIRST=48, SOURCE_FIRST=52,
  DAY_FIRST=60, OPTION_FIRST=100, DELETE_FIRST=130, METHOD_FIRST=200, ASR_FIRST=210, CITY_FIRST=1000, ACTION_LIMIT=1400
 };
@@ -60,6 +60,8 @@ typedef struct {
  int city,method,asr,prayer_off,azan;   /* prayer times: city index, method, Hanafi asr, hidden, silent adhan notices */
  int no_update_check;     /* do not look for new releases */
  int board_alpha,hover_alpha;   /* window opacity steps: 0 100%, 1 90%, 2 80%, 3 70% */
+ int still;               /* the theme's backdrop does not move */
+ bool reduce_motion;      /* the system asks for less motion (set by the backend) */
  int focus,focus_id;      /* part with keyboard focus (-1 none) and its action id, kept across layouts */
  char update_tag[32];     /* newer release found on GitHub, e.g. "v1.2.0" */
  char update_later[32];   /* the release the user put off with «بعداً» */
@@ -1009,7 +1011,7 @@ static void update_status(char *out,size_t n){
 static int general_page(unsigned mask,int y){
  Planner *v=&planner;(void)mask;
  section(&y,"ظاهر");
- card(box(MARGIN,y,CONTENT,3*(ROW+4)+ROW));
+ card(box(MARGIN,y,CONTENT,3*(ROW+4)+2*ROW));
  nav_value_row(&y,OPEN_THEMES,"تم برنامه",theme_names[v->theme]);rule(y);
  text(box(WIDTH-MARGIN-INSET-140,y,140,ROW+4),"حالت نمایش",BODY,REGULAR,INK,LEADING);
  segmented(box(MARGIN+INSET-6,y+8,170,30),THEME_FIRST,3,appearances,v->appearance);
@@ -1020,7 +1022,9 @@ static int general_page(unsigned mask,int y){
  y+=ROW+4;rule(y);
  text(box(WIDTH-MARGIN-INSET-140,y,140,ROW+4),"شفافیت کارت شناور",BODY,REGULAR,INK,LEADING);
  segmented(box(MARGIN+INSET-6,y+8,170,30),HOVER_ALPHA_FIRST,4,opacity,v->hover_alpha);
- y+=ROW+4+16;
+ y+=ROW+4;rule(y);
+ switch_row(&y,MOTION_SWITCH,v->reduce_motion?"پس‌زمینهٔ متحرک (کاهش حرکت سیستم روشن است)":"پس‌زمینهٔ متحرک",!v->still&&!v->reduce_motion,!v->reduce_motion);
+ y+=16;
  section(&y,"سیستم");
  card(box(MARGIN,y,CONTENT,3*ROW));
  switch_row(&y,LOGIN_SWITCH,"اجرا هنگام ورود به سیستم",v->login,true);rule(y);
@@ -1261,14 +1265,14 @@ static int onboard_page(unsigned mask,int y){
 
 /* ---------- themes ---------- */
 static const char *theme_notes[THEME_COUNT]={
- "حال‌وهوای برنامه با هر فصل عوض می‌شود: سبز و صورتی بهار، طلایی تابستان، نارنجی خاکی پاییز و آبی زمستان.",
- "سفید و مشکی خاص با قرمز تیره؛ بی‌گرادیان و بی‌سایه، فقط آنچه لازم است.",
- "شیشهٔ مات و شفاف روی شفقی از آبی، بنفش و صورتی، با لبه‌های درخشان.",
- "با الهام از «شب پرستاره»ی ونگوگ: آسمان چرخان از ضربه‌های قلم، ستاره‌های هاله‌دار، ماه و سرو. در حالت روشن، آسمان روز بر فراز گندمزار.",
- "با الهام از آسمان انیمه‌های استودیو گیبلی: ابرهای پنبه‌ای و تپه‌های سبز پرگل؛ شب‌ها ماه بزرگ و کرم‌های شب‌تاب.",
- "با الهام از نیر: اتوماتا: خاکی و قهوه‌ای، شبکهٔ ظریف، پنل‌های چهارگوش و نشانه‌های گوشه.",
- "غروب رترو: خورشید راه‌راه بر کف شبکه‌ای نئونی، نخل‌ها و رنگ‌های صورتی و بنفش.",
- "با الهام از GTA VI و وایس‌سیتی: روزها ساحل میامی با دریای فیروزه‌ای و برج‌های پاستلی؛ در حالت تیره غروب بنفش، صورتی و هلویی."};
+ "حال‌وهوای برنامه با هر فصل عوض می‌شود: سبز و صورتی بهار، طلایی تابستان، نارنجی خاکی پاییز و آبی زمستان؛ دو هالهٔ رنگ آرام روی صفحه جابه‌جا می‌شوند.",
+ "سفید و مشکی خاص با قرمز تیره؛ بی‌گرادیان و بی‌سایه. شبکه‌ای از نقطه‌های ریز که دو موج آرام از رویش می‌گذرند.",
+ "شیشهٔ مات و شفاف روی ابرهای رنگی آبی، بنفش، صورتی و سبز که زیر دانهٔ فیلم شناورند، با لبه‌های درخشان.",
+ "با الهام از «شب پرستاره»ی ونگوگ: آسمان چرخان از ضربه‌های قلم، ستاره‌هایی که نفس می‌کشند و چشمک می‌زنند و گاهی یک شهاب. روزها حلقه‌های نور خورشید و وزش باد در گندمزار.",
+ "با الهام از آسمان انیمه‌های استودیو گیبلی: ابرهای پنبه‌ای که می‌گذرند و نور خورشید که از لای برگ‌ها روی تپه‌ها می‌افتد؛ شب‌ها شفق قطبی و کرم‌های شب‌تاب.",
+ "با الهام از نیر: اتوماتا: خاکی و قهوه‌ای، شبکهٔ ظریف با پرتوهایی که روی خط‌هایش می‌دوند، ابرهای پیکسلی و نشانه‌های گوشه.",
+ "غروب رترو: خورشید راه‌راه و کف شبکه‌ای نئونی که به سمت شما حرکت می‌کند، نخل‌ها و رنگ‌های صورتی و بنفش.",
+ "با الهام از GTA VI و وایس‌سیتی: روزها ساحل میامی با برج‌های پاستلی، برق نور روی دریای فیروزه‌ای و موج‌هایی که روی ماسه می‌آیند؛ در حالت تیره غروب بنفش، صورتی و هلویی که آرام موج می‌خورد."};
 static int themes_page(unsigned mask,int y){
  Planner *v=&planner;(void)mask;
  /* The chosen theme, described. */
@@ -1573,12 +1577,15 @@ static bool marquee_hover(int x,int y){
  if(hit==planner.marquee_part)return false;
  planner.marquee_part=hit;planner.marquee_start=planner.now_ms;planner.marquee=hit>=0;return true;
 }
+/* Whether the window's backdrop moves; the backend then repaints it about 20 times a second. */
+static bool backdrop_moves(void){return !planner.still&&!planner.reduce_motion;}
 static void planner_paint(Canvas *c,Palette p,int hover){
- backdrop(c,box(0,0,WIDTH,planner.height),p);
+ float moment=backdrop_moves()?(float)(planner.now_ms%3600000)/1000.f:-1;
+ art_time=moment;backdrop(c,box(0,0,WIDTH,planner.height),p);art_time=-1;
  bool scrolled=planner.fixed&&planner.scroll>0;
  for(int pass=0;pass<2;pass++){
  if(pass==1&&scrolled){   /* the tabs over the scrolled page */
-  backdrop_band(c,box(0,0,WIDTH,planner.height),BAR_HEIGHT,p);fill(c,box(0,BAR_HEIGHT-1,WIDTH,1),0,p.edge);}
+  art_time=moment;backdrop_band(c,box(0,0,WIDTH,planner.height),BAR_HEIGHT,p);art_time=-1;fill(c,box(0,BAR_HEIGHT-1,WIDTH,1),0,p.edge);}
  for(int i=pass?0:planner.fixed;i<(pass?planner.fixed:planner.count);i++){
   Part shown=planner.parts[i];shown.bounds=on_screen(i);const Part *a=&shown;
   if(a->bounds.y>planner.height||a->bounds.y+a->bounds.h<0)continue;
