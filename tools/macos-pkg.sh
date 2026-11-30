@@ -28,6 +28,8 @@ trap 'rm -rf "$WORK"' EXIT
 # Payload: /Applications/YoRHa Software/<App>.app
 mkdir -p "$WORK/root/$FOLDER" "$WORK/scripts" "$WORK/resources"
 ditto "$APP" "$WORK/root/$FOLDER/$NAME.app"
+# Apple Silicon only runs signed code: without a paid certificate, sign it ad hoc (free).
+codesign --verify --deep "$APP" 2>/dev/null || codesign --force --deep --sign - "$WORK/root/$FOLDER/$NAME.app"
 
 # Keep the app where we put it: without this, Installer "updates" a copy it finds elsewhere.
 pkgbuild --analyze --root "$WORK/root" "$WORK/component.plist"
