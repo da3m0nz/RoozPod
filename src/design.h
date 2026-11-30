@@ -166,8 +166,18 @@ static void paint_art(Raster *r,Palette p,float u){
   art_palm(r,u,.1f*W,.95f*H,.42f*H,.25f,palm);art_palm(r,u,.92f*W,.97f*H,.34f*H,-.2f,palm);
   art_veil(r,p.paper,p.dark?.18f:.26f);
   return;}
- case THEME_VICE:{   /* a Miami shore: sky, towers on the horizon, the sea, sand and palms */
+ case THEME_VICE:{   /* a Miami shore: sky, towers on the horizon, the sea and sand */
   float horizon=.6f*H;
+  if(p.dark){   /* the sunset of the user's own GTA VI–style artwork: lavender and blue to pink and peach */
+   for(int y=0;y<H;y++){float t=(float)y/H;
+    for(int x=0;x<W;x++){float sx=(float)x/W;int top=mix_color(0xa262a6,0x6d93c6,sx*sx);int col;
+     if(t<.42f)col=mix_color(top,0xc98ab6,t/.42f);
+     else if(t<.74f)col=mix_color(0xc98ab6,0xff9f70,(t-.42f)/.32f);
+     else col=mix_color(0xff9f70,0xffbf7c,(t-.74f)/.26f);
+     r->px[y*W+x]=(uint32_t)col;}}
+   art_veil(r,p.paper,.4f);   /* dusk over it, so light text stays clear */
+   return;
+  }
   if(p.dark)art_gradient(r,0x0b0a2a,0x3b1460,0xff5a7a,.6f);else art_gradient(r,0x3fa9f5,0x9fd9ff,0xffd6a5,.6f);
   if(p.dark)for(int s=0;s<60;s++)art_disc(r,art_rand()*W,art_rand()*.4f*H,(.5f+art_rand()*.7f)*u,with_alpha(0xffffff,140));
   else{art_glow(r,.82f*W,.12f*H,70*u,0xfff3c4,.8f);art_disc(r,.82f*W,.12f*H,16*u,0xfffbe8);}
@@ -183,10 +193,8 @@ static void paint_art(Raster *r,Palette p,float u){
   for(int y=(int)horizon;y<(int)(.74f*H);y++){float t=(y-horizon)/(.14f*H);int col=p.dark?mix_color(0x1a1446,0x0b0c26,t):mix_color(0x19b8c6,0x0b86a2,t);for(int x=0;x<W;x++)r->px[y*W+x]=(uint32_t)col;}
   for(int k=0;k<180;k++){float x=art_rand()*W,y=horizon+art_rand()*.14f*H,len=(4+art_rand()*14)*u;
    int col=p.dark?(art_rand()<.5f?0xff5fa2:0x34e0d4):0xffffff;raster_line(r,x,y,x+len,y,1.1f*u,with_alpha(col,p.dark?120:150));}
-  /* Sand, then the palms. */
+  /* Sand. */
   for(int y=(int)(.74f*H);y<H;y++){int col=p.dark?0x1a1230:mix_color(0xf6dfb8,0xe9c995,(y-.74f*H)/(.26f*H));for(int x=0;x<W;x++)r->px[y*W+x]=(uint32_t)col;}
-  int palm=p.dark?0x07040f:0x0f3d3a;
-  art_palm(r,u,.06f*W,1.02f*H,.5f*H,.18f,palm);art_palm(r,u,.2f*W,1.0f*H,.36f*H,.3f,palm);art_palm(r,u,.94f*W,1.02f*H,.44f*H,-.22f,palm);
   art_veil(r,p.paper,p.dark?.22f:.3f);
   return;}
  default:{   /* the seasons: two large, very soft colour fields on the paper */
@@ -236,7 +244,7 @@ static void glass(Canvas *c,Box b,int radius,Palette p){
   fill(c,box(b.x-1,b.y-1,7,2),0,p.ink);fill(c,box(b.x-1,b.y-1,2,7),0,p.ink);
   fill(c,box(b.x+b.w-6,b.y+b.h-1,7,2),0,p.ink);fill(c,box(b.x+b.w-1,b.y+b.h-6,2,7),0,p.ink);return;
  case THEME_NEON: case THEME_VICE:   /* a neon edge that glows */
-  for(int i=3;i>=1;i--)rim(c,box(b.x-i*2,b.y-i*2,b.w+i*4,b.h+i*4),radius+i*2,with_alpha(p.theme==THEME_VICE&&p.dark?0x34e0d4:p.accent,p.dark?22:16));
+  for(int i=3;i>=1;i--)rim(c,box(b.x-i*2,b.y-i*2,b.w+i*4,b.h+i*4),radius+i*2,with_alpha(p.theme==THEME_VICE&&p.dark?0xffb08a:p.accent,p.dark?22:16));
   fill(c,b,radius,p.glass);rim(c,b,radius,p.glassEdge);return;
  case THEME_GLASS:   /* clear glass: a soft shadow, a bright top edge */
   for(int i=3;i>=1;i--)fill(c,box(b.x-i*2,b.y+i*3,b.w+i*4,b.h+i*2),radius+i*2,with_alpha(0x0a0f1e,p.dark?20:9));

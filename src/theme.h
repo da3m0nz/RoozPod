@@ -112,7 +112,7 @@ static Palette theme_palette(int theme,int season,bool dark){
   else{SET(0xffe9f3,0x2a1240,0x6d4c86,0xa58db8,0xd81b7a,0xffffff);p.glass=with_alpha(0xffffff,228);p.glassEdge=with_alpha(0xff4fa3,170);p.glassThin=with_alpha(0xffffff,150);p.raised=0xffffff;p.edge=with_alpha(0x2a1240,26);}
  break;
  case THEME_VICE:      /* after GTA VI: Miami pastels by day, pink and turquoise neon by night */
-  if(dark){SET(0x120c26,0xfff1f6,0xc8b6d0,0x8a7896,0xff5f9e,0x120c26);p.glass=with_alpha(0x1a1236,228);p.glassEdge=with_alpha(0x34e0d4,150);p.glassThin=with_alpha(0x221845,222);p.raised=with_alpha(0x3a2a66,240);p.edge=with_alpha(0x34e0d4,45);p.red=0xff7a7a;}
+  if(dark){SET(0x120c26,0xfff1f6,0xc8b6d0,0x8a7896,0xff5f9e,0x120c26);p.glass=with_alpha(0x2a1a46,212);p.glassEdge=with_alpha(0xffb08a,120);p.glassThin=with_alpha(0x2a1a46,205);p.raised=with_alpha(0x4a3070,240);p.edge=with_alpha(0xffb08a,40);p.red=0xff7a7a;}
   else{SET(0xfff4ec,0x2a1838,0x6e5a74,0xa898a8,0xe0336d,0xffffff);p.glass=with_alpha(0xffffff,230);p.glassEdge=with_alpha(0xff7ab0,170);p.glassThin=with_alpha(0xffffff,210);p.raised=0xffffff;p.edge=with_alpha(0x2a1838,24);}
   break;
  }
