@@ -36,7 +36,7 @@ All versions are on the [Releases](https://github.com/da3m0nz/RoozPod/releases) 
 
 ## Installation notice
 
-YoRHa Software apps are free, and their source code is public. We don't buy code-signing certificates, so your operating system shows a warning the first time you run an installer. This is expected: every release is built by GitHub Actions straight from this repository.
+YoRHa Software apps are free and open source. We don't buy code-signing certificates, so your operating system shows a warning the first time you run an installer. This is expected: every release is built by GitHub Actions straight from this repository.
 
 ### Windows
 1. Run `RoozPod-Windows-Setup.exe`.
@@ -129,7 +129,7 @@ Ideas, bug reports and pull requests are welcome. See [CONTRIBUTING.md](.github/
 
 ## License
 
-© 2026 YoRHa Software. RoozPod's code is released under the [GNU General Public License, version 2](LICENSE). The data and fonts have their own licenses, in the `assets` folder. Events come from [Persian Calendar](https://github.com/persian-calendar/events); see [SOURCES.md](SOURCES.md) for every source.
+© 2026 YoRHa Software. RoozPod's code is released under the [GNU General Public License, version 3](LICENSE) or (at your option) any later version. The data and fonts have their own licenses, in the `assets` folder. Events come from [Persian Calendar](https://github.com/persian-calendar/events); see [SOURCES.md](SOURCES.md) for every source.
 
 ## فارسی
 
@@ -148,7 +148,7 @@ Ideas, bug reports and pull requests are welcome. See [CONTRIBUTING.md](.github/
 
 ### نکتهٔ نصب
 
-برنامه‌های YoRHa Software رایگان‌اند و کدشان عمومی است. ما گواهی پولی امضای دیجیتال نمی‌خریم؛ برای همین بار اولی که فایل نصب را اجرا می‌کنید، سیستم‌عامل هشدار می‌دهد. این طبیعی است: همهٔ نسخه‌ها را GitHub Actions مستقیماً از همین مخزن می‌سازد.
+برنامه‌های YoRHa Software رایگان و متن‌باز هستند. ما گواهی پولی امضای دیجیتال نمی‌خریم؛ برای همین بار اولی که فایل نصب را اجرا می‌کنید، سیستم‌عامل هشدار می‌دهد. این طبیعی است: همهٔ نسخه‌ها را GitHub Actions مستقیماً از همین مخزن می‌سازد.
 
 - **ویندوز:** اگر پیام «Windows protected your PC» آمد، روی **More info** و بعد **Run anyway** بزنید.
 - **مک:** اگر پیام داد که فایل نصب «cannot be opened»، روی **Done** بزنید. به **System Settings ← Privacy & Security** بروید، پایین صفحه کنار نام فایل روی **Open Anyway** بزنید و با رمز عبور تأیید کنید.
@@ -260,7 +260,7 @@ cc -O2 src/core.cpp tests/core.c -o /tmp/roozpod-test -lstdc++ && /tmp/roozpod-t
 
 #### مجوز
 
-© ۲۰۲۶ YoRHa Software. کد روزپاد تحت [مجوز GPL نسخهٔ ۲](LICENSE) منتشر شده است. داده‌ها و فونت مجوز خودشان را دارند (پوشهٔ `assets`).
+© ۲۰۲۶ YoRHa Software. کد روزپاد تحت [مجوز GPL نسخهٔ ۳](LICENSE) منتشر شده است. داده‌ها و فونت مجوز خودشان را دارند (پوشهٔ `assets`).
 
 </div>
 
