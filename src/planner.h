@@ -27,7 +27,7 @@ enum {
  UP_PREV=258, UP_TODAY=259, UP_NEXT=260, UP_FILTER_FIRST=262, OPEN_UPCOMING_DAY=270,
  CLOCK_SWITCH=271, OPEN_CLOCK2=272, OPEN_CLOCK3=273, CLOCK_NONE=274, MEMO_SAVE=275, MEMO_CANCEL=276, MEMO_COLOR_FIRST=277, MEMO_MORE=281,
  MEMO_FORMAT_FIRST=282,   /* 5: bold, underline, strike, list, checklist */
- MEMO_PIN_FIRST=500, MEMO_EDIT_FIRST=530, MEMO_DELETE_FIRST=560, THEME_FIRST_ID=586, OPEN_THEMES=594, OPEN_LOCATION=595, TODAY_NOTE=596, CHECK_UPDATE=597, INSTALL_UPDATE=598, LATER_UPDATE=599, MOTION_SWITCH=600,
+ MEMO_PIN_FIRST=500, MEMO_EDIT_FIRST=530, MEMO_DELETE_FIRST=560, THEME_FIRST_ID=586, OPEN_THEMES=594, OPEN_LOCATION=595, TODAY_NOTE=596, CHECK_UPDATE=597, INSTALL_UPDATE=598, LATER_UPDATE=599, MOTION_SWITCH=600, TIME_WHEEL=601,   /* 601 the hour, 602 the minutes of a new reminder */
  THEME_FIRST=40, COPY_CAL_FIRST=44, REPEAT_FIRST=48, SOURCE_FIRST=52,
  DAY_FIRST=60, OPTION_FIRST=100, DELETE_FIRST=130, METHOD_FIRST=200, ASR_FIRST=210, CITY_FIRST=1000, ACTION_LIMIT=1400
 };
@@ -68,6 +68,7 @@ typedef struct {
  int update_state;        /* 0 idle, 1 checking, 2 up to date, 3 check failed, 4 downloading, 5 download failed, 6 installer opened */
  int update_progress;     /* percent downloaded */
  char city_query[128];
+ int note_minute;         /* the new reminder's time, minutes past midnight + 1 (0: not chosen yet, 9:00) */
  int note_day,conv_day,conv_day2,birth_day;   /* dates in the reminder, converter, distance and age pickers (day numbers) */
  int diff_mode;           /* converter page: 0 convert, 1 distance between two dates, 2 age */
  int lead;                /* early alert for a new reminder: 0 none, 1 an hour, 2 a day */
@@ -161,6 +162,8 @@ static Part *button(int id,Box b,const char *s,int style){
  Part *p=add(BUTTON,id,b);snprintf(p->text,sizeof(p->text),"%s",s);p->style=style;
  p->size=style==PROMINENT?BODY:FOOTNOTE;p->bold=style==PROMINENT||style==TINTED;p->align=CENTER;return p;
 }
+/* A link on the left, its words lined up with the text inside the cards (as the captions are on the right). */
+static Part *edge_link(int id,int y,const char *label){Part *b=button(id,box(MARGIN+INSET,y,110,26),label,LINK);b->align=TRAILING;return b;}
 static Part *icon_button(int id,Box b,int glyph,const char *label){
  Part *p=button(id,b,label,ICON_BUTTON);p->glyph=glyph;return p;
 }
@@ -232,11 +235,22 @@ static int wheel_shift(int k,int col,int steps){
  int len=month_length(cal,d.y,d.m);if(d.d>len)d.d=len;
  return to_day(cal,d);
 }
+/* The reminder's time picker: an hour column (0–23) and a minutes column in steps of five, both wrapping. */
+static bool time_wheel(int id){return id==TIME_WHEEL||id==TIME_WHEEL+1;}
+static int note_minutes(void){return planner.note_minute>0?planner.note_minute-1:9*60;}
+static int time_shift(int col,int steps){
+ int m=note_minutes();
+ if(col==0)return ((m/60+steps)%24+24)%24*60+m%60;
+ return m/60*60+((m%60/5+steps)%12+12)%12*5;
+}
+/* The time as the reminder field takes it, e.g. "۰۹:۳۰". */
+static void note_clock(char *out,size_t n){char raw[16];int m=note_minutes();snprintf(raw,sizeof(raw),"%02d:%02d",m/60,m%60);persian_text(raw,out,n);}
 /* Rolls the column with action id `id` by `steps` rows. */
 static void wheel_roll(int id,int steps){
- int k=(id-WHEEL_FIRST)/3,col=(id-WHEEL_FIRST)%3;
- if(!steps)return;int j=wheel_shift(k,col,steps);if(!j)return;
- *picker_ref(k)=j;planner.wheel_id=id;planner.wheel_dir=steps>0?1:-1;planner.anim_start=planner.now_ms;
+ if(!steps)return;
+ if(time_wheel(id)){planner.note_minute=time_shift(id-TIME_WHEEL,steps)+1;}
+ else{int k=(id-WHEEL_FIRST)/3,col=(id-WHEEL_FIRST)%3;int j=wheel_shift(k,col,steps);if(!j)return;*picker_ref(k)=j;}
+ planner.wheel_id=id;planner.wheel_dir=steps>0?1:-1;planner.anim_start=planner.now_ms;
 }
 static void wheel_label(int col,int j,char *out,size_t n){
  int cal=picker_cal();Date d=from_day(cal,j);char raw[16];
@@ -257,14 +271,17 @@ static void picker(int *y,int k){
  *y+=WHEEL_ROW*WHEEL_ROWS;
 }
 static void paint_wheel(Canvas *c,Palette p,const Part *a){
- int k=(a->id-WHEEL_FIRST)/3,col=(a->id-WHEEL_FIRST)%3;Box b=a->bounds;int mid=b.y+b.h/2;
+ bool clock=time_wheel(a->id);
+ int k=clock?0:(a->id-WHEEL_FIRST)/3,col=clock?a->id-TIME_WHEEL:(a->id-WHEEL_FIRST)%3;Box b=a->bounds;int mid=b.y+b.h/2;
  float shift=0;
  if(a->id==planner.wheel_id&&wheel_animating()){float t=(planner.now_ms-planner.anim_start)/(float)WHEEL_MS;shift=planner.wheel_dir*(1-t)*(1-t)*WHEEL_ROW;}
  for(int r=-2;r<=2;r++){
-  int j=wheel_shift(k,col,r);if(!j)continue;
+  int j=clock?time_shift(col,r):wheel_shift(k,col,r);if(!clock&&!j)continue;
   int cy=mid+r*WHEEL_ROW+(int)shift;
   float dist=fabsf((cy-mid)/(float)WHEEL_ROW);if(dist>1.4f)continue;
-  char label[64];wheel_label(col,j,label,sizeof(label));
+  char label[64];
+  if(clock){char raw[8];snprintf(raw,sizeof(raw),"%02d",col?j%60:j/60);persian_text(raw,label,sizeof(label));}
+  else wheel_label(col,j,label,sizeof(label));
   bool centre=dist<.5f;int color=centre?p.ink:mix_color(p.muted,p.paper,dist>1?.45f:.1f);
   type(c,box(b.x,cy-WHEEL_ROW/2,b.w,WHEEL_ROW),label,centre?BODY:FOOTNOTE,centre?BOLD:REGULAR,color,CENTER,false);
  }
@@ -815,24 +832,31 @@ static int notes_page(unsigned mask,int y){
  y+=40;(void)line;
  /* The date, with a way back to today, as in the converter. */
  text(box(MARGIN+INSET+70,y,CONTENT-2*INSET-70,20),"تاریخ",CAPTION,BOLD,MUTED,LEADING);
- button(TODAY_NOTE,box(MARGIN,y-4,70,26),"امروز",LINK);
+ edge_link(TODAY_NOTE,y-4,"امروز");
  y+=24;
  picker_card(&y,0);
  y+=12;
- int top=y;card(box(MARGIN,y,CONTENT,4*ROW));
+ int top=y;card(box(MARGIN,y,CONTENT,3*ROW+WHEEL_ROW*WHEEL_ROWS+8));
  text(box(WIDTH-MARGIN-INSET-60,y,60,ROW),"عنوان",BODY,REGULAR,INK,LEADING);
  Part *f=add(EDIT,TITLE_FIELD,box(MARGIN+INSET,y+10,CONTENT-2*INSET-70,24));snprintf(f->text,sizeof(f->text),"مثلاً تمدید بیمه");
  y+=ROW;rule(y);
- text(box(WIDTH-MARGIN-INSET-60,y,60,ROW),"ساعت",BODY,REGULAR,INK,LEADING);
- add(TRACK,0,box(MARGIN+INSET,y+7,86,30));
- f=add(EDIT,CLOCK_FIELD,box(MARGIN+INSET+8,y+10,70,24));f->align=CENTER;
- y+=ROW;rule(y);
+ /* The time: hour and minutes columns, rolled like the date (drag, scroll, click or arrow keys). */
+ {int th=WHEEL_ROW*WHEEL_ROWS+8,cw=56;
+  text(box(WIDTH-MARGIN-INSET-60,y,60,th),"ساعت",BODY,REGULAR,INK,LEADING);
+  int x=MARGIN+INSET,wy=y+4;
+  add(TRACK,0,box(x-4,wy+WHEEL_ROW*(WHEEL_ROWS/2),2*cw+24+8,WHEEL_ROW));
+  int m=note_minutes();char hh[16],mm[16],raw[8];
+  snprintf(raw,sizeof(raw),"%02d",m/60);persian_text(raw,hh,sizeof(hh));snprintf(raw,sizeof(raw),"%02d",m%60);persian_text(raw,mm,sizeof(mm));
+  Part *hour=add(WHEEL,TIME_WHEEL,box(x,wy,cw,WHEEL_ROW*WHEEL_ROWS));snprintf(hour->text,sizeof(hour->text),"ساعت: %s",hh);
+  text(box(x+cw,wy+WHEEL_ROW,24,WHEEL_ROW),":",BODY,BOLD,INK,CENTER);
+  Part *min=add(WHEEL,TIME_WHEEL+1,box(x+cw+24,wy,cw,WHEEL_ROW*WHEEL_ROWS));snprintf(min->text,sizeof(min->text),"دقیقه: %s",mm);
+  y+=th;rule(y);}
  text(box(WIDTH-MARGIN-INSET-60,y,60,ROW),"تکرار",BODY,REGULAR,INK,LEADING);
  segmented(box(MARGIN+INSET,y+7,190,30),REPEAT_FIRST,3,repeats,v->repeat);
  y+=ROW;rule(y);
  text(box(WIDTH-MARGIN-INSET-60,y,60,ROW),"هشدار",BODY,REGULAR,INK,LEADING);
  segmented(box(MARGIN+INSET,y+7,230,30),LEAD_FIRST,3,leads,v->lead);
- y=top+4*ROW+12;
+ y=top+3*ROW+WHEEL_ROW*WHEEL_ROWS+8+12;
  button(SAVE_NOTE,box(MARGIN,y,CONTENT,40),"افزودن یادآور",PROMINENT);
  y+=52;
  int ids[MAX_REMINDERS],n=0;
@@ -885,7 +909,7 @@ static int age_section(int y){
  static const char *cals[]={"شمسی","میلادی","قمری"};
  segmented(box(MARGIN,y,CONTENT,32),SOURCE_FIRST,3,cals,v->source);
  y+=44;
- text(box(MARGIN,y,CONTENT,20),"تاریخ تولد",CAPTION,BOLD,MUTED,LEADING);
+ text(box(MARGIN+INSET,y,CONTENT-2*INSET,20),"تاریخ تولد",CAPTION,BOLD,MUTED,LEADING);
  y+=24;
  picker_card(&y,2);y+=12;
  int t=today(),born=v->birth_day;
@@ -930,7 +954,7 @@ static int distance_section(int y){
  Planner *v=&planner;
  picker_card(&y,0);y+=12;
  text(box(MARGIN+INSET+70,y,CONTENT-2*INSET-70,20),"تا تاریخ",CAPTION,BOLD,MUTED,LEADING);
- button(TODAY_INPUT2,box(MARGIN,y-4,70,26),"امروز",LINK);
+ edge_link(TODAY_INPUT2,y-4,"امروز");
  y+=24;
  picker_card(&y,1);y+=12;
  int a=v->conv_day,b=v->conv_day2,days=abs(b-a),yy,mm,dd;ymd_between(v->source,a,b,&yy,&mm,&dd);
@@ -966,7 +990,7 @@ static int convert_page(unsigned mask,int y){
  segmented(box(MARGIN,y,CONTENT,32),SOURCE_FIRST,3,cals,v->source);
  y+=44;
  text(box(MARGIN+INSET+70,y,CONTENT-2*INSET-70,20),v->diff_mode?"از تاریخ":"تاریخ",CAPTION,BOLD,MUTED,LEADING);
- button(TODAY_INPUT,box(MARGIN,y-4,70,26),"امروز",LINK);
+ edge_link(TODAY_INPUT,y-4,"امروز");
  y+=24;
  if(v->diff_mode==1)return distance_section(y);
  {int top=y;card(box(MARGIN,y,CONTENT,0));int ci=planner.count-1;y+=8;picker(&y,0);y+=8;planner.parts[ci].bounds.h=y-top;}
@@ -1064,7 +1088,7 @@ static int general_page(unsigned mask,int y){
  switch_row(&y,UPDATE_SWITCH,"بررسی خودکار نسخهٔ تازه",!v->no_update_check,true);
  {char status[300];update_status(status,sizeof(status));
   text(box(MARGIN+INSET+120,y+6,CONTENT-2*INSET-120,20),status,CAPTION,REGULAR,v->update_state==3||v->update_state==5?RED:MUTED,LEADING);
-  button(CHECK_UPDATE,box(MARGIN+INSET-8,y+2,120,26),v->update_state==1?"در حال بررسی…":"بررسی الان",LINK);y+=34;}
+  edge_link(CHECK_UPDATE,y+2,v->update_state==1?"در حال بررسی…":"بررسی الان");y+=34;}
  if(v->update_tag[0]){
   char label[160],fa[64];update_version(fa,sizeof(fa));
   snprintf(label,sizeof(label),v->update_state==4?"در حال دریافت…":"دریافت و نصب نسخهٔ %s",fa);
@@ -1133,7 +1157,7 @@ static int fun_page(unsigned mask,int y){
   if(t){date_label(PERSIAN,today()-(int)((time(NULL)-t)/86400),0,when,sizeof(when));}
   snprintf(raw,sizeof(raw),"%d اثر در فهرست%s%s%s",entertainment_count(),*when?" ـ دریافت: ":"",when,v->fun_failed?" ـ آخرین تلاش ناموفق بود":"");persian_text(raw,status,sizeof(status));}
  text(box(MARGIN+INSET+90,y+6,CONTENT-2*INSET-90,20),status,CAPTION,REGULAR,MUTED,LEADING);
- if(mask&FUN_ALL)button(FUN_REFRESH,box(MARGIN+INSET-8,y+2,96,26),"به‌روزرسانی",LINK);
+ if(mask&FUN_ALL)edge_link(FUN_REFRESH,y+2,"به‌روزرسانی");
  y+=34;
  if((mask&FUN_ALL)&&entertainment_count()){
   static char list[RP_TEXT];entertainment_upcoming(mask,today(),5,list);
@@ -1288,8 +1312,10 @@ static int themes_page(unsigned mask,int y){
  y+=16;
  /* Every theme as a small window: its own backdrop and a panel, light or dark as the system is. */
  int cw=(CONTENT-12)/2,th=96;
- for(int t=0;t<THEME_COUNT;t++){
-  int x=t%2==0?WIDTH-MARGIN-cw:MARGIN,ty=y+(t/2)*(th+40);
+ /* Quiet themes first, then the pictures. */
+ static const int order[THEME_COUNT]={THEME_SEASON,THEME_MINIMAL,THEME_YORHA,THEME_GLASS,THEME_STARRY,THEME_MEADOW,THEME_NEON,THEME_VICE};
+ for(int n=0;n<THEME_COUNT;n++){int t=order[n];
+  int x=n%2==0?WIDTH-MARGIN-cw:MARGIN,ty=y+(n/2)*(th+40);
   Part *pic=add(THUMB,0,box(x,ty,cw,th));pic->glyph=t;pic->on=t==v->theme;
   text(box(x,ty+th+6,cw,22),theme_names[t],FOOTNOTE,BOLD,t==v->theme?ACCENT:INK,CENTER);
   Part *hit=button(THEME_FIRST_ID+t,box(x,ty,cw,th+28),theme_names[t],NAV_ROW);hit->style=99;hit->on=t==v->theme;
@@ -1353,12 +1379,12 @@ static int cities_page(unsigned mask,int y){
 }
 static int feeds_page(unsigned mask,int y){
  (void)mask;
- Part *w=wrapped(MARGIN,y,CONTENT,"نشانی خصوصی iCal را از تنظیمات تقویم کپی کنید و هر نشانی HTTPS را در یک سطر بگذارید.",FOOTNOTE,MUTED);
+ Part *w=wrapped(MARGIN+INSET,y,CONTENT-2*INSET,"نشانی خصوصی iCal را از تنظیمات تقویم کپی کنید و هر نشانی HTTPS را در یک سطر بگذارید.",FOOTNOTE,MUTED);
  y+=w->bounds.h+12;
  card(box(MARGIN,y,CONTENT,124));
  Part *f=add(EDIT,FEEDS_FIELD,box(MARGIN+10,y+10,CONTENT-20,104));f->flags=1;f->align=TRAILING;f->size=FOOTNOTE;
  y+=132;
- text(box(MARGIN,y,CONTENT,20),"تا پنج نشانی. برای قطع اتصال، سطر آن را پاک کنید.",CAPTION,REGULAR,MUTED,LEADING);
+ text(box(MARGIN+INSET,y,CONTENT-2*INSET,20),"تا پنج نشانی. برای قطع اتصال، سطر آن را پاک کنید.",CAPTION,REGULAR,MUTED,LEADING);
  y+=30;
  button(SAVE_FEEDS,box(MARGIN,y,CONTENT,40),"ذخیره و همگام‌سازی",PROMINENT);
  y+=48;

@@ -2,6 +2,7 @@
 ; makensis /DVERSION=1.2.0 /DSOURCE=build\Windows /DICON=build\icons\launcher.ico /DOUT=downloads\RoozPod-Windows-Setup.exe tools\installer.nsi
 Unicode true
 !include "MUI2.nsh"
+!include "LogicLib.nsh"
 
 !ifndef VERSION
   !define VERSION "0.0.0"
@@ -50,6 +51,13 @@ Section "RoozPod"
   SetOutPath "$INSTDIR"
   File /r "${SOURCE}\*.*"
   WriteUninstaller "$INSTDIR\Uninstall.exe"
+  ; After each install the first-run setup shows again (settings are kept): clear its "done" bit.
+  ClearErrors
+  ReadRegDWORD $0 HKCU "Software\RoozPod" "Planner"
+  ${IfNot} ${Errors}
+    IntOp $0 $0 & 0xDFFFFFFF
+    WriteRegDWORD HKCU "Software\RoozPod" "Planner" $0
+  ${EndIf}
   Delete "$SMPROGRAMS\روزپاد.lnk"   ; shortcut name used by 1.2.0
   CreateShortcut "$SMPROGRAMS\RoozPod.lnk" "$INSTDIR\RoozPod.exe"
   WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayName" "RoozPod"

@@ -130,6 +130,7 @@ static void planner_action(Platform p,int id,unsigned mask){
  else if(id>=REPEAT_FIRST&&id<REPEAT_FIRST+3)v->repeat=id-REPEAT_FIRST;
  else if(id==SAVE_NOTE){
   Reminder backup[MAX_REMINDERS];memcpy(backup,reminders,sizeof(backup));
+  note_clock(draft_clock,sizeof(draft_clock));   /* the time from its wheels */
   feedback(add_reminder(draft_title,draft_clock));
   if(!memcmp(backup,reminders,sizeof(backup)))return;
   if(p.save()){draft_title[0]=0;v->fields_dirty=true;}
@@ -213,7 +214,7 @@ static void planner_action(Platform p,int id,unsigned mask){
  else if(id==TODAY_INPUT)v->conv_day=today();
  else if(id==TODAY_INPUT2)v->conv_day2=today();
  else if(id==TODAY_NOTE)v->note_day=today();
- else if(id>=WHEEL_FIRST&&id<WHEEL_FIRST+9)wheel_roll(id,1);   /* Space or Return on a column */
+ else if((id>=WHEEL_FIRST&&id<WHEEL_FIRST+9)||time_wheel(id))wheel_roll(id,1);   /* Space or Return on a column */
  else if(id>=MODE_FIRST&&id<MODE_FIRST+3){v->diff_mode=id-MODE_FIRST;if(v->diff_mode&&!v->conv_day2)v->conv_day2=today();}
  else if(id>=LEAD_FIRST&&id<LEAD_FIRST+3)v->lead=id-LEAD_FIRST;
  else if(id==HOTKEY_SWITCH){v->no_hotkey=!v->no_hotkey;p.save();p.hotkey();}
