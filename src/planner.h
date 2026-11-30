@@ -34,7 +34,7 @@ enum {
 static void update_version(char *out,size_t n);
 static int painting_part=-1;   /* the part being painted, for the scrolling title */
 /* Text flags */
-enum { MARQUEE=1<<10 };   /* a one-line title wider than its box: it scrolls to show the rest */
+enum { MARQUEE=1<<10, KEEP_SIDE=1<<11 };   /* KEEP_SIDE: an English text stays on the right, like the Persian around it */   /* a one-line title wider than its box: it scrolls to show the rest */
 /* Day flags */
 enum { DAY_TODAY=1, DAY_SELECTED=2, DAY_HOLIDAY=4, DAY_EVENTS=8, DAY_REMINDER=16 };
 
@@ -597,9 +597,9 @@ static int search_page(unsigned mask,int y){
   char *rel=NULL;for(char *s=strstr(line," ـ ");s;s=strstr(s+1," ـ "))rel=s;   /* the last one: before it the date (and a status) */
   if(rel){*rel=0;rel+=strlen(" ـ ");}
   if(shown)rule(y);
-  /* As on «پیش رو»: the title in its own script and direction, the same size and weight. */
+  /* As on «پیش رو»: the title as written, the same size and weight; every title on the right. */
   Part *t=text(box(MARGIN+INSET+86,y+6,CONTENT-2*INSET-86,24),title,FUN_TITLE,REGULAR,INK,LEADING);
-  if(text_width(measure,title,FUN_TITLE,REGULAR)>t->bounds.w)t->flags|=MARQUEE;
+  t->flags|=KEEP_SIDE;if(text_width(measure,title,FUN_TITLE,REGULAR)>t->bounds.w)t->flags|=MARQUEE;
   text(box(MARGIN+INSET+86,y+30,CONTENT-2*INSET-86,18),line,CAPTION,REGULAR,MUTED,LEADING);
   if(rel)text(box(MARGIN+INSET,y,82,56),rel,CAPTION,REGULAR,ACCENT,TRAILING);
   y+=56;shown++;
@@ -1429,7 +1429,7 @@ static void paint_part(Canvas *c,Palette p,const Part *a,int hover){
    clip_end(c);break;
   }
   if(a->align==JUSTIFIED)justified(c,b,a->text,a->size,a->bold,role_color(p,a->role),true);
-  else type(c,b,a->text,a->size,a->bold,role_color(p,a->role),a->align==LEADING&&all_latin(a->text)?TRAILING:a->align,a->wrap);
+  else type(c,b,a->text,a->size,a->bold,role_color(p,a->role),a->align==LEADING&&all_latin(a->text)&&!(a->flags&KEEP_SIDE)?TRAILING:a->align,a->wrap);
   break;
  case GLYPH:fill(c,b,b.h/2,p.tint);type(c,b,a->text,a->size,a->bold,p.accent,CENTER,false);break;
  case DETAILS:details_block(c,b.x,b.y,b.w,planner.details,p,true,b.h);break;
