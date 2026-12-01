@@ -509,10 +509,11 @@ static int month_page(unsigned mask,int y){
  date_label(v->cal,v->day,0,date,sizeof(date));snprintf(heading,sizeof(heading),"%s %s",weekday,date);
  int top=y;card(box(MARGIN,y,CONTENT,0));int card_index=v->count-1;y+=INSET;
  char rel[64];relative_day(v->day-now,rel,sizeof(rel));
- text(box(MARGIN+INSET+80,y-2,CONTENT-2*INSET-80,30),heading,HEADLINE+1,SERIF,INK,LEADING);
- if(v->day==now){Part *b=text(box(MARGIN+INSET,y+2,56,22),rel,CAPTION,BOLD,ACCENT,CENTER);b->kind=GLYPH;b->style=TINTED;}
- else text(box(MARGIN+INSET,y,80,26),rel,CAPTION,REGULAR,MUTED,TRAILING);
- y+=28;
+ text(box(MARGIN+INSET+BADGE_W+8,y-2,CONTENT-2*INSET-BADGE_W-8,30),heading,HEADLINE+1,SERIF,INK,LEADING);
+ /* At the left: «امروز» (or how far the day is), and under it the weather, in two badges of one size. */
+ if(v->day==now){Part *b=text(box(MARGIN+INSET,y+1,BADGE_W,BADGE_H),rel,CAPTION,BOLD,ACCENT,CENTER);b->kind=GLYPH;b->style=TINTED;}
+ else text(box(MARGIN+INSET,y,BADGE_W,26),rel,CAPTION,REGULAR,MUTED,TRAILING);
+ y+=34;   /* a little room between the title and the dates under it */
  char others[300]="";
  {char buf[RP_TEXT];snprintf(buf,sizeof(buf),"%s",v->details);int k=0;
   for(char *line=strtok(buf,"\n");line;line=strtok(NULL,"\n")){
@@ -521,11 +522,9 @@ static int month_page(unsigned mask,int y){
   }}
  int weather_row=0;
  {char wx[200];int code,day;bool has=weather_for(v->day,wx,sizeof(wx),&code,&day);
-  if(*others)text(box(MARGIN+INSET,y,CONTENT-2*INSET,20),others,FOOTNOTE,REGULAR,MUTED,LEADING);
-  if(has){   /* at the left of the dates, under the «امروز» badge: its sign one size always, its words as fit */
-   int used=*others?text_width(measure,others,FOOTNOTE,REGULAR)+12:0;
-   Part *w=add(WEATHER,0,box(MARGIN+INSET-2,y-3,CONTENT-2*INSET-used+2,26));snprintf(w->text,sizeof(w->text),"%s",wx);w->glyph=code;w->on=day;}
-  if(*others||has)y+=24;}
+  if(*others)text(box(MARGIN+INSET+BADGE_W+8,y,CONTENT-2*INSET-BADGE_W-8,20),others,FOOTNOTE,REGULAR,MUTED,LEADING);
+  if(has){Part *w=add(WEATHER,0,box(MARGIN+INSET,y-2,BADGE_W,BADGE_H));snprintf(w->text,sizeof(w->text),"%s",wx);w->glyph=code;w->on=day;}
+  if(*others||has)y+=26;}
  /* The details have a fixed room, so the card (and the window) keep one height from day to day;
     a longer day shows «بیشتر» to open the rest. */
  enum { DETAILS_ROOM=290 };
@@ -1593,7 +1592,7 @@ static void paint_part(Canvas *c,Palette p,const Part *a,int hover){
   if(a->align==JUSTIFIED)justified(c,b,a->text,a->size,a->bold,role_color(p,a->role),true);
   else type(c,b,a->text,a->size,a->bold,role_color(p,a->role),a->align==LEADING&&all_latin(a->text)&&!(a->flags&KEEP_SIDE)?TRAILING:a->align,a->wrap);
   break;
- case WEATHER:weather_group(c,b,30,a->text,a->glyph,a->on,p,FOOTNOTE,REGULAR);break;
+ case WEATHER:weather_badge(c,b,a->text,a->glyph,a->on,p);break;
  case GLYPH:fill(c,b,b.h/2,p.tint);type(c,b,a->text,a->size,a->bold,p.accent,CENTER,false);break;
  case DETAILS:details_quiet=a->flags&1;details_block(c,b.x,b.y,b.w,planner.details,p,true,b.h);details_quiet=false;break;
  case TILE:   /* an app-icon tile: accent square with a white glyph, or a glass square with Doran digits */
@@ -1748,14 +1747,14 @@ static bool marquee_hover(int x,int y){
 /* Whether the window's backdrop moves; the backend then repaints it about 20 times a second. */
 /* ---------- weather ---------- */
 /* The weather for a day, in wordings from longest to shortest, one per line: "تهران ۱۲° نیمه‌ابری",
-   "تهران ۱۲°", "۱۲°" (now for today; the day's high for the next two). */
+   "تهران ۱۲°" (now for today; the day's high for the next two). */
 static bool weather_for(int j,char *out,size_t n,int *code,int *day){
  if(planner.no_weather||!weather.ok||weather.city!=planner.city)return false;
  int i=j-weather.first_day;if(i<0||i>2)return false;
  bool today_now=i==0&&j==today();float t=today_now?weather.temp:weather.hi[i];if(t<-900)return false;
  *code=today_now?weather.code:weather.dcode[i];*day=today_now?weather.is_day:1;
  const char *city=home_city()->fa,*words=weather_words(*code);char deg[32];degrees(t,deg,sizeof(deg));
- snprintf(out,n,"%s %s %s\n%s %s\n%s",city,deg,words,city,deg,deg);
+ snprintf(out,n,"%s %s %s\n%s %s",city,deg,words,city,deg);   /* always with the city: a number alone can read backwards */
  return true;
 }
 /* Whether to ask for the forecast: none yet, another city, or older than half an hour (and not asked in the last ten minutes). */
@@ -1774,16 +1773,18 @@ static bool weather_arrived(const char *json){
 enum { WIDGET_W=272 };
 static int widget_page(Canvas *c,Palette p,bool draw,bool background){
  enum { PAD=16, CELL_H=26 };
- int h=PAD+28+6+18+6*CELL_H+PAD-4;
+ int h=PAD+28+6+18+6*CELL_H+6+BADGE_H+PAD;
  if(!draw)return h;
  if(background){fill(c,box(0,0,WIDGET_W,h),0,mix_color(p.paper,p.glass&0xffffff,opacity_of(p.glass)/255.f));}
  int j0=today();Date d=from_day(PERSIAN,j0);int first=j0-d.d+1,days=0;while(days<31&&from_day(PERSIAN,first+days).m==d.m)days++;
  int offset=(first+2)%7,cw=(WIDGET_W-2*PAD)/7;
  char title[96];date_label(PERSIAN,first,0,title,sizeof(title));{char *sp=strchr(title,' ');if(sp)memmove(title,sp+1,strlen(sp));}
  type(c,box(PAD,PAD,WIDGET_W-2*PAD,28),title,HEADLINE,SERIF,p.ink,LEADING,false);
- {char wx[200];int code,day;if(weather_for(j0,wx,sizeof(wx),&code,&day)){   /* the sign at the left, the words beside it, opposite the month */
-   int used=text_width(c,title,HEADLINE,SERIF)+10;
-   weather_group(c,box(PAD-4,PAD,WIDGET_W-2*PAD-used+4,28),30,wx,code,day,p,FOOTNOTE,REGULAR);}}
+ {char t[32],clock[96];city_now_fa(home_city(),t,sizeof(t));snprintf(clock,sizeof(clock),"%s %s",home_city()->fa,t);   /* the time in your city, opposite the month */
+  type(c,box(PAD,PAD,WIDGET_W/2-PAD,28),clock,FOOTNOTE,BOLD,p.muted,TRAILING,false);}
+ {char wx[200];int code,day;if(weather_for(j0,wx,sizeof(wx),&code,&day)){   /* at the bottom left: the city and its temperature, without words */
+   const char *brief=strchr(wx,'\n');brief=brief?brief+1:wx;
+   weather_badge(c,box(PAD,h-PAD-BADGE_H,BADGE_W-24,BADGE_H),brief,code,day,p);}}
  int y=PAD+34;
  static const char *wd[]={"ش","ی","د","س","چ","پ","ج"};
  for(int i=0;i<7;i++)type(c,box(PAD+(6-i)*cw,y,cw,18),wd[i],CAPTION,REGULAR,i==6?p.red:p.muted,CENTER,false);

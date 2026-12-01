@@ -487,6 +487,19 @@ static void weather_group(Canvas *c,Box b,int icon,const char *wordings,int code
   if(!e||text_width(c,v,size,weight)<=room){type(c,box(b.x+icon+2,b.y,room,b.h),v,size,weight,p.ink,TRAILING,false);return;}
   s=e+1;}
 }
+/* Badges: a tinted box with its words in the accent, as «امروز»; the weather badge has its sign first.
+   All are BADGE_W x BADGE_H with words of one size, so they line up. */
+enum { BADGE_W=156, BADGE_H=24 };
+static void badge(Canvas *c,Box b,const char *s,Palette p){fill(c,b,b.h/2,p.tint);type(c,b,s,CAPTION,BOLD,p.accent,CENTER,false);}
+static void weather_badge(Canvas *c,Box b,const char *wordings,int code,bool day,Palette p){
+ fill(c,b,b.h/2,p.tint);
+ int icon=b.h+6,room=b.w-icon-14;char v[128]="";
+ for(const char *s=wordings;*s;){const char *e=strchr(s,'\n');size_t l=e?(size_t)(e-s):strlen(s);if(l>=sizeof(v))l=sizeof(v)-1;memcpy(v,s,l);v[l]=0;
+  if(!e||text_width(c,v,CAPTION,BOLD)<=room)break;s=e+1;}
+ int tw=text_width(c,v,CAPTION,BOLD);if(tw>room)tw=room;int x=b.x+(b.w-(icon-6+tw))/2;   /* the sign and the words, centred together */
+ weather_icon(c,x+(icon-6)/2,b.y+b.h/2,icon,code,day,p);
+ type(c,box(x+icon-6,b.y,tw+2,b.h),v,CAPTION,BOLD,p.accent,TRAILING,false);
+}
 /* Temperature in Persian digits, e.g. "۱۸°" or "−۳°". */
 static void degrees(float t,char *out,size_t n){   /* "°" first in the text: in a Persian line it then shows after the number, ۱۲° */
  char raw[16],fa[32];int v=(int)lroundf(t);snprintf(raw,sizeof(raw),"%s%d",v<0?"−":"",v<0?-v:v);persian_text(raw,fa,sizeof(fa));snprintf(out,n,"°%s",fa);
@@ -710,8 +723,9 @@ static int hover_page(Canvas *c,const char *data,Palette p,bool draw){
  /* The Persian date, then the other calendars together on one line, then the clocks. */
  char others[256]="";
  for(int i=1;i<nr;i++){size_t n=strlen(others);snprintf(others+n,sizeof(others)-n,"%s%s",i>1?" ـ ":"",date_value(rows[i]));}
- int y=50+(nr?24:0)+(*others?20:0)+(*hover_clocks||*hover_weather?22:0);
+ int y=50+(nr?24:0)+(*others?20:0)+(*hover_clocks?22:0);
  if(y<16+72)y=16+72;
+ if(*hover_weather&&y<16+72+8+BADGE_H)y=16+72+8+BADGE_H;
  int top=y+14;
  int rest=details_block(c,MARGIN,top+14,CONTENT,data,p,false,420);
  int height=(rest>0?top+14+rest:y)+12;
@@ -726,9 +740,7 @@ static int hover_page(Canvas *c,const char *data,Palette p,bool draw){
  if(nr){type(c,box(104,ry,WIDTH-104-MARGIN,22),date_value(rows[0]),BODY,BOLD,p.ink,LEADING,false);ry+=24;}
  if(*others){type(c,box(104,ry,WIDTH-104-MARGIN,20),others,FOOTNOTE,REGULAR,p.muted,LEADING,false);ry+=20;}
  if(*hover_clocks)type(c,box(104,ry+2,WIDTH-104-MARGIN,20),hover_clocks,FOOTNOTE,BOLD,p.accent,LEADING,false);
- if(*hover_weather){   /* opposite the clocks, on the same line */
-  int used=*hover_clocks?text_width(c,hover_clocks,FOOTNOTE,BOLD)+14:0;
-  weather_group(c,box(104,ry,WIDTH-104-MARGIN-used,24),28,hover_weather,hover_weather_code,hover_weather_day,p,FOOTNOTE,REGULAR);}
+ if(*hover_weather)weather_badge(c,box(MARGIN,16+72+8,BADGE_W,BADGE_H),hover_weather,hover_weather_code,hover_weather_day,p);   /* under the date tile, its left edge with the tile's */
  if(rest>0){divider(c,MARGIN,top,CONTENT,p.edge);details_block(c,MARGIN,top+14,CONTENT,data,p,true,420);}
  return height;
 }
