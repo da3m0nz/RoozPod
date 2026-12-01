@@ -1789,10 +1789,10 @@ static int widget_page(Canvas *c,Palette p,bool draw,bool background){
  /* Under the days: a hairline, then the weather at the left ("تهران ۱۲°" with its sign) and the weekday at the right. */
  {int fy=PAD+28+6+18+weeks*CELL_H+8;fill(c,box(PAD,fy,WIDGET_W-2*PAD,1),0,p.edge);fy+=11;   /* a row 26 points tall: the weekday, the sign and the words all centred on it */
   char buf[RP_TEXT],weekday[64]="";summary(j0,0,buf);sscanf(buf,"%63[^\n]",weekday);
-  type(c,box(WIDGET_W/2,fy,WIDGET_W/2-PAD,26),weekday,FOOTNOTE,BOLD,p.ink,LEADING,false);
+  text_direction=2;type(c,box(WIDGET_W/2,fy,WIDGET_W/2-PAD,26),weekday,FOOTNOTE,BOLD,p.ink,LEADING,false);text_direction=0;   /* both drawn the same way, so they sit on one line */
   char temp[32],line[160];int code,day;
   if(weather_for(j0,temp,sizeof(temp),line,sizeof(line),&code,&day)){char words[96],deg[32];degrees(weather.temp,deg,sizeof(deg));snprintf(words,sizeof(words),"%s %s",home_city()->fa,deg);
-   weather_icon(c,PAD+12,fy+13,30,code,day,p);type(c,box(PAD+28,fy,WIDGET_W/2-PAD-28,26),words,FOOTNOTE,BOLD,p.ink,TRAILING,false);}}
+   weather_icon(c,PAD+12,fy+13,30,code,day,p);text_direction=2;type(c,box(PAD+28,fy,WIDGET_W/2-PAD-28,26),words,FOOTNOTE,BOLD,p.ink,TRAILING,false);text_direction=0;}}
  int y=PAD+34;
  static const char *wd[]={"ش","ی","د","س","چ","پ","ج"};
  for(int i=0;i<7;i++)type(c,box(PAD+(6-i)*cw,y,cw,18),wd[i],CAPTION,REGULAR,i==6?p.red:p.muted,CENTER,false);

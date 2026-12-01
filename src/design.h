@@ -714,7 +714,9 @@ static int hover_page(Canvas *c,const char *data,Palette p,bool draw){
  /* As on the day card: the weekday and date in one line in the title face, the other calendars under it,
     then the clocks. At the left the date tile with the weather under it; the two sides are centred on each other. */
  char heading[200];snprintf(heading,sizeof(heading),"%s %s",weekday,nr?date_value(rows[0]):"");
- int right_h=30+(*others?22:0)+(*hover_clocks?22:0),left_h=72+(*hover_temp?8+44:0);
+ int right_h=30+(*others?22:0)+(*hover_clocks?22:0);
+ /* The left column is as tall as the right: the date tile, and under it the weather's sign and temperature in one row. */
+ int tile=*hover_temp?right_h-28:72;if(tile<44)tile=44;int left_h=tile+(*hover_temp?28:0);
  int group=right_h>left_h?right_h:left_h,y=16+group;
  int top=y+14;
  int rest=details_block(c,MARGIN,top+14,CONTENT,data,p,false,420);
@@ -722,18 +724,18 @@ static int hover_page(Canvas *c,const char *data,Palette p,bool draw){
  if(!draw)return height;
  backdrop(c,box(0,0,WIDTH,height),p);
  fill(c,box(0,0,WIDTH,height),0,with_alpha(p.paper,p.dark?60:70));
- int lt=16+(group-left_h)/2,rt=16+(group-right_h)/2;
+ int lt=16+(group-left_h)/2,rt=16+(group-right_h)/2,col=72,tx=MARGIN+(col-tile)/2;
  char number[32];day_two_digits(today(),number);
- fill(c,box(MARGIN,lt,72,72),20,p.glass);rim(c,box(MARGIN,lt,72,72),20,p.glassEdge);
- type(c,box(MARGIN,lt,72,72),number,HERO-6,SERIF,p.accent,CENTER,false);
+ fill(c,box(tx,lt,tile,tile),tile*5/18,p.glass);rim(c,box(tx,lt,tile,tile),tile*5/18,p.glassEdge);
+ type(c,box(tx,lt,tile,tile),number,tile>=60?HERO-6:LARGE+4,SERIF,p.accent,CENTER,false);
  int ry=rt;
  type(c,box(104,ry,WIDTH-104-MARGIN,30),heading,HEADLINE+1,SERIF,p.ink,LEADING,false);ry+=30;
  if(*others){type(c,box(104,ry,WIDTH-104-MARGIN,22),others,FOOTNOTE,REGULAR,p.muted,LEADING,false);ry+=22;}
  if(*hover_clocks){type(c,box(104,ry,WIDTH-104-MARGIN,22),hover_clocks,FOOTNOTE,BOLD,p.accent,LEADING,false);ry+=22;}
- if(*hover_temp){   /* under the date tile; narrower if a long line of clocks reaches it */
-  int w=150,clock_w=*hover_clocks?text_width(c,hover_clocks,FOOTNOTE,BOLD):0;
-  if(lt+80+44>rt+right_h-22&&MARGIN+w>WIDTH-MARGIN-clock_w-12)w=WIDTH-MARGIN-clock_w-12-MARGIN;if(w<72)w=72;
-  weather_block(c,box(MARGIN,lt+80,w,44),hover_temp,hover_weather,hover_weather_code,hover_weather_day,p);}
+ if(*hover_temp){   /* the sign and the temperature, centred under the tile */
+  int tw=text_width(c,hover_temp,BODY,BOLD),w=26+tw,x=MARGIN+(col-w)/2,wy=lt+tile+4;
+  weather_icon(c,x+12,wy+12,30,hover_weather_code,hover_weather_day,p);
+  text_direction=1;type(c,box(x+26,wy,tw+4,24),hover_temp,BODY,BOLD,p.ink,TRAILING,false);text_direction=0;}
  if(rest>0){divider(c,MARGIN,top,CONTENT,p.edge);details_block(c,MARGIN,top+14,CONTENT,data,p,true,420);}
  return height;
 }
