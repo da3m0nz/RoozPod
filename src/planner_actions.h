@@ -315,7 +315,7 @@ static void day_snapshot_core(unsigned mask,char out[RP_TEXT]){
 /* Today for the hover card: also the next prayer time. */
 static void day_snapshot(unsigned mask,char out[RP_TEXT]){
  clocks_line(hover_clocks,sizeof(hover_clocks));
- {char wx[96];int code,day;if(weather_for(today(),wx,sizeof(wx),&code,&day)){size_t n=strlen(hover_clocks);snprintf(hover_clocks+n,sizeof(hover_clocks)-n,"%s%s",n?"  ـ  ":"",wx);}}   /* and the weather */
+ {int code=0,day=1;if(!weather_for(today(),hover_weather,sizeof(hover_weather),&code,&day,false))hover_weather[0]=0;hover_weather_code=code;hover_weather_day=day;}   /* and the weather, with its sign */
  unsigned all=mask;mask&=~(unsigned)FUN_ALL;   /* releases in one line, as on the day card */
  day_snapshot_core(mask,out);
  {char counts[200];entertainment_counts(today(),all,counts,sizeof(counts));

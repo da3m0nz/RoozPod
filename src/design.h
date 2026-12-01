@@ -13,6 +13,7 @@
 #include "raster.h"
 #include "version.h"
 #include "weather.h"
+#include "weather_icons.h"
 
 enum { WIDTH=440, CONTENT=WIDTH-2*MARGIN };
 enum { LEADING, CENTER, TRAILING, JUSTIFIED };
@@ -462,28 +463,24 @@ static void glass(Canvas *c,Box b,int radius,Palette p){
 static void glass_thin(Canvas *c,Box b,int radius,Palette p){radius=radius_of(p,radius);fill(c,b,radius,p.glassThin);rim(c,b,radius,p.glassEdge);}
 
 static void circle(Canvas *c,int cx,int cy,int r,int rgb){fill(c,box(cx-r,cy-r,2*r,2*r),r,rgb);}
-/* A small weather sign, drawn like the app's other icons (lines two points wide), in box `s` wide around (cx,cy). */
+/* A weather sign from Meteocons (src/weather_icons.h), `s` points square around (cx,cy). */
 static void weather_icon(Canvas *c,int cx,int cy,int s,int code,bool day,Palette p){
- int kind=weather_kind(code),sun=mix_color(p.accent,0xf5b83d,.55f),cloud=p.dark?mix_color(p.ink,p.paper,.25f):mix_color(p.muted,p.paper,.35f),drop=mix_color(p.accent,0x3d8bf5,.6f);
- int u=s/8>0?s/8:1;
- if(kind==0||kind==1){   /* the sun with rays, or the moon */
-  int sx=kind==1?cx-s/5:cx,sy=kind==1?cy-s/5:cy,r=kind==1?s/5:s/4;
-  if(day){circle(c,sx,sy,r,sun);for(int k=0;k<8;k++){float a=k*3.14159f/4;int x0=sx+(int)((r+u*1.2f)*cosf(a)),y0=sy+(int)((r+u*1.2f)*sinf(a)),x1=sx+(int)((r+u*2.6f)*cosf(a)),y1=sy+(int)((r+u*2.6f)*sinf(a));stroke(c,x0,y0,x1,y1,sun,u>1?u/2+1:1);}}
-  else{circle(c,sx,sy,r+u,sun);circle(c,sx+r*2/3,sy-r/2,r,p.paper);}
-  if(kind==0)return;}
- if(kind==3){for(int k=-1;k<=1;k++)fill(c,box(cx-s*2/5+(k==0?u*2:0),cy+k*u*3-u/2,s*4/5-(k==0?u*2:0),u+1),u,cloud);return;}
- /* A cloud: three puffs on a flat base. */
- int by=kind==1?cy+s/8:cy-s/10,w=s*3/4;
- circle(c,cx-w/4,by,s/6,cloud);circle(c,cx+w/8,by-s/8,s/4,cloud);circle(c,cx+w/3,by+u/2,s/7,cloud);
- fill(c,box(cx-w/2+u,by,w-u,s/6),s/12,cloud);
- int ry=by+s/6+u;
- if(kind==4)for(int k=-1;k<=1;k++)stroke(c,cx+k*s/5+u,ry,cx+k*s/5-u,ry+s/5,drop,u>1?u/2+1:1);
- if(kind==5)for(int k=-1;k<=1;k++)circle(c,cx+k*s/5,ry+s/8,u>1?u/2+1:1,drop);
- if(kind==6){int b=mix_color(sun,0xffd000,.5f);stroke(c,cx+u,ry-u,cx-u,ry+s/8,b,u>1?u/2+1:1);stroke(c,cx-u,ry+s/8,cx+u*2,ry+s/8,b,u>1?u/2+1:1);stroke(c,cx+u*2,ry+s/8,cx,ry+s/4+u,b,u>1?u/2+1:1);}
+ (void)p;int k=weather_kind(code),i;
+ bool showers=code>=80&&code<=82,drizzle=code>=51&&code<=57;
+ switch(k){
+ case 0:i=day?WI_CLEAR_DAY:WI_CLEAR_NIGHT;break;
+ case 1:i=day?WI_PARTLY_CLOUDY_DAY:WI_PARTLY_CLOUDY_NIGHT;break;
+ case 2:i=WI_OVERCAST;break;
+ case 3:i=day?WI_FOG_DAY:WI_FOG_NIGHT;break;
+ case 4:i=showers?(day?WI_PARTLY_CLOUDY_DAY_RAIN:WI_PARTLY_CLOUDY_NIGHT_RAIN):drizzle?WI_DRIZZLE:WI_RAIN;break;
+ case 5:i=WI_SNOW;break;
+ default:i=day?WI_THUNDERSTORMS_DAY_RAIN:WI_THUNDERSTORMS_NIGHT_RAIN;break;
+ }
+ image_pixels(c,box(cx-s/2,cy-s/2,s,s),weather_icon_pixels[i],WEATHER_ICON_SIZE,WEATHER_ICON_SIZE);
 }
 /* Temperature in Persian digits, e.g. "۱۸°" or "−۳°". */
-static void degrees(float t,char *out,size_t n){   /* kept left to right (LRE … PDF), so "°" stays after the number in Persian lines */
- char raw[16],fa[32];int v=(int)lroundf(t);snprintf(raw,sizeof(raw),"%s%d°",v<0?"−":"",v<0?-v:v);persian_text(raw,fa,sizeof(fa));snprintf(out,n,"\u202a%s\u202c",fa);
+static void degrees(float t,char *out,size_t n){   /* "°" first in the text: in a Persian line it then shows after the number, ۱۲° */
+ char raw[16],fa[32];int v=(int)lroundf(t);snprintf(raw,sizeof(raw),"%s%d",v<0?"−":"",v<0?-v:v);persian_text(raw,fa,sizeof(fa));snprintf(out,n,"°%s",fa);
 }
 static void divider(Canvas *c,int x,int y,int w,int rgb){fill(c,box(x,y,w,1),0,rgb);}
 
@@ -690,8 +687,8 @@ static int memo_color(int k,bool dark){
  static const int light[]={0xfbe9a6,0xf8cdd6,0xcfe0f6,0xd3ecc9},deep[]={0x584a1f,0x5a2f3b,0x263b57,0x2e4a2c};
  k=k<0||k>3?0:k;return dark?deep[k]:light[k];
 }
-/* Clocks for the hover card, e.g. "تهران ۱۴:۳۵ ـ لندن ۱۱:۰۵"; set by the planner. */
-static char hover_clocks[300];
+/* Clocks for the hover card, e.g. "تهران ۱۴:۳۵ ـ لندن ۱۱:۰۵", and the weather with its sign; set by the planner. */
+static char hover_clocks[300],hover_weather[160];static int hover_weather_code,hover_weather_day;
 /* Floating card shown while the pointer rests on the tray or menu bar icon. */
 static int hover_page(Canvas *c,const char *data,Palette p,bool draw){
  char buf[RP_TEXT];snprintf(buf,sizeof(buf),"%s",data);
@@ -704,7 +701,7 @@ static int hover_page(Canvas *c,const char *data,Palette p,bool draw){
  /* The Persian date, then the other calendars together on one line, then the clocks. */
  char others[256]="";
  for(int i=1;i<nr;i++){size_t n=strlen(others);snprintf(others+n,sizeof(others)-n,"%s%s",i>1?" ـ ":"",date_value(rows[i]));}
- int y=50+(nr?24:0)+(*others?20:0)+(*hover_clocks?22:0);
+ int y=50+(nr?24:0)+(*others?20:0)+(*hover_clocks?22:0)+(*hover_weather?28:0);
  if(y<16+72)y=16+72;
  int top=y+14;
  int rest=details_block(c,MARGIN,top+14,CONTENT,data,p,false,420);
@@ -719,7 +716,9 @@ static int hover_page(Canvas *c,const char *data,Palette p,bool draw){
  int ry=50;
  if(nr){type(c,box(104,ry,WIDTH-104-MARGIN,22),date_value(rows[0]),BODY,BOLD,p.ink,LEADING,false);ry+=24;}
  if(*others){type(c,box(104,ry,WIDTH-104-MARGIN,20),others,FOOTNOTE,REGULAR,p.muted,LEADING,false);ry+=20;}
- if(*hover_clocks){type(c,box(104,ry+2,WIDTH-104-MARGIN,20),hover_clocks,FOOTNOTE,BOLD,p.accent,LEADING,false);}
+ if(*hover_clocks){type(c,box(104,ry+2,WIDTH-104-MARGIN,20),hover_clocks,FOOTNOTE,BOLD,p.accent,LEADING,false);ry+=22;}
+ if(*hover_weather){weather_icon(c,WIDTH-MARGIN-12,ry+14,30,hover_weather_code,hover_weather_day,p);
+  type(c,box(104,ry+2,WIDTH-104-MARGIN-32,24),hover_weather,FOOTNOTE,REGULAR,p.ink,LEADING,false);}
  if(rest>0){divider(c,MARGIN,top,CONTENT,p.edge);details_block(c,MARGIN,top+14,CONTENT,data,p,true,420);}
  return height;
 }

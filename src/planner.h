@@ -449,7 +449,7 @@ static void insert_before_sky(char *text,const char *block){
 static int day_has_reminder(int j){
  for(int i=0;i<MAX_REMINDERS;i++)if(reminder_matches(&reminders[i],j))return 1;return 0;
 }
-static bool weather_for(int j,char *out,size_t n,int *code,int *day);
+static bool weather_for(int j,char *out,size_t n,int *code,int *day,bool brief);
 static int month_page(unsigned mask,int y){
  Planner *v=&planner;
  Date d=from_day(PERSIAN,v->day);
@@ -519,22 +519,22 @@ static int month_page(unsigned mask,int y){
    const char *val=date_value(line);if(!val||!strncmp(line,calnames[v->cal],strlen(calnames[v->cal])))continue;
    size_t n=strlen(others);snprintf(others+n,sizeof(others)-n,"%s%s",k++?" ـ ":"",val);
   }}
- {char wx[96];int code,day;
-  if(weather_for(v->day,wx,sizeof(wx),&code,&day)){Part *w=add(WEATHER,0,box(MARGIN+INSET,y,120,20));snprintf(w->text,sizeof(w->text),"%s",wx);w->glyph=code;w->on=day;
-   if(*others)text(box(MARGIN+INSET+124,y,CONTENT-2*INSET-124,20),others,FOOTNOTE,REGULAR,MUTED,LEADING);y+=24;}
-  else if(*others){text(box(MARGIN+INSET,y,CONTENT-2*INSET,20),others,FOOTNOTE,REGULAR,MUTED,LEADING);y+=24;}}
+ if(*others){text(box(MARGIN+INSET,y,CONTENT-2*INSET,20),others,FOOTNOTE,REGULAR,MUTED,LEADING);y+=24;}
+ int weather_row=0;   /* its own line under the dates, taken from the details' room so the card keeps its height */
+ {char wx[160];int code,day;
+  if(weather_for(v->day,wx,sizeof(wx),&code,&day,false)){Part *w=add(WEATHER,0,box(MARGIN+INSET,y,CONTENT-2*INSET,30));snprintf(w->text,sizeof(w->text),"%s",wx);w->glyph=code;w->on=day;y+=34;weather_row=34;}}
  /* The details have a fixed room, so the card (and the window) keep one height from day to day;
     a longer day shows «بیشتر» to open the rest. */
  enum { DETAILS_ROOM=290 };
  bool open=v->details_day==v->day;
  int full=details_block(measure,MARGIN+INSET,y,CONTENT-2*INSET,v->details,season_palette(0,false),false,100000);
- bool longer=full>DETAILS_ROOM-20;
- int room=open?full:longer?DETAILS_ROOM-20-34:DETAILS_ROOM-20;   /* what the details may fill, under their rule */
+ bool longer=full>DETAILS_ROOM-20-weather_row;
+ int room=(open?full:longer?DETAILS_ROOM-20-34:DETAILS_ROOM-20)-(open?0:weather_row);   /* what the details may fill, under their rule */
  int start=y,hidden=0;
  if(full>0){y+=8;rule(y);y+=12;details_quiet=true;int h=details_block(measure,MARGIN+INSET,y,CONTENT-2*INSET,v->details,season_palette(0,false),false,room+30);details_quiet=false;
   hidden=details_hidden;Part *d=add(DETAILS,0,box(MARGIN+INSET,y,CONTENT-2*INSET,room+30));d->flags=1;y+=h;}
  else if(mask&8){y+=8;rule(y);y+=10;text(box(MARGIN+INSET,y,CONTENT-2*INSET,22),"رویدادی برای این روز ثبت نشده است.",FOOTNOTE,REGULAR,MUTED,LEADING);y+=24;}
- if(!open)y=start+20+room;   /* exactly the same room every day */
+ if(!open)y=start+20+room;   /* exactly the same room every day (less the weather's line) */
  if(longer){char label[96],raw[96];snprintf(raw,sizeof(raw),"%d مورد دیگر",hidden);persian_text(raw,label,sizeof(label));
   edge_link(DETAILS_MORE,y+4,open?"نمایش کمتر":hidden?label:"نمایش همه");y+=34;}
  {char counts[200];entertainment_counts(v->day,all,counts,sizeof(counts));
@@ -1590,7 +1590,7 @@ static void paint_part(Canvas *c,Palette p,const Part *a,int hover){
   if(a->align==JUSTIFIED)justified(c,b,a->text,a->size,a->bold,role_color(p,a->role),true);
   else type(c,b,a->text,a->size,a->bold,role_color(p,a->role),a->align==LEADING&&all_latin(a->text)&&!(a->flags&KEEP_SIDE)?TRAILING:a->align,a->wrap);
   break;
- case WEATHER:weather_icon(c,b.x+9,b.y+b.h/2,18,a->glyph,a->on,p);text_direction=2;type(c,box(b.x+22,b.y,b.w-22,b.h),a->text,FOOTNOTE,BOLD,p.ink,TRAILING,false);text_direction=0;break;
+ case WEATHER:weather_icon(c,b.x+b.w-14,b.y+b.h/2,32,a->glyph,a->on,p);type(c,box(b.x,b.y,b.w-34,b.h),a->text,FOOTNOTE,REGULAR,p.ink,LEADING,false);break;
  case GLYPH:fill(c,b,b.h/2,p.tint);type(c,b,a->text,a->size,a->bold,p.accent,CENTER,false);break;
  case DETAILS:details_quiet=a->flags&1;details_block(c,b.x,b.y,b.w,planner.details,p,true,b.h);details_quiet=false;break;
  case TILE:   /* an app-icon tile: accent square with a white glyph, or a glass square with Doran digits */
@@ -1744,14 +1744,19 @@ static bool marquee_hover(int x,int y){
 }
 /* Whether the window's backdrop moves; the backend then repaints it about 20 times a second. */
 /* ---------- weather ---------- */
-/* The weather line for a day: now for today ("۱۸° نیمه‌ابری"), highs and lows for the next two. */
-static bool weather_for(int j,char *out,size_t n,int *code,int *day){
+/* The weather for a day, in words: today "تهران: ۱۲° نیمه‌ابری ـ بیشینه ۱۵° کمینه ۴°", the next two days
+   "تهران: باران ـ بیشینه ۱۱° کمینه ۳°"; brief, only "تهران ۱۲°". */
+static bool weather_for(int j,char *out,size_t n,int *code,int *day,bool brief){
  if(planner.no_weather||!weather.ok||weather.city!=planner.city)return false;
  int i=j-weather.first_day;if(i<0||i>2)return false;
- char a[32],b[32],raw[96];
- if(i==0&&j==today()){degrees(weather.temp,a,sizeof(a));snprintf(raw,sizeof(raw),"%s %s",a,weather_words(weather.code));*code=weather.code;*day=weather.is_day;}
- else{if(weather.hi[i]<-900)return false;degrees(weather.hi[i],a,sizeof(a));degrees(weather.lo[i],b,sizeof(b));snprintf(raw,sizeof(raw),"%s / %s",a,b);*code=weather.dcode[i];*day=1;}
- snprintf(out,n,"%s",raw);return true;
+ const char *city=home_city()->fa;char now[32],hi[32],lo[32];bool today_now=i==0&&j==today();
+ degrees(weather.temp,now,sizeof(now));degrees(weather.hi[i],hi,sizeof(hi));degrees(weather.lo[i],lo,sizeof(lo));
+ *code=today_now?weather.code:weather.dcode[i];*day=today_now?weather.is_day:1;
+ if(brief){if(!today_now)return false;snprintf(out,n,"%s %s",city,now);return true;}
+ if(weather.hi[i]<-900)return false;
+ if(today_now)snprintf(out,n,"%s: %s %s ـ بیشینه %s کمینه %s",city,now,weather_words(*code),hi,lo);
+ else snprintf(out,n,"%s: %s ـ بیشینه %s کمینه %s",city,weather_words(*code),hi,lo);
+ return true;
 }
 /* Whether to ask for the forecast: none yet, another city, or older than half an hour (and not asked in the last ten minutes). */
 static bool weather_due(void){
@@ -1776,8 +1781,9 @@ static int widget_page(Canvas *c,Palette p,bool draw,bool background){
  int offset=(first+2)%7,cw=(WIDGET_W-2*PAD)/7;
  char title[96];date_label(PERSIAN,first,0,title,sizeof(title));{char *sp=strchr(title,' ');if(sp)memmove(title,sp+1,strlen(sp));}
  type(c,box(PAD,PAD,WIDGET_W-2*PAD,28),title,HEADLINE,SERIF,p.ink,LEADING,false);
- {char wx[96];int code,day;if(weather_for(j0,wx,sizeof(wx),&code,&day)){char t[32];degrees(weather.temp,t,sizeof(t));
-   weather_icon(c,PAD+9,PAD+14,18,code,day,p);text_direction=2;type(c,box(PAD+22,PAD,60,28),t,FOOTNOTE,BOLD,p.ink,TRAILING,false);text_direction=0;}}
+ {char wx[96];int code,day;if(weather_for(j0,wx,sizeof(wx),&code,&day,true)){   /* "تهران ۱۲°" with its sign, opposite the month */
+   int tw=text_width(c,wx,FOOTNOTE,BOLD);if(tw>WIDGET_W/2-PAD-28)tw=WIDGET_W/2-PAD-28;
+   type(c,box(PAD,PAD,tw+2,28),wx,FOOTNOTE,BOLD,p.ink,TRAILING,false);weather_icon(c,PAD+tw+18,PAD+14,32,code,day,p);}}
  int y=PAD+34;
  static const char *wd[]={"ش","ی","د","س","چ","پ","ج"};
  for(int i=0;i<7;i++)type(c,box(PAD+(6-i)*cw,y,cw,18),wd[i],CAPTION,REGULAR,i==6?p.red:p.muted,CENTER,false);
