@@ -16,6 +16,8 @@ typedef struct {
  void (*format)(int kind);                 /* format_note() on the note field's selection */
  void (*check_update)(void);               /* look for a new release now */
  void (*install_update)(void);             /* download the new release's installer and open it */
+ void (*widget)(void);                     /* show, update or remove the desktop calendar */
+ void (*fetch_weather)(void);              /* ask for the forecast (weather_request), then weather_arrived() */
 } Platform;
 
 static void feedback(const char *s){snprintf(planner.feedback,sizeof(planner.feedback),"%s",s);}
@@ -173,6 +175,8 @@ static void planner_action(Platform p,int id,unsigned mask){
  else if(id>=YEAR_FIRST&&id<YEAR_FIRST+10&&v->year_grid>0){   /* a year chosen: the same day and month in it */
   int k=v->year_grid-1,cal=picker_cal();Date d=from_day(cal,*picker_ref(k));d.y=v->year_base+id-YEAR_FIRST;
   int len=month_length(cal,d.y,d.m);if(d.d>len)d.d=len;int j=to_day(cal,d);if(j)*picker_ref(k)=j;v->year_grid=0;}
+ else if(id==WIDGET_SWITCH){v->widget=!v->widget;p.save();if(p.widget)p.widget();}
+ else if(id==WEATHER_SWITCH){v->no_weather=!v->no_weather;v->weather_tried=0;p.save();if(p.widget)p.widget();}
  else if(id==DETAILS_MORE)v->details_day=v->details_day==v->day?0:v->day;
  else if(id==UPDATE_SWITCH){v->no_update_check=!v->no_update_check;p.save();}
  else if(id==GET_UPDATE)p.open_url(releases_url);
@@ -256,6 +260,7 @@ static void planner_action(Platform p,int id,unsigned mask){
  }
  else if(id==OPEN_FUN)open_page(FUN);
  else if(id==FUN_REFRESH&&p.fetch_fun)p.fetch_fun();
+ if(weather_due()&&p.fetch_weather)p.fetch_weather();   /* a new city: its weather */
 }
 
 /* Default action for the Return key in a field. */
@@ -310,6 +315,7 @@ static void day_snapshot_core(unsigned mask,char out[RP_TEXT]){
 /* Today for the hover card: also the next prayer time. */
 static void day_snapshot(unsigned mask,char out[RP_TEXT]){
  clocks_line(hover_clocks,sizeof(hover_clocks));
+ {char wx[96];int code,day;if(weather_for(today(),wx,sizeof(wx),&code,&day)){size_t n=strlen(hover_clocks);snprintf(hover_clocks+n,sizeof(hover_clocks)-n,"%s%s",n?"  ـ  ":"",wx);}}   /* and the weather */
  unsigned all=mask;mask&=~(unsigned)FUN_ALL;   /* releases in one line, as on the day card */
  day_snapshot_core(mask,out);
  {char counts[200];entertainment_counts(today(),all,counts,sizeof(counts));

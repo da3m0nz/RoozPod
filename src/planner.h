@@ -11,7 +11,7 @@
 #include "cities.h"
 
 enum { MONTH, UPCOMING, SEARCH, NOTES, MEMOS, CONVERT, GENERAL, CALENDARS, EVENTS, FEEDS, PRAYER, CITIES, FUN, ONBOARD, THEMES, PAGE_COUNT };
-enum { TEXT, BUTTON, EDIT, CARD, RULE, DAY, SWITCH, TRACK, DETAILS, GLYPH, WHEEL, TILE, DOTS, THUMB };
+enum { TEXT, BUTTON, EDIT, CARD, RULE, DAY, SWITCH, TRACK, DETAILS, GLYPH, WHEEL, TILE, DOTS, THUMB, WEATHER };
 enum { PLAIN, PROMINENT, TINTED, LINK, DANGER, SEGMENT, NAV_ROW, ICON_BUTTON };
 enum { INK, MUTED, ACCENT, RED, FAINT };
 
@@ -29,6 +29,7 @@ enum {
  MEMO_FORMAT_FIRST=282,   /* 6: bold, underline, strike, list, checklist, link */
  MEMO_PIN_FIRST=500, MEMO_EDIT_FIRST=530, MEMO_DELETE_FIRST=560, THEME_FIRST_ID=586, OPEN_THEMES=594, OPEN_LOCATION=595, TODAY_NOTE=596, CHECK_UPDATE=597, INSTALL_UPDATE=598, LATER_UPDATE=599, MOTION_SWITCH=600, TIME_WHEEL=601,   /* 601 the hour, 602 the minutes of a new reminder */
  DETAILS_MORE=603, OUTSIDE_SWITCH=604, LINK_APPLY=605, LINK_CANCEL=606, YEAR_PREV=607, YEAR_NEXT=608, YEAR_CLOSE=609, YEAR_FIRST=610,   /* 610–619: the years in the grid */
+ WIDGET_SWITCH=620, WEATHER_SWITCH=621,
  THEME_FIRST=40, COPY_CAL_FIRST=44, REPEAT_FIRST=48, SOURCE_FIRST=52,
  DAY_FIRST=60, OPTION_FIRST=100, DELETE_FIRST=130, METHOD_FIRST=200, ASR_FIRST=210, CITY_FIRST=1000, ACTION_LIMIT=1400
 };
@@ -65,7 +66,10 @@ typedef struct {
  int details_day;         /* the day whose details are shown in full («بیشتر»), 0 for none */
  int close_outside;
  int link_open;
- int year_grid,year_base;  /* a date picker's years shown as a grid (picker + 1, 0 none), from this year, ten at a time */           /* the note editor asks for a link's address */       /* the window closes on a click elsewhere (otherwise it stays, and closes itself after 90 s away) */
+ int year_grid,year_base;
+ int widget,widget_x,widget_y;   /* the small calendar on the desktop, and where it was left (0, 0 not placed yet) */
+ int no_weather;          /* the weather is not fetched or shown */
+ long long weather_tried; /* when the forecast was last asked for */  /* a date picker's years shown as a grid (picker + 1, 0 none), from this year, ten at a time */           /* the note editor asks for a link's address */       /* the window closes on a click elsewhere (otherwise it stays, and closes itself after 90 s away) */
  int confirm_id;          /* a delete button pressed once: it now asks «حذف؟» and a second press deletes */
  bool reduce_motion;      /* the system asks for less motion (set by the backend) */
  int focus,focus_id;      /* part with keyboard focus (-1 none) and its action id, kept across layouts */
@@ -445,6 +449,7 @@ static void insert_before_sky(char *text,const char *block){
 static int day_has_reminder(int j){
  for(int i=0;i<MAX_REMINDERS;i++)if(reminder_matches(&reminders[i],j))return 1;return 0;
 }
+static bool weather_for(int j,char *out,size_t n,int *code,int *day);
 static int month_page(unsigned mask,int y){
  Planner *v=&planner;
  Date d=from_day(PERSIAN,v->day);
@@ -514,7 +519,10 @@ static int month_page(unsigned mask,int y){
    const char *val=date_value(line);if(!val||!strncmp(line,calnames[v->cal],strlen(calnames[v->cal])))continue;
    size_t n=strlen(others);snprintf(others+n,sizeof(others)-n,"%s%s",k++?" ـ ":"",val);
   }}
- if(*others){text(box(MARGIN+INSET,y,CONTENT-2*INSET,20),others,FOOTNOTE,REGULAR,MUTED,LEADING);y+=24;}
+ {char wx[96];int code,day;
+  if(weather_for(v->day,wx,sizeof(wx),&code,&day)){Part *w=add(WEATHER,0,box(MARGIN+INSET,y,120,20));snprintf(w->text,sizeof(w->text),"%s",wx);w->glyph=code;w->on=day;
+   if(*others)text(box(MARGIN+INSET+124,y,CONTENT-2*INSET-124,20),others,FOOTNOTE,REGULAR,MUTED,LEADING);y+=24;}
+  else if(*others){text(box(MARGIN+INSET,y,CONTENT-2*INSET,20),others,FOOTNOTE,REGULAR,MUTED,LEADING);y+=24;}}
  /* The details have a fixed room, so the card (and the window) keep one height from day to day;
     a longer day shows «بیشتر» to open the rest. */
  enum { DETAILS_ROOM=290 };
@@ -1198,6 +1206,16 @@ static int general_page(unsigned mask,int y){
  nav_value_row(&y,OPEN_LOCATION,"شهر شما",home_city()->fa);rule(y);
  nav_value_row(&y,OPEN_PRAYER,"اوقات شرعی",current_city()->fa);
  y+=16;
+ section(&y,"ویجت و آب‌وهوا");
+ card(box(MARGIN,y,CONTENT,2*ROW));
+ switch_row(&y,WIDGET_SWITCH,"تقویم کوچک روی دسکتاپ",v->widget,true);rule(y);
+ switch_row(&y,WEATHER_SWITCH,"آب‌وهوای شهر شما",!v->no_weather,true);
+ {char note[300],raw[300];
+  if(v->no_weather)snprintf(note,sizeof(note),"خاموش است؛ چیزی فرستاده نمی‌شود.");
+  else if(weather.ok&&weather.city==v->city){char t[32];degrees(weather.temp,t,sizeof(t));snprintf(raw,sizeof(raw),"اکنون در %s: %s %s ـ از Open-Meteo.com؛ فقط مختصات شهر فرستاده می‌شود.",home_city()->fa,t,weather_words(weather.code));persian_text(raw,note,sizeof(note));}
+  else snprintf(note,sizeof(note),"در حال دریافت از Open-Meteo.com؛ فقط مختصات شهر فرستاده می‌شود.");
+  Part *w=wrapped(MARGIN+INSET,y+4,CONTENT-2*INSET,note,CAPTION,MUTED);y+=w->bounds.h+8;}
+ y+=8;
  section(&y,"به‌روزرسانی");
  card(box(MARGIN,y,CONTENT,ROW));
  switch_row(&y,UPDATE_SWITCH,"بررسی خودکار نسخهٔ تازه",!v->no_update_check,true);
@@ -1572,6 +1590,7 @@ static void paint_part(Canvas *c,Palette p,const Part *a,int hover){
   if(a->align==JUSTIFIED)justified(c,b,a->text,a->size,a->bold,role_color(p,a->role),true);
   else type(c,b,a->text,a->size,a->bold,role_color(p,a->role),a->align==LEADING&&all_latin(a->text)&&!(a->flags&KEEP_SIDE)?TRAILING:a->align,a->wrap);
   break;
+ case WEATHER:weather_icon(c,b.x+9,b.y+b.h/2,18,a->glyph,a->on,p);text_direction=2;type(c,box(b.x+22,b.y,b.w-22,b.h),a->text,FOOTNOTE,BOLD,p.ink,TRAILING,false);text_direction=0;break;
  case GLYPH:fill(c,b,b.h/2,p.tint);type(c,b,a->text,a->size,a->bold,p.accent,CENTER,false);break;
  case DETAILS:details_quiet=a->flags&1;details_block(c,b.x,b.y,b.w,planner.details,p,true,b.h);details_quiet=false;break;
  case TILE:   /* an app-icon tile: accent square with a white glyph, or a glass square with Doran digits */
@@ -1724,6 +1743,51 @@ static bool marquee_hover(int x,int y){
  planner.marquee_part=hit;planner.marquee_start=planner.now_ms;planner.marquee=hit>=0;return true;
 }
 /* Whether the window's backdrop moves; the backend then repaints it about 20 times a second. */
+/* ---------- weather ---------- */
+/* The weather line for a day: now for today ("۱۸° نیمه‌ابری"), highs and lows for the next two. */
+static bool weather_for(int j,char *out,size_t n,int *code,int *day){
+ if(planner.no_weather||!weather.ok||weather.city!=planner.city)return false;
+ int i=j-weather.first_day;if(i<0||i>2)return false;
+ char a[32],b[32],raw[96];
+ if(i==0&&j==today()){degrees(weather.temp,a,sizeof(a));snprintf(raw,sizeof(raw),"%s %s",a,weather_words(weather.code));*code=weather.code;*day=weather.is_day;}
+ else{if(weather.hi[i]<-900)return false;degrees(weather.hi[i],a,sizeof(a));degrees(weather.lo[i],b,sizeof(b));snprintf(raw,sizeof(raw),"%s / %s",a,b);*code=weather.dcode[i];*day=1;}
+ snprintf(out,n,"%s",raw);return true;
+}
+/* Whether to ask for the forecast: none yet, another city, or older than half an hour (and not asked in the last ten minutes). */
+static bool weather_due(void){
+ if(planner.no_weather)return false;long long now=(long long)time(NULL);
+ if(now-planner.weather_tried<600)return false;
+ return !weather.ok||weather.city!=planner.city||now-weather.when>1800;
+}
+static void weather_request(char *path,size_t n){const City *c=home_city();weather_path(path,n,c->lat,c->lon);planner.weather_tried=(long long)time(NULL);}
+static bool weather_arrived(const char *json){
+ if(!weather_parse(json,&weather))return false;
+ weather.when=(long long)time(NULL);weather.city=planner.city;weather.first_day=today();return true;
+}
+/* ---------- the desktop calendar ---------- */
+/* A small month on the desktop: the month's name, the weather, the days with today marked. */
+enum { WIDGET_W=236 };
+static int widget_page(Canvas *c,Palette p,bool draw,bool background){
+ enum { PAD=16, CELL_H=26 };
+ int h=PAD+28+6+18+6*CELL_H+PAD-4;
+ if(!draw)return h;
+ if(background){fill(c,box(0,0,WIDGET_W,h),0,mix_color(p.paper,p.glass&0xffffff,opacity_of(p.glass)/255.f));}
+ int j0=today();Date d=from_day(PERSIAN,j0);int first=j0-d.d+1,days=0;while(days<31&&from_day(PERSIAN,first+days).m==d.m)days++;
+ int offset=(first+2)%7,cw=(WIDGET_W-2*PAD)/7;
+ char title[96];date_label(PERSIAN,first,0,title,sizeof(title));{char *sp=strchr(title,' ');if(sp)memmove(title,sp+1,strlen(sp));}
+ type(c,box(PAD,PAD,WIDGET_W-2*PAD,28),title,HEADLINE,SERIF,p.ink,LEADING,false);
+ {char wx[96];int code,day;if(weather_for(j0,wx,sizeof(wx),&code,&day)){char t[32];degrees(weather.temp,t,sizeof(t));
+   weather_icon(c,PAD+9,PAD+14,18,code,day,p);text_direction=2;type(c,box(PAD+22,PAD,60,28),t,FOOTNOTE,BOLD,p.ink,TRAILING,false);text_direction=0;}}
+ int y=PAD+34;
+ static const char *wd[]={"ش","ی","د","س","چ","پ","ج"};
+ for(int i=0;i<7;i++)type(c,box(PAD+(6-i)*cw,y,cw,18),wd[i],CAPTION,REGULAR,i==6?p.red:p.muted,CENTER,false);
+ y+=18;
+ for(int n=0;n<days;n++){int j=first+n,pos=offset+n,col=pos%7,row=pos/7,x=PAD+(6-col)*cw,cy=y+row*CELL_H;
+  char num[32];day_number(j,num);bool now=j==j0,holiday=day_holiday(j)!=0||col==6;
+  if(now)circle(c,x+cw/2,cy+CELL_H/2,11,p.accent);
+  type(c,box(x,cy,cw,CELL_H),num,FOOTNOTE,now?BOLD:REGULAR,now?p.onAccent:holiday?p.red:p.ink,CENTER,false);}
+ return h;
+}
 /* The page the calendar reopens on: where it was left (the first-run setup until it is done). */
 static int reopen_page(void){return !planner.onboarded?ONBOARD:planner.page==ONBOARD?MONTH:planner.page;}
 /* Paints the backdrop of the page the calendar opens on ahead of time, so opening it is quick. */

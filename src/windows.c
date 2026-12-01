@@ -106,6 +106,8 @@ static void board_layout(void);
 static int save_plan(void){
  DWORD v=planner.appearance|(planner.alert<<8)|((DWORD)(planner.city&255)<<9)|((DWORD)planner.method<<17)|((DWORD)planner.asr<<20)|((DWORD)planner.prayer_off<<21)|((DWORD)planner.azan<<22)|((DWORD)planner.no_update_check<<23)|((DWORD)planner.board_alpha<<24)|((DWORD)planner.hover_alpha<<26)|((DWORD)planner.no_hotkey<<28)|((DWORD)planner.onboarded<<29)|((DWORD)planner.still<<30)|((DWORD)planner.close_outside<<31);
  DWORD clocks=(DWORD)planner.clock2|((DWORD)planner.clock3<<9)|((DWORD)planner.no_clocks<<18);
+ {DWORD wg=(DWORD)planner.widget|((DWORD)planner.no_weather<<1),wx=(DWORD)planner.widget_x,wy=(DWORD)planner.widget_y;   /* the desktop calendar and the weather */
+  RegSetKeyValueW(HKEY_CURRENT_USER,feed_key,L"Widget",REG_DWORD,&wg,sizeof(wg));RegSetKeyValueW(HKEY_CURRENT_USER,feed_key,L"WidgetX",REG_DWORD,&wx,sizeof(wx));RegSetKeyValueW(HKEY_CURRENT_USER,feed_key,L"WidgetY",REG_DWORD,&wy,sizeof(wy));}
  RegSetKeyValueW(HKEY_CURRENT_USER,feed_key,L"Clocks",REG_DWORD,&clocks,sizeof(clocks));
  DWORD look=(DWORD)planner.theme;RegSetKeyValueW(HKEY_CURRENT_USER,feed_key,L"Theme",REG_DWORD,&look,sizeof(look));
  /* Cities by number, past the 255 the Planner value has room for. */
@@ -131,6 +133,7 @@ static void restore_plan(void){
   for(int i=0;i<MAX_MEMOS;i++){memos[i].text[MEMO_TEXT-1]=0;memos[i].color&=3;}}
  planner.theme=(int)setting(feed_key,L"Theme",0)%THEME_COUNT;ui_theme=planner.theme;
  planner.city=(int)setting(feed_key,L"City",(DWORD)planner.city)%CITY_COUNT;planner.prayer_city=(int)setting(feed_key,L"PrayerCity",0)%(CITY_COUNT+1);
+ {DWORD wg=setting(feed_key,L"Widget",0);planner.widget=wg&1;planner.no_weather=(wg>>1)&1;planner.widget_x=(int)setting(feed_key,L"WidgetX",0);planner.widget_y=(int)setting(feed_key,L"WidgetY",0);}
  DWORD clocks=setting(feed_key,L"Clocks",0);planner.clock2=(int)(clocks&511)%(CITY_COUNT+1);planner.clock3=(int)((clocks>>9)&511)%(CITY_COUNT+1);planner.no_clocks=(clocks>>18)&1;
 }
 static int clipboard_text(const char *s){
@@ -295,9 +298,67 @@ static LRESULT CALLBACK sticky_proc(HWND w,UINT msg,WPARAM wp,LPARAM lp){
  }
  return DefWindowProcW(w,msg,wp,lp);
 }
+/* ---------- the desktop calendar ---------- */
+/* A small month on the desktop, below other windows like the sticky notes: drag it anywhere,
+   double-click it to open the calendar; Settings turns it off. */
+static HWND widget;
+static void place_widget(void){
+ Canvas c=measure_canvas;int w=scale(WIDGET_W),h=scale(widget_page(&c,theme(),false,true));
+ if(!planner.widget_x&&!planner.widget_y){   /* first time: the top left of the screen */
+  MONITORINFO mi={.cbSize=sizeof(mi)};GetMonitorInfoW(MonitorFromWindow(owner,MONITOR_DEFAULTTOPRIMARY),&mi);
+  planner.widget_x=mi.rcWork.left+scale(24);planner.widget_y=mi.rcWork.top+scale(24);}
+ SetWindowPos(widget,NULL,planner.widget_x,planner.widget_y,w,h,SWP_NOZORDER|SWP_NOACTIVATE);
+ HRGN r=CreateRoundRectRgn(0,0,w+1,h+1,scale(28),scale(28));if(!SetWindowRgn(widget,r,TRUE))DeleteObject(r);
+ InvalidateRect(widget,NULL,FALSE);
+}
+static void sync_widget(void){
+ if(planner.widget&&!widget){
+  widget=CreateWindowExW(WS_EX_TOOLWINDOW|WS_EX_LAYERED,L"RoozPodWidget",L"روزپاد",WS_POPUP,0,0,0,0,NULL,NULL,instance,NULL);
+  SetLayeredWindowAttributes(widget,0,238,LWA_ALPHA);   /* a little of the desktop shows through the glass */
+  place_widget();ShowWindow(widget,SW_SHOWNOACTIVATE);}
+ else if(!planner.widget&&widget){DestroyWindow(widget);widget=NULL;}
+ else if(widget)place_widget();
+}
+static LRESULT CALLBACK widget_proc(HWND w,UINT msg,WPARAM wp,LPARAM lp){
+ switch(msg){
+ case WM_ERASEBKGND:return 1;
+ case WM_PAINT:{PAINTSTRUCT ps;HDC dc=BeginPaint(w,&ps);paint_window(w,dc);EndPaint(w,&ps);return 0;}
+ case WM_NCHITTEST:return HTCAPTION;   /* drag it anywhere */
+ case WM_SETCURSOR:SetCursor(LoadCursor(NULL,IDC_SIZEALL));return TRUE;
+ case WM_NCLBUTTONDBLCLK:open_board(MONTH);return 0;
+ case WM_EXITSIZEMOVE:{RECT r;GetWindowRect(w,&r);planner.widget_x=r.left;planner.widget_y=r.top;save_plan();return 0;}
+ case WM_DPICHANGED:place_widget();return 0;
+ }
+ return DefWindowProcW(w,msg,wp,lp);
+}
+/* ---------- weather ---------- */
+/* The forecast from Open-Meteo on a worker thread; the answer comes back as WM_APP+9. */
+static bool weather_busy;
+static DWORD WINAPI weather_job(void *arg){
+ wchar_t *path=(wchar_t*)arg;enum { LIMIT=64*1024 };char *body=malloc(LIMIT+1);DWORD total=0;bool ok=false;
+ HINTERNET session=WinHttpOpen(L"RoozPod/" RP_VERSION_W,WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,NULL,NULL,0);
+ if(session&&body){WinHttpSetTimeouts(session,10000,10000,10000,15000);
+  wchar_t host[64];wide(weather_host,host,64);
+  HINTERNET conn=WinHttpConnect(session,host,INTERNET_DEFAULT_HTTPS_PORT,0);
+  HINTERNET req=conn?WinHttpOpenRequest(conn,L"GET",path,NULL,WINHTTP_NO_REFERER,WINHTTP_DEFAULT_ACCEPT_TYPES,WINHTTP_FLAG_SECURE):NULL;
+  if(req){DWORD features=WINHTTP_DISABLE_COOKIES|WINHTTP_DISABLE_AUTHENTICATION;WinHttpSetOption(req,WINHTTP_OPTION_DISABLE_FEATURE,&features,sizeof(features));}
+  if(req&&WinHttpSendRequest(req,NULL,0,NULL,0,0,0)&&WinHttpReceiveResponse(req,NULL)){
+   DWORD status=0,count=sizeof(status);WinHttpQueryHeaders(req,WINHTTP_QUERY_STATUS_CODE|WINHTTP_QUERY_FLAG_NUMBER,NULL,&status,&count,NULL);
+   if(status==200){DWORD got=0;ok=true;while(total<LIMIT){if(!WinHttpReadData(req,body+total,min(LIMIT-total,16384),&got)){ok=false;break;}if(!got)break;total+=got;}}}
+  if(req)WinHttpCloseHandle(req);if(conn)WinHttpCloseHandle(conn);}
+ if(session)WinHttpCloseHandle(session);
+ if(body){if(ok)body[total]=0;else{free(body);body=NULL;}}
+ if(!PostMessageW(owner,WM_APP+9,0,(LPARAM)body))free(body);
+ free(path);return 0;
+}
+static void fetch_weather(void){
+ if(weather_busy||planner.no_weather)return;
+ char p[400];weather_request(p,sizeof(p));wchar_t *path=malloc(400*sizeof(wchar_t));if(!path)return;wide(p,path,400);
+ weather_busy=true;HANDLE worker=CreateThread(NULL,0,weather_job,path,0,NULL);if(worker)CloseHandle(worker);else{weather_busy=false;free(path);}
+}
 static void format_memo(int kind);
 static void check_update_now(void);static void install_update(void);
-static Platform desktop={save_plan,startup,clipboard_text,notify_user,set_mask,save_feeds,open_url,quit_app,apply_hotkey,export_text,import_text,fetch_fun,sync_stickies,format_memo,check_update_now,install_update};
+static Platform desktop={save_plan,startup,clipboard_text,notify_user,set_mask,save_feeds,open_url,quit_app,apply_hotkey,export_text,import_text,fetch_fun,sync_stickies,format_memo,check_update_now,install_update,sync_widget,fetch_weather};
 
 /* ---------- painting ---------- */
 /* Text fields cannot be translucent, so they paint their background with a
@@ -360,6 +421,7 @@ static void paint_window(HWND w,HDC target){
  if(w==pop)hover_page(&c,snapshot,p,true);
  else if(w==notice)notice_page(&c,notice_kind,notice_title,notice_detail,p,true);
  else if(sticky_index(w)>=0)sticky_page(&c,&memos[sticky_index(w)],p,true);
+ else if(w==widget)widget_page(&c,p,true,true);
  else{
   if(trans_bits&&trans_next)blend_transition((uint32_t*)bits,rc.right,rc.bottom);
   else planner_paint(&c,p,hover_part);
@@ -997,13 +1059,14 @@ static void refresh(int force){
  int j=today(),dark=!setting(personalize,L"SystemUsesLightTheme",1);
  FeedJob *job=begin_feed(mask,j);
  if(job){HANDLE worker=CreateThread(NULL,0,fetch_job,job,0,NULL);if(worker)CloseHandle(worker);else finish_feed(job);}
- planner_tick(desktop,mask,time(NULL));static time_t last_minute;time_t minute=time(NULL)/60;
+ planner_tick(desktop,mask,time(NULL));if(weather_due())fetch_weather();static time_t last_minute;time_t minute=time(NULL)/60;
  if(!force&&j==lastday&&lastdark==dark&&minute==last_minute)return;
  last_minute=minute;lastday=j;lastdark=dark;
  display_preferences(mask);day_snapshot(mask,snapshot);int day=from_day(PERSIAN,j).d;
  tray.hIcon=LoadIconW(instance,MAKEINTRESOURCEW(100+31*dark+(day?day:1)));Shell_NotifyIconW(NIM_MODIFY,&tray);
  if(IsWindowVisible(board))board_layout();
  InvalidateRect(pop,NULL,FALSE);
+ if(widget)InvalidateRect(widget,NULL,FALSE);   /* a new day, or new weather */
 }
 /* The hover card fades as soon as the pointer leaves the icon. */
 enum { LINGER_MS=0, FADE_IN_MS=150, FADE_OUT_MS=140 };
@@ -1100,6 +1163,8 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM wp,LPARAM lp){
  switch(m){
  case WM_APP+2:finish_feed((FeedJob*)lp);refresh(1);return 0;
  case WM_APP+4:fun_arrived((Download*)lp);refresh(1);if(IsWindowVisible(board))board_layout();return 0;
+ case WM_APP+9:{char *body=(char*)lp;weather_busy=false;   /* the forecast */
+  if(body&&weather_arrived(body)){refresh(1);if(widget)InvalidateRect(widget,NULL,FALSE);}free(body);return 0;}
  case WM_HOTKEY:if(IsWindowVisible(board)&&anim_dir>=0)hide_board();else open_board(home_page());return 0;
  case WM_APP+3:{char *body=(char*)lp;if(release_checked(body))announce_update(desktop);free(body);if(IsWindowVisible(board))board_layout();return 0;}
  case WM_APP+5:planner.update_progress=(int)wp;if(IsWindowVisible(board))board_layout();return 0;
@@ -1178,13 +1243,16 @@ int WINAPI wWinMain(HINSTANCE h,HINSTANCE prev,LPWSTR cmd,int show){
  cls.lpfnWndProc=board_proc;cls.lpszClassName=L"RoozPodBoard";RegisterClassW(&cls);
  cls.lpfnWndProc=notice_proc;cls.lpszClassName=L"RoozPodNotice";RegisterClassW(&cls);
  cls.lpfnWndProc=sticky_proc;cls.lpszClassName=L"RoozPodSticky";cls.style=CS_DROPSHADOW|CS_DBLCLKS;RegisterClassW(&cls);
+ cls.lpfnWndProc=widget_proc;cls.lpszClassName=L"RoozPodWidget";cls.style=CS_DROPSHADOW|CS_DBLCLKS;RegisterClassW(&cls);
  owner=CreateWindowW(L"RoozPodWindow",L"روزپاد",WS_OVERLAPPED,0,0,0,0,NULL,NULL,h,NULL);
  pop=CreateWindowExW(WS_EX_NOACTIVATE|WS_EX_TOOLWINDOW|WS_EX_TRANSPARENT|WS_EX_LAYERED,L"RoozPodHover",L"",WS_POPUP,0,0,0,0,NULL,NULL,h,NULL);
  notice=CreateWindowExW(WS_EX_NOACTIVATE|WS_EX_TOOLWINDOW|WS_EX_TOPMOST|WS_EX_LAYERED,L"RoozPodNotice",L"",WS_POPUP,0,0,0,0,NULL,NULL,h,NULL);
  board=CreateWindowExW(WS_EX_TOOLWINDOW|WS_EX_TOPMOST|WS_EX_LAYERED|WS_EX_CONTROLPARENT,L"RoozPodBoard",L"روزپاد",WS_POPUP|WS_CLIPCHILDREN,0,0,0,0,owner,NULL,h,NULL);
  tray.cbSize=sizeof(tray);tray.hWnd=owner;tray.uID=1;tray.uFlags=NIF_MESSAGE|NIF_ICON|NIF_TIP;tray.uCallbackMessage=TRAY;
  StringCchCopyW(tray.szTip,128,L"روزپاد");tray.hIcon=LoadIconW(h,MAKEINTRESOURCEW(101));
- read_reduce_motion();apply_hotkey();load_fun_cache();SetTimer(owner,13,1500,NULL);   /* the backdrop painted ahead of the first opening */SetTimer(owner,8,30000,NULL);sync_stickies();
+ read_reduce_motion();apply_hotkey();load_fun_cache();
+ SetTimer(owner,13,1500,NULL);   /* the backdrop painted ahead of the first opening */
+ SetTimer(owner,8,30000,NULL);sync_stickies();sync_widget();
  recreated=RegisterWindowMessageW(L"TaskbarCreated");trayadd();SetTimer(owner,1,10000,NULL);SetTimer(owner,4,20000,NULL);   /* first release check after 20 s, then daily */
  /* "RoozPod.exe --show month" opens a page at launch, for screenshots and checks. */
  const wchar_t *flag=cmd?wcsstr(cmd,L"--show "):NULL;

@@ -12,6 +12,7 @@
 #include "theme.h"
 #include "raster.h"
 #include "version.h"
+#include "weather.h"
 
 enum { WIDTH=440, CONTENT=WIDTH-2*MARGIN };
 enum { LEADING, CENTER, TRAILING, JUSTIFIED };
@@ -461,6 +462,27 @@ static void glass(Canvas *c,Box b,int radius,Palette p){
 static void glass_thin(Canvas *c,Box b,int radius,Palette p){radius=radius_of(p,radius);fill(c,b,radius,p.glassThin);rim(c,b,radius,p.glassEdge);}
 
 static void circle(Canvas *c,int cx,int cy,int r,int rgb){fill(c,box(cx-r,cy-r,2*r,2*r),r,rgb);}
+/* A small weather sign, drawn like the app's other icons (lines two points wide), in box `s` wide around (cx,cy). */
+static void weather_icon(Canvas *c,int cx,int cy,int s,int code,bool day,Palette p){
+ int kind=weather_kind(code),sun=mix_color(p.accent,0xf5b83d,.55f),cloud=p.dark?mix_color(p.ink,p.paper,.25f):mix_color(p.muted,p.paper,.35f),drop=mix_color(p.accent,0x3d8bf5,.6f);
+ int u=s/8>0?s/8:1;
+ if(kind==0||kind==1){   /* the sun with rays, or the moon */
+  int sx=kind==1?cx-s/5:cx,sy=kind==1?cy-s/5:cy,r=kind==1?s/5:s/4;
+  if(day){circle(c,sx,sy,r,sun);for(int k=0;k<8;k++){float a=k*3.14159f/4;int x0=sx+(int)((r+u*1.2f)*cosf(a)),y0=sy+(int)((r+u*1.2f)*sinf(a)),x1=sx+(int)((r+u*2.6f)*cosf(a)),y1=sy+(int)((r+u*2.6f)*sinf(a));stroke(c,x0,y0,x1,y1,sun,u>1?u/2+1:1);}}
+  else{circle(c,sx,sy,r+u,sun);circle(c,sx+r*2/3,sy-r/2,r,p.paper);}
+  if(kind==0)return;}
+ if(kind==3){for(int k=-1;k<=1;k++)fill(c,box(cx-s*2/5+(k==0?u*2:0),cy+k*u*3-u/2,s*4/5-(k==0?u*2:0),u+1),u,cloud);return;}
+ /* A cloud: three puffs on a flat base. */
+ int by=kind==1?cy+s/8:cy-s/10,w=s*3/4;
+ circle(c,cx-w/4,by,s/6,cloud);circle(c,cx+w/8,by-s/8,s/4,cloud);circle(c,cx+w/3,by+u/2,s/7,cloud);
+ fill(c,box(cx-w/2+u,by,w-u,s/6),s/12,cloud);
+ int ry=by+s/6+u;
+ if(kind==4)for(int k=-1;k<=1;k++)stroke(c,cx+k*s/5+u,ry,cx+k*s/5-u,ry+s/5,drop,u>1?u/2+1:1);
+ if(kind==5)for(int k=-1;k<=1;k++)circle(c,cx+k*s/5,ry+s/8,u>1?u/2+1:1,drop);
+ if(kind==6){int b=mix_color(sun,0xffd000,.5f);stroke(c,cx+u,ry-u,cx-u,ry+s/8,b,u>1?u/2+1:1);stroke(c,cx-u,ry+s/8,cx+u*2,ry+s/8,b,u>1?u/2+1:1);stroke(c,cx+u*2,ry+s/8,cx,ry+s/4+u,b,u>1?u/2+1:1);}
+}
+/* Temperature in Persian digits, e.g. "۱۸°" or "−۳°". */
+static void degrees(float t,char *out,size_t n){char raw[16];int v=(int)lroundf(t);snprintf(raw,sizeof(raw),"%s%d°",v<0?"−":"",v<0?-v:v);persian_text(raw,out,n);}
 static void divider(Canvas *c,int x,int y,int w,int rgb){fill(c,box(x,y,w,1),0,rgb);}
 
 /* Glyphs drawn with strokes so they look identical on both systems. */

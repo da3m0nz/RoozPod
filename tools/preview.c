@@ -78,6 +78,8 @@ int main(int argc,char **argv){
  Canvas c={0};c.scale=2;current=&c;measure=&c;
  char path[512];snprintf(path,sizeof(path),"%s.txt",argv[2]);c.log=fopen(path,"w");
  const char *page=argv[3];int h;
+ /* RP_WEATHER=<file>: an Open-Meteo answer to show. */
+ if(getenv("RP_WEATHER")){FILE *f=fopen(getenv("RP_WEATHER"),"rb");static char json[1<<16];size_t n=f?fread(json,1,sizeof(json)-1,f):0;if(f)fclose(f);json[n]=0;weather_arrived(json);}
  if(!strcmp(page,"notice")||!strcmp(page,"notice2")){
   const char *kind=page[6]?"۱۰ دقیقه تا قرار بعدی":"یادآور",*title=page[6]?"جلسهٔ هفتگی تیم طراحی":"تمدید بیمهٔ خودرو";
   const char *detail=page[6]?"ساعت ۱۴:۳۰":"۷ آذر ۱۴۰۵ ـ ساعت ۰۹:۰۰ ـ هر سال";
@@ -86,6 +88,9 @@ int main(int argc,char **argv){
  }else if(!strcmp(page,"sticky")){
   FILE *log=c.log;c.log=NULL;h=sticky_page(&c,&memos[0],p,false);c.log=log;
   c.r.w=STICKY_WIDTH*2;c.r.h=h*2;c.r.px=calloc((size_t)c.r.w*c.r.h,4);sticky_page(&c,&memos[0],p,true);
+ }else if(!strcmp(page,"widget")){
+  FILE *log=c.log;c.log=NULL;h=widget_page(&c,p,false,true);c.log=log;
+  c.r.w=WIDGET_W*2;c.r.h=h*2;c.r.px=calloc((size_t)c.r.w*c.r.h,4);widget_page(&c,p,true,true);
  }else if(!strcmp(page,"hover")){
   if(getenv("RP_CLOCKS"))sscanf(getenv("RP_CLOCKS"),"%d,%d",&planner.clock2,&planner.clock3);
   char snap[RP_TEXT];day_snapshot(mask,snap);
