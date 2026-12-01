@@ -176,7 +176,7 @@ static void planner_action(Platform p,int id,unsigned mask){
  else if(id==PREV_MONTH||id==NEXT_MONTH){if(v->week_view)v->day+=id==PREV_MONTH?-7:7;else shift_month(id==PREV_MONTH?-1:1);}
  else if(id==VIEW_FIRST||id==VIEW_FIRST+1)v->week_view=id-VIEW_FIRST;
  else if(id>=WEEK_DAY_FIRST&&id<WEEK_DAY_FIRST+7)v->day=v->day-(v->day+2)%7+id-WEEK_DAY_FIRST;
- else if(id==TODAY_BTN)v->day=today();
+ else if(id==TODAY_BTN){v->day=today();if(v->page!=MONTH)open_page(MONTH);}
  else if(id>DAY_FIRST&&id<=DAY_FIRST+31)v->day+=id-DAY_FIRST-from_day(PERSIAN,v->day).d;
  else if(id>=COPY_CAL_FIRST&&id<COPY_CAL_FIRST+3)v->cal=id-COPY_CAL_FIRST;
  else if(id==COPY_TEXT||id==COPY_NUMBER){
@@ -229,7 +229,8 @@ static void planner_action(Platform p,int id,unsigned mask){
  else if(id>=YEAR_FIRST&&id<YEAR_FIRST+10&&v->year_grid>0){   /* a year chosen: the same day and month in it */
   int k=v->year_grid-1,cal=picker_cal();Date d=from_day(cal,*picker_ref(k));d.y=v->year_base+id-YEAR_FIRST;
   int len=month_length(cal,d.y,d.m);if(d.d>len)d.d=len;int j=to_day(cal,d);if(j)*picker_ref(k)=j;v->year_grid=0;}
- else if(id==WIDGET_SWITCH){v->widget=!v->widget;p.save();if(p.widget)p.widget();}
+ else if(id==WIDGET_SWITCH||id==WIDGET2_SWITCH||id==WIDGET3_SWITCH){v->widget^=id==WIDGET_SWITCH?1:id==WIDGET2_SWITCH?2:4;p.save();if(p.widget)p.widget();}
+ else if(id>=BAR_FIRST&&id<BAR_FIRST+3){v->bar_extra=id-BAR_FIRST;p.save();}
  else if(id==WEATHER_ALERT_SWITCH){v->no_weather_alert=!v->no_weather_alert;p.save();}
  else if(id==WEATHER_SWITCH){v->no_weather=!v->no_weather;v->weather_tried=0;p.save();if(p.widget)p.widget();}
  else if(id>=UP_REMIND_FIRST&&id<UP_REMIND_FIRST+300&&id-UP_REMIND_FIRST<up_rows_n){   /* a bell in «پیش رو» */

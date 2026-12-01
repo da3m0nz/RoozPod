@@ -130,7 +130,7 @@ static int save_plan(void){
  NSUserDefaults *d=NSUserDefaults.standardUserDefaults;[d setInteger:planner.appearance forKey:@"appearance"];[d setBool:planner.alert forKey:@"meetingAlert"];
  [d setInteger:planner.city forKey:@"prayerCity"];[d setInteger:planner.method forKey:@"prayerMethod"];[d setInteger:planner.asr forKey:@"prayerAsr"];
  [d setBool:planner.prayer_off forKey:@"prayerHidden"];[d setBool:planner.azan forKey:@"prayerNotice"];[d setBool:planner.no_update_check forKey:@"noUpdateCheck"];
- [d setInteger:planner.board_alpha forKey:@"boardOpacity"];[d setInteger:planner.hover_alpha forKey:@"hoverOpacity"];[d setBool:planner.no_hotkey forKey:@"noHotkey"];[d setBool:planner.onboarded forKey:@"onboarded"];[d setBool:planner.still forKey:@"stillBackdrop"];[d setBool:planner.close_outside forKey:@"closeOutside"];[d setBool:planner.widget forKey:@"desktopCalendar"];[d setBool:planner.no_weather forKey:@"noWeather"];[d setBool:planner.no_weather_alert forKey:@"noWeatherAlert"];[d setBool:planner.sync_on forKey:@"sync"];[d setObject:string(planner.sync_path) forKey:@"syncFolder"];sync_write();[d setInteger:planner.widget_x forKey:@"desktopCalendarX"];[d setInteger:planner.widget_y forKey:@"desktopCalendarY"];[d setInteger:planner.clock2 forKey:@"clock2"];[d setInteger:planner.clock3 forKey:@"clock3"];[d setBool:planner.no_clocks forKey:@"hideClocks"];[d setInteger:planner.theme forKey:@"theme"];[d setInteger:planner.prayer_city forKey:@"prayerTimesCity"];
+ [d setInteger:planner.board_alpha forKey:@"boardOpacity"];[d setInteger:planner.hover_alpha forKey:@"hoverOpacity"];[d setBool:planner.no_hotkey forKey:@"noHotkey"];[d setBool:planner.onboarded forKey:@"onboarded"];[d setBool:planner.still forKey:@"stillBackdrop"];[d setBool:planner.close_outside forKey:@"closeOutside"];[d setInteger:planner.widget forKey:@"desktopWidgets"];[d setInteger:planner.bar_extra forKey:@"menuBarExtra"];[d setBool:planner.no_weather forKey:@"noWeather"];[d setBool:planner.no_weather_alert forKey:@"noWeatherAlert"];[d setBool:planner.sync_on forKey:@"sync"];[d setObject:string(planner.sync_path) forKey:@"syncFolder"];sync_write();for(int k=0;k<3;k++){[d setInteger:planner.widget_x[k] forKey:[NSString stringWithFormat:k?@"desktopWidget%dX":@"desktopCalendarX",k]];[d setInteger:planner.widget_y[k] forKey:[NSString stringWithFormat:k?@"desktopWidget%dY":@"desktopCalendarY",k]];}[d setInteger:planner.clock2 forKey:@"clock2"];[d setInteger:planner.clock3 forKey:@"clock3"];[d setBool:planner.no_clocks forKey:@"hideClocks"];[d setInteger:planner.theme forKey:@"theme"];[d setInteger:planner.prayer_city forKey:@"prayerTimesCity"];
  [d setObject:[NSData dataWithBytes:reminders length:sizeof(reminders)] forKey:@"localReminders"];[d setObject:[NSData dataWithBytes:memos length:sizeof(memos)] forKey:@"notes"];[d setObject:[NSData dataWithBytes:memo_day length:sizeof(memo_day)] forKey:@"noteDays"];return [d synchronize];
 }
 static void restore_plan(void){
@@ -141,7 +141,7 @@ static void restore_plan(void){
  {NSNumber *file=[NSFileManager.defaultManager attributesOfItemAtPath:NSBundle.mainBundle.executablePath error:nil][NSFileSystemFileNumber];   /* the setup again after each install */
   long long now=file.longLongValue;if(now&&[d objectForKey:@"installedCopy"]&&[d integerForKey:@"installedCopy"]!=now)planner.onboarded=0;
   if(now&&!planner.onboarded)[d setInteger:(NSInteger)now forKey:@"installedCopy"];if(now&&![d objectForKey:@"installedCopy"])[d setInteger:(NSInteger)now forKey:@"installedCopy"];}
- planner.still=[d boolForKey:@"stillBackdrop"];planner.close_outside=[d boolForKey:@"closeOutside"];planner.widget=[d boolForKey:@"desktopCalendar"];planner.no_weather=[d boolForKey:@"noWeather"];planner.no_weather_alert=[d boolForKey:@"noWeatherAlert"];planner.sync_on=[d boolForKey:@"sync"];snprintf(planner.sync_path,sizeof(planner.sync_path),"%s",[d stringForKey:@"syncFolder"].UTF8String?:"");planner.widget_x=(int)[d integerForKey:@"desktopCalendarX"];planner.widget_y=(int)[d integerForKey:@"desktopCalendarY"];planner.clock2=(int)MAX(0,[d integerForKey:@"clock2"])%(CITY_COUNT+1);planner.clock3=(int)MAX(0,[d integerForKey:@"clock3"])%(CITY_COUNT+1);planner.no_clocks=[d boolForKey:@"hideClocks"];planner.theme=(int)MAX(0,[d integerForKey:@"theme"])%THEME_COUNT;ui_theme=planner.theme;planner.prayer_city=(int)MAX(0,[d integerForKey:@"prayerTimesCity"])%(CITY_COUNT+1);
+ planner.still=[d boolForKey:@"stillBackdrop"];planner.close_outside=[d boolForKey:@"closeOutside"];planner.widget=[d objectForKey:@"desktopWidgets"]?(int)[d integerForKey:@"desktopWidgets"]&7:[d boolForKey:@"desktopCalendar"];planner.bar_extra=(int)[d integerForKey:@"menuBarExtra"]%3;planner.no_weather=[d boolForKey:@"noWeather"];planner.no_weather_alert=[d boolForKey:@"noWeatherAlert"];planner.sync_on=[d boolForKey:@"sync"];snprintf(planner.sync_path,sizeof(planner.sync_path),"%s",[d stringForKey:@"syncFolder"].UTF8String?:"");for(int k=0;k<3;k++){planner.widget_x[k]=(int)[d integerForKey:[NSString stringWithFormat:k?@"desktopWidget%dX":@"desktopCalendarX",k]];planner.widget_y[k]=(int)[d integerForKey:[NSString stringWithFormat:k?@"desktopWidget%dY":@"desktopCalendarY",k]];}planner.clock2=(int)MAX(0,[d integerForKey:@"clock2"])%(CITY_COUNT+1);planner.clock3=(int)MAX(0,[d integerForKey:@"clock3"])%(CITY_COUNT+1);planner.no_clocks=[d boolForKey:@"hideClocks"];planner.theme=(int)MAX(0,[d integerForKey:@"theme"])%THEME_COUNT;ui_theme=planner.theme;planner.prayer_city=(int)MAX(0,[d integerForKey:@"prayerTimesCity"])%(CITY_COUNT+1);
  planner.login=[NSFileManager.defaultManager fileExistsAtPath:login_file().path];
  NSData *data=[d dataForKey:@"localReminders"];if(data.length==sizeof(reminders))memcpy(reminders,data.bytes,sizeof(reminders));
  reminders_loaded();
@@ -378,41 +378,44 @@ static void install_update(void){
   if(task.countOfBytesExpectedToReceive>0)planner.update_progress=(int)(task.countOfBytesReceived*100/task.countOfBytesExpectedToReceive);
   [(id)NSApp.delegate performSelector:NSSelectorFromString(@"funArrived")];}];
 }
-/* ---------- the desktop calendar ---------- */
-/* A small month on the desktop, on the system's own glass, below windows like a widget:
-   drag it anywhere, double-click it to open the calendar; Settings turns it off. */
+/* ---------- the desktop widgets ---------- */
+/* Small panels on the desktop, on the system's own glass, below windows like widgets: the month, today and
+   its weather, the prayer times. Drag one anywhere; double-click it to open the calendar; Settings turns each off. */
 @interface WidgetView : NSView
+@property int kind;
 @end
 @implementation WidgetView
 -(BOOL)isFlipped{return YES;}
 -(BOOL)acceptsFirstMouse:(NSEvent*)e{return YES;}
--(void)drawRect:(NSRect)r{Canvas c={0};widget_page(&c,palette(is_dark(self.effectiveAppearance)),true,false);}
+-(void)drawRect:(NSRect)r{Canvas c={0};widget_page(&c,palette(is_dark(self.effectiveAppearance)),true,false,self.kind);}
 -(void)mouseDown:(NSEvent*)e{
- if(e.clickCount==2){[(id)NSApp.delegate performSelector:NSSelectorFromString(@"menuCalendar:") withObject:nil];return;}
+ if(e.clickCount==2){[(id)NSApp.delegate performSelector:NSSelectorFromString(self.kind==2?@"menuPrayer:":@"menuCalendar:") withObject:nil];return;}
  [self.window performWindowDragWithEvent:e];
 }
 @end
-static NSPanel *widget_panel;
+static NSPanel *widget_panels[3];
 static void sync_widget(void){
- if(!planner.widget){if(widget_panel){[widget_panel orderOut:nil];widget_panel=nil;}return;}
- Canvas c={0};int h=widget_page(&c,palette(NO),false,false);
- if(!widget_panel){
-  NSPanel *p=[[NSPanel alloc] initWithContentRect:NSMakeRect(0,0,WIDGET_W,h) styleMask:NSWindowStyleMaskBorderless|NSWindowStyleMaskNonactivatingPanel backing:NSBackingStoreBuffered defer:NO];
-  p.releasedWhenClosed=NO;p.hasShadow=YES;p.opaque=NO;p.backgroundColor=NSColor.clearColor;p.hidesOnDeactivate=NO;
-  p.level=kCGDesktopIconWindowLevel+1;   /* on the desktop, under the windows */
-  p.collectionBehavior=NSWindowCollectionBehaviorCanJoinAllSpaces|NSWindowCollectionBehaviorStationary|NSWindowCollectionBehaviorIgnoresCycle;
-  NSVisualEffectView *glass=[[NSVisualEffectView alloc] initWithFrame:NSMakeRect(0,0,WIDGET_W,h)];
-  glass.material=NSVisualEffectMaterialPopover;glass.blendingMode=NSVisualEffectBlendingModeBehindWindow;glass.state=NSVisualEffectStateActive;
-  glass.wantsLayer=YES;glass.layer.cornerRadius=20;glass.layer.masksToBounds=YES;
-  WidgetView *v=[[WidgetView alloc] initWithFrame:glass.bounds];v.autoresizingMask=NSViewWidthSizable|NSViewHeightSizable;[glass addSubview:v];
-  p.contentView=glass;widget_panel=p;
-  [NSNotificationCenter.defaultCenter addObserverForName:NSWindowDidMoveNotification object:p queue:nil usingBlock:^(NSNotification *n){
-   NSPoint o=p.frame.origin;if(planner.widget_x!=(int)o.x||planner.widget_y!=(int)o.y){planner.widget_x=(int)o.x;planner.widget_y=(int)o.y;save_plan();}}];
-  if(!planner.widget_x&&!planner.widget_y){NSRect s=NSScreen.mainScreen.visibleFrame;planner.widget_x=(int)NSMinX(s)+24;planner.widget_y=(int)(NSMaxY(s)-h-24);}
- }
- [widget_panel setFrame:NSMakeRect(planner.widget_x,planner.widget_y,WIDGET_W,h) display:YES];
- for(NSView *v in widget_panel.contentView.subviews)v.needsDisplay=YES;
- [widget_panel orderFront:nil];
+ for(int k=0;k<3;k++){
+  if(!(planner.widget&(1<<k))){if(widget_panels[k]){[widget_panels[k] orderOut:nil];widget_panels[k]=nil;}continue;}
+  Canvas c={0};int w=widget_width(k),h=widget_page(&c,palette(NO),false,false,k);
+  if(!widget_panels[k]){
+   NSPanel *p=[[NSPanel alloc] initWithContentRect:NSMakeRect(0,0,w,h) styleMask:NSWindowStyleMaskBorderless|NSWindowStyleMaskNonactivatingPanel backing:NSBackingStoreBuffered defer:NO];
+   p.releasedWhenClosed=NO;p.hasShadow=YES;p.opaque=NO;p.backgroundColor=NSColor.clearColor;p.hidesOnDeactivate=NO;
+   p.level=kCGDesktopIconWindowLevel+1;   /* on the desktop, under the windows */
+   p.collectionBehavior=NSWindowCollectionBehaviorCanJoinAllSpaces|NSWindowCollectionBehaviorStationary|NSWindowCollectionBehaviorIgnoresCycle;
+   NSVisualEffectView *glass=[[NSVisualEffectView alloc] initWithFrame:NSMakeRect(0,0,w,h)];
+   glass.material=NSVisualEffectMaterialPopover;glass.blendingMode=NSVisualEffectBlendingModeBehindWindow;glass.state=NSVisualEffectStateActive;
+   glass.wantsLayer=YES;glass.layer.cornerRadius=20;glass.layer.masksToBounds=YES;
+   WidgetView *v=[[WidgetView alloc] initWithFrame:glass.bounds];v.kind=k;v.autoresizingMask=NSViewWidthSizable|NSViewHeightSizable;[glass addSubview:v];
+   p.contentView=glass;widget_panels[k]=p;
+   [NSNotificationCenter.defaultCenter addObserverForName:NSWindowDidMoveNotification object:p queue:nil usingBlock:^(NSNotification *n){
+    NSPoint o=p.frame.origin;if(planner.widget_x[k]!=(int)o.x||planner.widget_y[k]!=(int)o.y){planner.widget_x[k]=(int)o.x;planner.widget_y[k]=(int)o.y;save_plan();}}];
+   if(!planner.widget_x[k]&&!planner.widget_y[k]){NSRect s=NSScreen.mainScreen.visibleFrame;int x=(int)NSMinX(s)+24;for(int i=0;i<k;i++)x+=widget_width(i)+16;
+    planner.widget_x[k]=x;planner.widget_y[k]=(int)(NSMaxY(s)-h-24);}
+  }
+  [widget_panels[k] setFrame:NSMakeRect(planner.widget_x[k],planner.widget_y[k],w,h) display:YES];
+  for(NSView *v in widget_panels[k].contentView.subviews)v.needsDisplay=YES;
+  [widget_panels[k] orderFront:nil];}
 }
 /* ---------- weather ---------- */
 /* The forecast from Open-Meteo; the answer is read on the main thread. */
@@ -586,6 +589,11 @@ static const int field_ids[]={QUERY_FIELD,TITLE_FIELD,CLOCK_FIELD,DATE_FIELD,FEE
  }
  [super keyDown:e];
 }
+-(BOOL)performKeyEquivalent:(NSEvent*)e{   /* ⌘1…6, ⌘, ⌘F ⌘T ⌘N */
+ if((e.modifierFlags&NSEventModifierFlagCommand)&&!(e.modifierFlags&(NSEventModifierFlagOption|NSEventModifierFlagControl))&&e.charactersIgnoringModifiers.length){
+  int id=shortcut_action([e.charactersIgnoringModifiers characterAtIndex:0]);if(id){[self.controller perform:id];return YES;}}
+ return [super performKeyEquivalent:e];
+}
 -(void)cancelOperation:(id)sender{[self.controller->popover performClose:nil];}
 -(void)storeField:(NSView*)v{
  for(int i=0;i<MAC_FIELDS;i++)if(self.controller->fields[i]==v){
@@ -754,6 +762,7 @@ static void set_mask(unsigned value){
 -(void)menuReleases:(id)s{open_url(releases_url);}
 -(void)toggleBoard{if(popover.shown)[popover performClose:nil];else [self openBoard:reopen_page()];}
 -(void)menuConvert:(id)s{[self openBoard:CONVERT];}
+-(void)menuPrayer:(id)s{[self openBoard:PRAYER];}
 -(void)menuSettings:(id)s{[self openBoard:GENERAL];}
 -(void)quit:(id)s{[NSApp terminate:nil];}
 -(void)applicationDidFinishLaunching:(NSNotification *)note{
@@ -840,7 +849,7 @@ static void set_mask(unsigned value){
  if(sync_read(NO)){save_plan();sync_stickies();if(popover.shown)[self layoutBoard];}   /* changed on another computer */static time_t last_minute;time_t minute=time(NULL)/60;
  if(!force&&lastDay==j&&dark==lastDark&&minute==last_minute)return;
  last_minute=minute;lastDay=j;lastDark=dark;
- if(widget_panel)sync_widget();   /* a new day, or new weather */
+ if(planner.widget)sync_widget();   /* a new day, or new weather */
  int day=from_day(PERSIAN,j).d?:1;
  /* One icon on the Mac, light or dark menu bar alike: a white tile with a black number, as other menu bar apps. */
  NSURL *url=[[NSBundle mainBundle] URLForResource:[NSString stringWithFormat:@"1-%d",day] withExtension:@"png" subdirectory:@"icons"];
@@ -850,6 +859,9 @@ static void set_mask(unsigned value){
    [base drawInRect:r];NSRect dot=NSMakeRect(13.5,13.5,6,6);[NSColor.whiteColor setFill];[[NSBezierPath bezierPathWithOvalInRect:NSInsetRect(dot,-1,-1)] fill];
    [color(mark) setFill];[[NSBezierPath bezierPathWithOvalInRect:dot] fill];return YES;}];}
  item.button.image=img;
+ {char text[160];bar_text(text,sizeof(text));   /* beside the icon: the second clock or the next prayer time */
+  item.length=*text?NSVariableStatusItemLength:NSSquareStatusItemLength;item.button.title=*text?string(text):@"";item.button.imagePosition=*text?NSImageLeading:NSImageOnly;
+  item.button.font=[NSFont monospacedDigitSystemFontOfSize:13 weight:NSFontWeightRegular];}
  display_preferences(mask);day_snapshot(mask,snapshot);
  if(popover.shown)[self layoutBoard];
  hover.contentView.needsDisplay=YES;if(hover.visible)[self showHover];

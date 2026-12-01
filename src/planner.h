@@ -11,7 +11,7 @@
 #include "cities.h"
 
 enum { MONTH, UPCOMING, SEARCH, NOTES, MEMOS, CONVERT, GENERAL, CALENDARS, EVENTS, FEEDS, PRAYER, CITIES, FUN, ONBOARD, THEMES, PAGE_COUNT };
-enum { TEXT, BUTTON, EDIT, CARD, RULE, DAY, SWITCH, TRACK, DETAILS, GLYPH, WHEEL, TILE, DOTS, THUMB, WEATHER, HOURS, FORECAST };
+enum { TEXT, BUTTON, EDIT, CARD, RULE, DAY, SWITCH, TRACK, DETAILS, GLYPH, WHEEL, TILE, DOTS, THUMB, WEATHER, HOURS, FORECAST, QIBLA };
 enum { PLAIN, PROMINENT, TINTED, LINK, DANGER, SEGMENT, NAV_ROW, ICON_BUTTON };
 enum { INK, MUTED, ACCENT, RED, FAINT };
 
@@ -30,7 +30,7 @@ enum {
  MEMO_FORMAT_FIRST=282,   /* 6: bold, underline, strike, list, checklist, link */
  MEMO_PIN_FIRST=500, MEMO_EDIT_FIRST=530, MEMO_DELETE_FIRST=560, THEME_FIRST_ID=586, OPEN_THEMES=594, OPEN_LOCATION=595, TODAY_NOTE=596, CHECK_UPDATE=597, INSTALL_UPDATE=598, LATER_UPDATE=599, MOTION_SWITCH=600, TIME_WHEEL=601,   /* 601 the hour, 602 the minutes of a new reminder */
  DETAILS_MORE=603, OUTSIDE_SWITCH=604, LINK_APPLY=605, LINK_CANCEL=606, YEAR_PREV=607, YEAR_NEXT=608, YEAR_CLOSE=609, YEAR_FIRST=610,   /* 610–619: the years in the grid */
- WIDGET_SWITCH=620, WEATHER_SWITCH=621, WEATHER_ALERT_SWITCH=622,
+ WIDGET_SWITCH=620, WEATHER_SWITCH=621, WEATHER_ALERT_SWITCH=622, WIDGET2_SWITCH=623, WIDGET3_SWITCH=624, BAR_FIRST=625,   /* 625–627: beside the menu bar icon */
  VIEW_FIRST=650, WEEK_DAY_FIRST=652, CAL_ADD_FIRST=400, REPEAT2_FIRST=470, MEMO_DAY_SWITCH=476, SYNC_SWITCH=477, SYNC_FOLDER=478, MODE2_FIRST=680,   /* 680–683: the converter's tabs */ NOTE_FOUND_FIRST=480,   /* 480–503: a note found by search */   /* 400–463: a reminder into another calendar */   /* «ماه» / «هفته»; 652–658 the days of the week view */
  THEME_FIRST=40, COPY_CAL_FIRST=44, REPEAT_FIRST=48, SOURCE_FIRST=52,
  DAY_FIRST=60, OPTION_FIRST=100, DELETE_FIRST=130, METHOD_FIRST=200, ASR_FIRST=210, CITY_FIRST=1000, ACTION_LIMIT=1400
@@ -69,7 +69,9 @@ typedef struct {
  int close_outside;
  int link_open;
  int year_grid,year_base;
- int widget,widget_x,widget_y;   /* the small calendar on the desktop, and where it was left (0, 0 not placed yet) */
+ int widget;              /* desktop widgets shown: 1 the month, 2 today and its weather, 4 prayer times */
+ int widget_x[3],widget_y[3];   /* where each was left (0, 0 not placed yet) */
+ int bar_extra;           /* beside the menu bar icon (Mac): 0 nothing, 1 the second clock, 2 the next prayer time */
  int no_weather;          /* the weather is not fetched or shown */
  int week_view;
  int memo_link,memo_link_day;
@@ -467,6 +469,7 @@ static int icon_mark(unsigned mask){int j=today();if((mask&128)&&day_holiday(j)=
 static bool weather_for(int j,char *temp,size_t tn,char *line,size_t ln,int *code,int *day);
 static void paint_hours(Canvas *c,Box b,Palette p);
 static const char *history_of(int j);
+static void paint_qibla(Canvas *c,Box b,Palette p);
 static void paint_forecast(Canvas *c,Box b,Palette p,int from);
 static int month_page(unsigned mask,int y){
  Planner *v=&planner;
@@ -1340,6 +1343,19 @@ static int general_page(unsigned mask,int y){
 #else
  switch_row(&y,HOTKEY_SWITCH,"باز کردن تقویم با Ctrl+Alt+R",!v->no_hotkey,true);
 #endif
+ {Part *w=wrapped(MARGIN+INSET,y+4,CONTENT-2*INSET,   /* the shortcuts inside the calendar */
+#ifdef __APPLE__
+  "میانبرها: \u202a⌘1\u202c تا \u202a⌘6\u202c تب‌ها، \u202a⌘,\u202c تنظیمات، \u202a⌘F\u202c جست‌وجو، \u202a⌘T\u202c امروز، \u202a⌘N\u202c یادداشت تازه.",
+#else
+  "میانبرها: Ctrl+1 تا Ctrl+6 تب‌ها، Ctrl+, تنظیمات، Ctrl+F جست‌وجو، Ctrl+T امروز، Ctrl+N یادداشت تازه.",
+#endif
+  CAPTION,MUTED);y+=w->bounds.h+8;}
+#ifdef __APPLE__
+ y+=8;section(&y,"منوبار");   /* beside the menu bar icon */
+ card(box(MARGIN,y,CONTENT,ROW));
+ {static const char *extras[]={"هیچ","ساعت دوم","اذان بعدی"};text(box(WIDTH-MARGIN-INSET-120,y,120,ROW),"کنار آیکون",BODY,REGULAR,INK,LEADING);
+  segmented(box(MARGIN+INSET-6,y+7,230,30),BAR_FIRST,3,extras,v->bar_extra);y+=ROW;}
+#endif
  y+=16;
  section(&y,"ساعت");
  card(box(MARGIN,y,CONTENT,3*ROW));
@@ -1361,8 +1377,10 @@ static int general_page(unsigned mask,int y){
  nav_value_row(&y,OPEN_PRAYER,"اوقات شرعی",current_city()->fa);
  y+=16;
  section(&y,"ویجت و آب‌وهوا");
- card(box(MARGIN,y,CONTENT,3*ROW));
- switch_row(&y,WIDGET_SWITCH,"تقویم کوچک روی دسکتاپ",v->widget,true);rule(y);
+ card(box(MARGIN,y,CONTENT,5*ROW));
+ switch_row(&y,WIDGET_SWITCH,"تقویم ماه روی دسکتاپ",v->widget&1,true);rule(y);
+ switch_row(&y,WIDGET2_SWITCH,"امروز و آب‌وهوا روی دسکتاپ",v->widget&2,true);rule(y);
+ switch_row(&y,WIDGET3_SWITCH,"اوقات شرعی روی دسکتاپ",v->widget&4,true);rule(y);
  switch_row(&y,WEATHER_SWITCH,"آب‌وهوای شهر شما",!v->no_weather,true);rule(y);
  switch_row(&y,WEATHER_ALERT_SWITCH,"اعلان باران، برف، یخبندان و هوای ناسالم",!v->no_weather&&!v->no_weather_alert,!v->no_weather);
  {char note[300],raw[300];
@@ -1630,6 +1648,7 @@ static int prayer_page(unsigned mask,int y){
  card(box(MARGIN,y,CONTENT,ROW));
  nav_value_row(&y,OPEN_CITIES,"شهر",v->prayer_city?current_city()->fa:"همان شهر شما");
  y+=16;
+ section(&y,"قبله");card(box(MARGIN,y,CONTENT,132));add(QIBLA,0,box(MARGIN+INSET,y+6,CONTENT-2*INSET,120));y+=132+16;
  section(&y,"روش محاسبه");
  card(box(MARGIN,y,CONTENT,METHOD_COUNT*ROW));
  for(int i=0;i<METHOD_COUNT;i++){
@@ -1758,6 +1777,7 @@ static void paint_part(Canvas *c,Palette p,const Part *a,int hover){
   weather_block(c,b,temp,nl?nl+1:"",a->glyph,a->on,p);break;}
  case HOURS:paint_hours(c,b,p);break;
  case FORECAST:paint_forecast(c,b,p,planner.up_start);break;
+ case QIBLA:paint_qibla(c,b,p);break;
  case GLYPH:fill(c,b,b.h/2,p.tint);type(c,b,a->text,a->size,a->bold,p.accent,CENTER,false);break;
  case DETAILS:details_quiet=a->flags&1;details_block(c,b.x,b.y,b.w,planner.details,p,true,b.h);details_quiet=false;break;
  case TILE:   /* an app-icon tile: accent square with a white glyph, or a glass square with Doran digits */
@@ -1988,7 +2008,7 @@ static bool weather_arrived(const char *json){
 /* ---------- the desktop calendar ---------- */
 /* A small month on the desktop: the month's name, the weather, the days with today marked. */
 enum { WIDGET_W=272 };
-static int widget_page(Canvas *c,Palette p,bool draw,bool background){
+static int month_widget(Canvas *c,Palette p,bool draw,bool background){
  enum { PAD=16, CELL_H=26 };
  int j0=today();Date d=from_day(PERSIAN,j0);int first=j0-d.d+1,days=0;while(days<31&&from_day(PERSIAN,first+days).m==d.m)days++;
  int offset=(first+2)%7,weeks=(offset+days+6)/7;   /* as tall as this month's weeks */
@@ -2016,6 +2036,71 @@ static int widget_page(Canvas *c,Palette p,bool draw,bool background){
   if(now)circle(c,x+cw/2,cy+CELL_H/2,11,p.accent);
   type(c,box(x,cy,cw,CELL_H),num,FOOTNOTE,now?BOLD:REGULAR,now?p.onAccent:holiday?p.red:p.ink,CENTER,false);}
  return h;
+}
+/* «امروز»: the weekday, the day's number large, the month and year, and the weather. */
+enum { TODAY_W=220, PRAYER_W=236 };
+static int today_widget(Canvas *c,Palette p,bool draw,bool background){
+ enum { PAD=16 };int h=PAD+26+64+24+(weather.ok&&!planner.no_weather?50:0)+PAD-4;
+ if(!draw)return h;
+ if(background)fill(c,box(0,0,TODAY_W,h),0,mix_color(p.paper,p.glass&0xffffff,opacity_of(p.glass)/255.f));
+ int j=today();char buf[RP_TEXT],weekday[64]="";summary(j,0,buf);sscanf(buf,"%63[^\n]",weekday);
+ type(c,box(PAD,PAD,TODAY_W-2*PAD,26),weekday,HEADLINE,BOLD,(j+2)%7==6||day_holiday(j)==1?p.red:p.accent,LEADING,false);
+ char num[32];day_two_digits(j,num);type(c,box(PAD,PAD+26,TODAY_W-2*PAD,64),num,HERO,SERIF,p.ink,LEADING,false);
+ char month[96];date_label(PERSIAN,j,0,month,sizeof(month));{char *sp=strchr(month,' ');if(sp)memmove(month,sp+1,strlen(sp));}
+ type(c,box(PAD,PAD+90,TODAY_W-2*PAD,24),month,FOOTNOTE,BOLD,p.muted,LEADING,false);
+ char t[32],line[160];int code,day;
+ if(weather_for(j,t,sizeof(t),line,sizeof(line),&code,&day)){int y=PAD+118;fill(c,box(PAD,y,TODAY_W-2*PAD,1),0,p.edge);
+  weather_block(c,box(PAD-4,y+4,TODAY_W-2*PAD,34),t,line,code,day,p);}
+ return h;
+}
+/* «اوقات شرعی»: today's six times in the prayer city, the next one in the accent. */
+static int prayer_widget(Canvas *c,Palette p,bool draw,bool background){
+ enum { PAD=16, ROW_H=26 };int h=PAD+28+6*ROW_H+PAD-4;
+ if(!draw)return h;
+ if(background)fill(c,box(0,0,PRAYER_W,h),0,mix_color(p.paper,p.glass&0xffffff,opacity_of(p.glass)/255.f));
+ char raw[160],title[200];snprintf(raw,sizeof(raw),"اوقات شرعی ـ %s",current_city()->fa);persian_text(raw,title,sizeof(title));
+ type(c,box(PAD,PAD,PRAYER_W-2*PAD,26),title,FOOTNOTE,BOLD,p.ink,LEADING,false);
+ const int *ids;const char *const *names;prayer_rows(&ids,&names);time_t t[PRAYER_TIMES];day_prayers(today(),t);time_t now=time(NULL);int next=-1;
+ for(int k=0;k<6;k++)if(t[ids[k]]>now){next=k;break;}
+ for(int k=0;k<6;k++){int y=PAD+30+k*ROW_H;char a[32];city_clock_fa(t[ids[k]],a,sizeof(a));int col=k==next?p.accent:p.ink;
+  if(k==next)fill(c,box(PAD-6,y+1,PRAYER_W-2*PAD+12,ROW_H-2),(ROW_H-2)/2,p.tint);
+  type(c,box(PAD,y,PRAYER_W-2*PAD-70,ROW_H),names[k],FOOTNOTE,k==next?BOLD:REGULAR,col,LEADING,false);
+  type(c,box(PAD,y,70,ROW_H),a,FOOTNOTE,BOLD,col,TRAILING,false);}
+ return h;
+}
+static int widget_width(int kind){return kind==1?TODAY_W:kind==2?PRAYER_W:WIDGET_W;}
+static int widget_page(Canvas *c,Palette p,bool draw,bool background,int kind){
+ return kind==1?today_widget(c,p,draw,background):kind==2?prayer_widget(c,p,draw,background):month_widget(c,p,draw,background);
+}
+/* The text beside the menu bar icon (Mac): the second clock, or the next prayer time. */
+static void bar_text(char *out,size_t n){
+ out[0]=0;
+ if(planner.bar_extra==1&&planner.clock2>0&&planner.clock2<=CITY_COUNT){const City *c=&cities[planner.clock2-1];char t[32];city_now_fa(c,t,sizeof(t));snprintf(out,n,"%s %s",c->fa,t);}
+ if(planner.bar_extra==2&&!planner.prayer_off){const int *ids;const char *const *names;prayer_rows(&ids,&names);time_t t[PRAYER_TIMES];day_prayers(today(),t);time_t now=time(NULL);
+  for(int k=0;k<6;k++)if(ids[k]!=SUNRISE&&ids[k]!=SUNSET&&ids[k]!=MIDNIGHT&&t[ids[k]]>now){char a[32];city_clock_fa(t[ids[k]],a,sizeof(a));
+   const char *name=names[k];if(!strncmp(name,"اذان ",strlen("اذان ")))name+=strlen("اذان ");snprintf(out,n,"%s %s",name,a);break;}}
+}
+/* The qibla from a city: the bearing to the Kaaba, clockwise from north, in degrees. */
+static double qibla_bearing(double lat,double lon){
+ double p1=lat*M_PI/180,p2=21.4225*M_PI/180,dl=(39.8262-lon)*M_PI/180;
+ double b=atan2(sin(dl)*cos(p2),cos(p1)*sin(p2)-sin(p1)*cos(p2)*cos(dl))*180/M_PI;return b<0?b+360:b;
+}
+static void paint_qibla(Canvas *c,Box b,Palette p){
+ int r=b.h/2-6,cx=b.x+r+8,cy=b.y+b.h/2;double q=qibla_bearing(current_city()->lat,current_city()->lon);
+ for(int k=0;k<2;k++)rim(c,box(cx-r+k,cy-r+k,2*(r-k),2*(r-k)),r-k,p.edge);
+ static const char *marks[]={"ش","ق","ج","غ"};for(int k=0;k<4;k++){double a=k*M_PI/2;int mx=cx+(int)((r-12)*sin(a)),my=cy-(int)((r-12)*cos(a));type(c,box(mx-10,my-10,20,20),marks[k],CAPTION,BOLD,k?p.muted:p.red,CENTER,false);}
+ double a=q*M_PI/180;int ex=cx+(int)((r-4)*sin(a)),ey=cy-(int)((r-4)*cos(a));stroke(c,cx,cy,ex,ey,p.accent,3);circle(c,ex,ey,5,p.accent);circle(c,cx,cy,4,p.ink);
+ static const char *dirs[]={"شمال","شمال‌شرق","شرق","جنوب‌شرق","جنوب","جنوب‌غرب","غرب","شمال‌غرب"};
+ char raw[160],fa[220];snprintf(raw,sizeof(raw),"%d درجه از شمال",(int)lround(q));persian_text(raw,fa,sizeof(fa));
+ int tx=cx+r+16;type(c,box(tx,cy-30,b.x+b.w-tx,28),fa,HEADLINE,BOLD,p.ink,LEADING,false);
+ char line[200];snprintf(line,sizeof(line),"رو به %s ـ %s",dirs[((int)lround(q/45))%8],current_city()->fa);
+ type(c,box(tx,cy+2,b.x+b.w-tx,22),line,FOOTNOTE,REGULAR,p.muted,LEADING,false);
+}
+/* Shortcuts inside the calendar (Ctrl on Windows, ⌘ on the Mac): 1–6 the tabs, «,» settings, F search, T today, N a new note. */
+static int shortcut_action(int key){
+ if(key>='1'&&key<='6')return TAB_MONTH+key-'1';
+ switch(key){case ',':return GO_SETTINGS;case 'F':case 'f':return TAB_SEARCH;case 'T':case 't':return TODAY_BTN;case 'N':case 'n':return TAB_MEMOS;}
+ return 0;
 }
 /* The page the calendar reopens on: where it was left (the first-run setup until it is done). */
 static int reopen_page(void){return !planner.onboarded?ONBOARD:planner.page==ONBOARD?MONTH:planner.page;}

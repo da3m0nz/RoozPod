@@ -90,9 +90,10 @@ int main(int argc,char **argv){
  }else if(!strcmp(page,"sticky")){
   FILE *log=c.log;c.log=NULL;h=sticky_page(&c,&memos[0],p,false);c.log=log;
   c.r.w=STICKY_WIDTH*2;c.r.h=h*2;c.r.px=calloc((size_t)c.r.w*c.r.h,4);sticky_page(&c,&memos[0],p,true);
- }else if(!strcmp(page,"widget")){
-  FILE *log=c.log;c.log=NULL;h=widget_page(&c,p,false,true);c.log=log;
-  c.r.w=WIDGET_W*2;c.r.h=h*2;c.r.px=calloc((size_t)c.r.w*c.r.h,4);widget_page(&c,p,true,true);
+ }else if(!strncmp(page,"widget",6)){   /* widget, widget1 (today), widget2 (prayer times) */
+  int kind=page[6]?page[6]-'0':0;
+  FILE *log=c.log;c.log=NULL;h=widget_page(&c,p,false,true,kind);c.log=log;
+  c.r.w=widget_width(kind)*2;c.r.h=h*2;c.r.px=calloc((size_t)c.r.w*c.r.h,4);widget_page(&c,p,true,true,kind);
  }else if(!strcmp(page,"hover")){
   if(getenv("RP_CLOCKS"))sscanf(getenv("RP_CLOCKS"),"%d,%d",&planner.clock2,&planner.clock3);
   char snap[RP_TEXT];day_snapshot(mask,snap);

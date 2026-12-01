@@ -149,8 +149,10 @@ static void sync_now(int what){
 static int save_plan(void){
  DWORD v=planner.appearance|(planner.alert<<8)|((DWORD)(planner.city&255)<<9)|((DWORD)planner.method<<17)|((DWORD)planner.asr<<20)|((DWORD)planner.prayer_off<<21)|((DWORD)planner.azan<<22)|((DWORD)planner.no_update_check<<23)|((DWORD)planner.board_alpha<<24)|((DWORD)planner.hover_alpha<<26)|((DWORD)planner.no_hotkey<<28)|((DWORD)planner.onboarded<<29)|((DWORD)planner.still<<30)|((DWORD)planner.close_outside<<31);
  DWORD clocks=(DWORD)planner.clock2|((DWORD)planner.clock3<<9)|((DWORD)planner.no_clocks<<18);
- {DWORD wg=(DWORD)planner.widget|((DWORD)planner.no_weather<<1)|((DWORD)planner.no_weather_alert<<2),wx=(DWORD)planner.widget_x,wy=(DWORD)planner.widget_y;   /* the desktop calendar and the weather */
-  RegSetKeyValueW(HKEY_CURRENT_USER,feed_key,L"Widget",REG_DWORD,&wg,sizeof(wg));RegSetKeyValueW(HKEY_CURRENT_USER,feed_key,L"WidgetX",REG_DWORD,&wx,sizeof(wx));RegSetKeyValueW(HKEY_CURRENT_USER,feed_key,L"WidgetY",REG_DWORD,&wy,sizeof(wy));}
+ {DWORD wg=(DWORD)(planner.widget&1)|((DWORD)planner.no_weather<<1)|((DWORD)planner.no_weather_alert<<2)|((DWORD)((planner.widget>>1)&3)<<3);   /* the widgets and the weather */
+  RegSetKeyValueW(HKEY_CURRENT_USER,feed_key,L"Widget",REG_DWORD,&wg,sizeof(wg));
+  for(int k=0;k<3;k++){wchar_t nx[16],ny[16];StringCchPrintfW(nx,16,k?L"WidgetX%d":L"WidgetX",k);StringCchPrintfW(ny,16,k?L"WidgetY%d":L"WidgetY",k);
+   DWORD x=(DWORD)planner.widget_x[k],y=(DWORD)planner.widget_y[k];RegSetKeyValueW(HKEY_CURRENT_USER,feed_key,nx,REG_DWORD,&x,sizeof(x));RegSetKeyValueW(HKEY_CURRENT_USER,feed_key,ny,REG_DWORD,&y,sizeof(y));}}
  RegSetKeyValueW(HKEY_CURRENT_USER,feed_key,L"Clocks",REG_DWORD,&clocks,sizeof(clocks));
  DWORD look=(DWORD)planner.theme;RegSetKeyValueW(HKEY_CURRENT_USER,feed_key,L"Theme",REG_DWORD,&look,sizeof(look));
  /* Cities by number, past the 255 the Planner value has room for. */
@@ -183,7 +185,8 @@ static void restore_plan(void){
  {wchar_t w[520];DWORD size=sizeof(w);if(RegGetValueW(HKEY_CURRENT_USER,feed_key,L"SyncPath",RRF_RT_REG_SZ,NULL,w,&size)==ERROR_SUCCESS)WideCharToMultiByte(CP_UTF8,0,w,-1,planner.sync_path,sizeof(planner.sync_path),NULL,NULL);}
  planner.theme=(int)setting(feed_key,L"Theme",0)%THEME_COUNT;ui_theme=planner.theme;
  planner.city=(int)setting(feed_key,L"City",(DWORD)planner.city)%CITY_COUNT;planner.prayer_city=(int)setting(feed_key,L"PrayerCity",0)%(CITY_COUNT+1);
- {DWORD wg=setting(feed_key,L"Widget",0);planner.widget=wg&1;planner.no_weather=(wg>>1)&1;planner.no_weather_alert=(wg>>2)&1;planner.widget_x=(int)setting(feed_key,L"WidgetX",0);planner.widget_y=(int)setting(feed_key,L"WidgetY",0);}
+ {DWORD wg=setting(feed_key,L"Widget",0);planner.widget=(int)((wg&1)|(((wg>>3)&3)<<1));planner.no_weather=(wg>>1)&1;planner.no_weather_alert=(wg>>2)&1;
+  for(int k=0;k<3;k++){wchar_t nx[16],ny[16];StringCchPrintfW(nx,16,k?L"WidgetX%d":L"WidgetX",k);StringCchPrintfW(ny,16,k?L"WidgetY%d":L"WidgetY",k);planner.widget_x[k]=(int)setting(feed_key,nx,0);planner.widget_y[k]=(int)setting(feed_key,ny,0);}}
  DWORD clocks=setting(feed_key,L"Clocks",0);planner.clock2=(int)(clocks&511)%(CITY_COUNT+1);planner.clock3=(int)((clocks>>9)&511)%(CITY_COUNT+1);planner.no_clocks=(clocks>>18)&1;
 }
 static int clipboard_text(const char *s){
@@ -353,36 +356,41 @@ static LRESULT CALLBACK sticky_proc(HWND w,UINT msg,WPARAM wp,LPARAM lp){
  }
  return DefWindowProcW(w,msg,wp,lp);
 }
-/* ---------- the desktop calendar ---------- */
-/* A small month on the desktop, below other windows like the sticky notes: drag it anywhere,
-   double-click it to open the calendar; Settings turns it off. */
-static HWND widget;
-static void place_widget(void){
- Canvas c=measure_canvas;int w=scale(WIDGET_W),h=scale(widget_page(&c,theme(),false,true));
- if(!planner.widget_x&&!planner.widget_y){   /* first time: the top left of the screen */
+/* ---------- the desktop widgets ---------- */
+/* Small windows on the desktop, below other windows like the sticky notes: the month, today and its
+   weather, the prayer times. Drag one anywhere; double-click it to open the calendar; Settings turns each off. */
+static HWND widgets[3];
+static int widget_index(HWND w){for(int k=0;k<3;k++)if(w&&widgets[k]==w)return k;return -1;}
+static void place_widget(int k){
+ Canvas c=measure_canvas;int w=scale(widget_width(k)),h=scale(widget_page(&c,theme(),false,true,k));
+ if(!planner.widget_x[k]&&!planner.widget_y[k]){   /* first time: along the top left of the screen */
   MONITORINFO mi={.cbSize=sizeof(mi)};GetMonitorInfoW(MonitorFromWindow(owner,MONITOR_DEFAULTTOPRIMARY),&mi);
-  planner.widget_x=mi.rcWork.left+scale(24);planner.widget_y=mi.rcWork.top+scale(24);}
- SetWindowPos(widget,NULL,planner.widget_x,planner.widget_y,w,h,SWP_NOZORDER|SWP_NOACTIVATE);
- HRGN r=CreateRoundRectRgn(0,0,w+1,h+1,scale(28),scale(28));if(!SetWindowRgn(widget,r,TRUE))DeleteObject(r);
- InvalidateRect(widget,NULL,FALSE);
+  int x=mi.rcWork.left+scale(24);for(int i=0;i<k;i++)x+=scale(widget_width(i)+16);
+  planner.widget_x[k]=x;planner.widget_y[k]=mi.rcWork.top+scale(24);}
+ SetWindowPos(widgets[k],NULL,planner.widget_x[k],planner.widget_y[k],w,h,SWP_NOZORDER|SWP_NOACTIVATE);
+ HRGN r=CreateRoundRectRgn(0,0,w+1,h+1,scale(28),scale(28));if(!SetWindowRgn(widgets[k],r,TRUE))DeleteObject(r);
+ InvalidateRect(widgets[k],NULL,FALSE);
 }
 static void sync_widget(void){
- if(planner.widget&&!widget){
-  widget=CreateWindowExW(WS_EX_TOOLWINDOW|WS_EX_LAYERED,L"RoozPodWidget",L"روزپاد",WS_POPUP,0,0,0,0,NULL,NULL,instance,NULL);
-  SetLayeredWindowAttributes(widget,0,238,LWA_ALPHA);   /* a little of the desktop shows through the glass */
-  place_widget();ShowWindow(widget,SW_SHOWNOACTIVATE);}
- else if(!planner.widget&&widget){DestroyWindow(widget);widget=NULL;}
- else if(widget)place_widget();
+ for(int k=0;k<3;k++){bool want=planner.widget&(1<<k);
+  if(want&&!widgets[k]){
+   widgets[k]=CreateWindowExW(WS_EX_TOOLWINDOW|WS_EX_LAYERED,L"RoozPodWidget",L"روزپاد",WS_POPUP,0,0,0,0,NULL,NULL,instance,NULL);
+   SetLayeredWindowAttributes(widgets[k],0,238,LWA_ALPHA);   /* a little of the desktop shows through the glass */
+   place_widget(k);ShowWindow(widgets[k],SW_SHOWNOACTIVATE);}
+  else if(!want&&widgets[k]){DestroyWindow(widgets[k]);widgets[k]=NULL;}
+  else if(want)place_widget(k);}
 }
+static void redraw_widgets(void){for(int k=0;k<3;k++)if(widgets[k])InvalidateRect(widgets[k],NULL,FALSE);}
 static LRESULT CALLBACK widget_proc(HWND w,UINT msg,WPARAM wp,LPARAM lp){
+ int k=widget_index(w);
  switch(msg){
  case WM_ERASEBKGND:return 1;
  case WM_PAINT:{PAINTSTRUCT ps;HDC dc=BeginPaint(w,&ps);paint_window(w,dc);EndPaint(w,&ps);return 0;}
  case WM_NCHITTEST:return HTCAPTION;   /* drag it anywhere */
  case WM_SETCURSOR:SetCursor(LoadCursor(NULL,IDC_SIZEALL));return TRUE;
- case WM_NCLBUTTONDBLCLK:open_board(MONTH);return 0;
- case WM_EXITSIZEMOVE:{RECT r;GetWindowRect(w,&r);planner.widget_x=r.left;planner.widget_y=r.top;save_plan();return 0;}
- case WM_DPICHANGED:place_widget();return 0;
+ case WM_NCLBUTTONDBLCLK:open_board(k==2?PRAYER:MONTH);return 0;
+ case WM_EXITSIZEMOVE:if(k>=0){RECT r;GetWindowRect(w,&r);planner.widget_x[k]=r.left;planner.widget_y[k]=r.top;save_plan();}return 0;
+ case WM_DPICHANGED:if(k>=0)place_widget(k);return 0;
  }
  return DefWindowProcW(w,msg,wp,lp);
 }
@@ -483,7 +491,7 @@ static void paint_window(HWND w,HDC target){
  if(w==pop)hover_page(&c,snapshot,p,true);
  else if(w==notice)notice_page(&c,notice_kind,notice_title,notice_detail,p,true);
  else if(sticky_index(w)>=0)sticky_page(&c,&memos[sticky_index(w)],p,true);
- else if(w==widget)widget_page(&c,p,true,true);
+ else if(widget_index(w)>=0)widget_page(&c,p,true,true,widget_index(w));
  else{
   if(trans_bits&&trans_next)blend_transition((uint32_t*)bits,rc.right,rc.bottom);
   else planner_paint(&c,p,hover_part);
@@ -1149,7 +1157,7 @@ static void refresh(int force){
  Shell_NotifyIconW(NIM_MODIFY,&tray);
  if(IsWindowVisible(board))board_layout();
  InvalidateRect(pop,NULL,FALSE);
- if(widget)InvalidateRect(widget,NULL,FALSE);   /* a new day, or new weather */
+ redraw_widgets();   /* a new day, or new weather */
 }
 /* The hover card fades as soon as the pointer leaves the icon. */
 enum { LINGER_MS=0, FADE_IN_MS=150, FADE_OUT_MS=140 };
@@ -1247,7 +1255,7 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM wp,LPARAM lp){
  case WM_APP+2:finish_feed((FeedJob*)lp);refresh(1);return 0;
  case WM_APP+4:fun_arrived((Download*)lp);refresh(1);if(IsWindowVisible(board))board_layout();return 0;
  case WM_APP+9:{char *body=(char*)lp;   /* the forecast (wp 0), then the air (wp 1) */
-  if(!wp){weather_busy=false;if(body&&weather_arrived(body)){fetch_air();refresh(1);if(widget)InvalidateRect(widget,NULL,FALSE);}}
+  if(!wp){weather_busy=false;if(body&&weather_arrived(body)){fetch_air();refresh(1);redraw_widgets();}}
   else if(wp==1){if(body&&air_arrived(body))refresh(1);}
   else if(body&&history_arrived(history_asked,body)&&IsWindowVisible(board))board_layout();
   free(body);return 0;}
@@ -1346,6 +1354,9 @@ int WINAPI wWinMain(HINSTANCE h,HINSTANCE prev,LPWSTR cmd,int show){
  else if(!planner.onboarded)SetTimer(owner,10,1500,NULL);
  MSG msg;
  while(GetMessageW(&msg,NULL,0,0)>0){
+  /* Ctrl+1…6, Ctrl+, Ctrl+F, Ctrl+T, Ctrl+N inside the calendar, from a field too. */
+  if(msg.message==WM_KEYDOWN&&GetKeyState(VK_CONTROL)<0&&GetKeyState(VK_MENU)>=0&&IsWindowVisible(board)&&(msg.hwnd==board||IsChild(board,msg.hwnd))){
+   int key=msg.wParam==VK_OEM_COMMA?',':(int)msg.wParam;int id=shortcut_action(key);if(id){perform(id);continue;}}
   /* Tab, Return and Escape between the fields and the accessibility controls. */
   if(IsWindowVisible(board)&&(msg.hwnd==board||IsChild(board,msg.hwnd))&&IsDialogMessageW(board,&msg))continue;
   TranslateMessage(&msg);DispatchMessageW(&msg);
