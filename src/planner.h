@@ -496,17 +496,15 @@ static int month_page(unsigned mask,int y){
  enum { DETAILS_ROOM=290 };
  bool open=v->details_day==v->day;
  int full=details_block(measure,MARGIN+INSET,y,CONTENT-2*INSET,v->details,season_palette(0,false),false,100000);
- bool longer=full>DETAILS_ROOM-14;
- int room=open?full:longer?DETAILS_ROOM-14-34:DETAILS_ROOM-14;
- int start=y;
- int hidden=0;
+ bool longer=full>DETAILS_ROOM-20;
+ int room=open?full:longer?DETAILS_ROOM-20-34:DETAILS_ROOM-20;   /* what the details may fill, under their rule */
+ int start=y,hidden=0;
  if(full>0){y+=8;rule(y);y+=12;details_quiet=true;int h=details_block(measure,MARGIN+INSET,y,CONTENT-2*INSET,v->details,season_palette(0,false),false,room+30);details_quiet=false;
   hidden=details_hidden;Part *d=add(DETAILS,0,box(MARGIN+INSET,y,CONTENT-2*INSET,room+30));d->flags=1;y+=h;}
  else if(mask&8){y+=8;rule(y);y+=10;text(box(MARGIN+INSET,y,CONTENT-2*INSET,22),"رویدادی برای این روز ثبت نشده است.",FOOTNOTE,REGULAR,MUTED,LEADING);y+=24;}
- if(longer){if(!open&&y<start+DETAILS_ROOM-34)y=start+DETAILS_ROOM-34;
-  char label[96],raw[96];snprintf(raw,sizeof(raw),"%d مورد دیگر",hidden);persian_text(raw,label,sizeof(label));
+ if(!open)y=start+20+room;   /* exactly the same room every day */
+ if(longer){char label[96],raw[96];snprintf(raw,sizeof(raw),"%d مورد دیگر",hidden);persian_text(raw,label,sizeof(label));
   edge_link(DETAILS_MORE,y+4,open?"نمایش کمتر":hidden?label:"نمایش همه");y+=34;}
- if(!open&&y<start+DETAILS_ROOM)y=start+DETAILS_ROOM;
  {char counts[200];entertainment_counts(v->day,all,counts,sizeof(counts));
   y+=6;rule(y);y+=4;
   if(*counts){char label[260];snprintf(label,sizeof(label),"دنیای سرگرمی: %s",counts);
@@ -1704,6 +1702,11 @@ static bool marquee_hover(int x,int y){
 /* Whether the window's backdrop moves; the backend then repaints it about 20 times a second. */
 /* The page the calendar reopens on: where it was left (the first-run setup until it is done). */
 static int reopen_page(void){return !planner.onboarded?ONBOARD:planner.page==ONBOARD?MONTH:planner.page;}
+/* Paints the backdrop of the page the calendar opens on ahead of time, so opening it is quick. */
+static void warm_backdrop(Canvas *c,Palette p,unsigned mask){
+ int page=planner.page;planner_layout(mask);int w,h;float was=art_time;
+ art_time=!planner.still&&!planner.reduce_motion?0:-1;backdrop_pixels(c,box(0,0,WIDTH,planner.height),p,&w,&h);art_time=was;(void)page;
+}
 static bool backdrop_moves(void){return !planner.still&&!planner.reduce_motion;}
 static void planner_paint(Canvas *c,Palette p,int hover){
  float moment=backdrop_moves()?(float)(planner.now_ms%3600000)/1000.f:-1;

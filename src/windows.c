@@ -307,6 +307,7 @@ static HBITMAP field_bitmap;
 static uint32_t *field_bits;static int field_bits_w,field_bits_h;
 static bool field_brush_stale=true;
 static void paint_window(HWND w,HDC target);
+static bool needs_field_brush(void);
 static void refresh_field_brush(HDC target){
  /* The whole page at its final size, even while the window is still easing to it. */
  RECT rc={0,0,scale(WIDTH),scale(planner.height)};if(rc.right<=0||rc.bottom<=0)return;
@@ -349,7 +350,7 @@ static void blend_transition(uint32_t *out,int w,int h){
 static void paint_window(HWND w,HDC target){
  planner.now_ms=GetTickCount();
  RECT rc;GetClientRect(w,&rc);if(rc.right<=0||rc.bottom<=0)return;
- if(w==board&&field_brush_stale){refresh_field_brush(target);for(int i=0;i<8;i++)if(fields[i])InvalidateRect(fields[i],NULL,TRUE);}
+ if(w==board&&field_brush_stale&&needs_field_brush()){refresh_field_brush(target);for(int i=0;i<8;i++)if(fields[i])InvalidateRect(fields[i],NULL,TRUE);}
  BITMAPINFO info={0};info.bmiHeader.biSize=sizeof(BITMAPINFOHEADER);info.bmiHeader.biWidth=rc.right;info.bmiHeader.biHeight=-rc.bottom;
  info.bmiHeader.biPlanes=1;info.bmiHeader.biBitCount=32;info.bmiHeader.biCompression=BI_RGB;
  HDC dc=CreateCompatibleDC(target);void *bits=NULL;HBITMAP bmp=CreateDIBSection(target,&info,DIB_RGB_COLORS,&bits,NULL,0);
@@ -696,7 +697,10 @@ static void sync_proxies(void){
  if(had_focus){if(planner.focus>=0&&proxies[planner.focus])SetFocus(proxies[planner.focus]);else SetFocus(board);}
 }
 /* Fields paint as soon as they exist or change: give them the current page's brush first. */
+/* The board under the fields is only needed by the multi-line feeds field, which shows through to it. */
+static bool needs_field_brush(void){for(int i=0;i<planner.count;i++)if(planner.parts[i].kind==EDIT&&planner.parts[i].id==FEEDS_FIELD)return true;return false;}
 static void renew_field_brush(void){
+ if(!needs_field_brush()){field_brush_stale=false;return;}   /* one full paint less on every layout */
  HDC dc=GetDC(board);refresh_field_brush(dc);ReleaseDC(board,dc);
  for(int i=0;i<FIELD_COUNT;i++)if(fields[i])InvalidateRect(fields[i],NULL,TRUE);
 }
@@ -1112,6 +1116,7 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM wp,LPARAM lp){
    if(SUCCEEDED(Shell_NotifyIconGetRect(&id,&r))&&PtInRect(&r,p))popup();
    return 0;}
   if(wp==1)refresh(0);
+  else if(wp==13){KillTimer(owner,13);if(!IsWindowVisible(board)){Canvas c={0};warm_backdrop(&c,theme(),mask);}}
   else if(wp==4){KillTimer(owner,4);check_release();SetTimer(owner,5,24*3600*1000,NULL);}
   else if(wp==5)check_release();
   else if(wp==10){KillTimer(owner,10);if(!planner.onboarded&&!IsWindowVisible(board))open_board(ONBOARD);}   /* first run */
@@ -1179,7 +1184,7 @@ int WINAPI wWinMain(HINSTANCE h,HINSTANCE prev,LPWSTR cmd,int show){
  board=CreateWindowExW(WS_EX_TOOLWINDOW|WS_EX_TOPMOST|WS_EX_LAYERED|WS_EX_CONTROLPARENT,L"RoozPodBoard",L"روزپاد",WS_POPUP|WS_CLIPCHILDREN,0,0,0,0,owner,NULL,h,NULL);
  tray.cbSize=sizeof(tray);tray.hWnd=owner;tray.uID=1;tray.uFlags=NIF_MESSAGE|NIF_ICON|NIF_TIP;tray.uCallbackMessage=TRAY;
  StringCchCopyW(tray.szTip,128,L"روزپاد");tray.hIcon=LoadIconW(h,MAKEINTRESOURCEW(101));
- read_reduce_motion();apply_hotkey();load_fun_cache();SetTimer(owner,8,30000,NULL);sync_stickies();
+ read_reduce_motion();apply_hotkey();load_fun_cache();SetTimer(owner,13,1500,NULL);   /* the backdrop painted ahead of the first opening */SetTimer(owner,8,30000,NULL);sync_stickies();
  recreated=RegisterWindowMessageW(L"TaskbarCreated");trayadd();SetTimer(owner,1,10000,NULL);SetTimer(owner,4,20000,NULL);   /* first release check after 20 s, then daily */
  /* "RoozPod.exe --show month" opens a page at launch, for screenshots and checks. */
  const wchar_t *flag=cmd?wcsstr(cmd,L"--show "):NULL;

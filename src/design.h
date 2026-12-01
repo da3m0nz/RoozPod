@@ -389,24 +389,26 @@ static const uint32_t *backdrop_pixels(Canvas *c,Box b,Palette p,int *pw,int *ph
  enum { SLOTS=12 };
  static struct {uint32_t *px;int w,h,key;} cache[SLOTS];static int next;
  bool live=art_time>=0;
- int d=pixel_density(c)>=2?2:1,w=b.w*d,h=b.h*d,key=((p.theme*8+p.season)*2+p.dark)*2+live;*pw=w;*ph=h;
+ /* Painted for the height rounded up to 64 points and shown from the top, so pages of nearby
+    heights share one picture: building one takes about a tenth of a second. */
+ int d=pixel_density(c)>=2?2:1,w=b.w*d,h=b.h*d,hb=(b.h+63)/64*64*d,key=((p.theme*8+p.season)*2+p.dark)*2+live;*pw=w;*ph=h;
  if(w<=0||h<=0)return NULL;
  uint32_t *still=NULL;
- for(int i=0;i<SLOTS;i++)if(cache[i].px&&cache[i].w==w&&cache[i].h==h&&cache[i].key==key)still=cache[i].px;
+ for(int i=0;i<SLOTS;i++)if(cache[i].px&&cache[i].w==w&&cache[i].h==hb&&cache[i].key==key)still=cache[i].px;
  if(!still){
-  still=(uint32_t*)malloc((size_t)w*h*4);if(!still)return NULL;
-  Raster r={still,w,h};paint_art(&r,p,(float)d,0,0);if(!live)paint_art(&r,p,(float)d,1,0);
-  for(int i=0;i<w*h;i++)still[i]|=0xff000000u;
-  free(cache[next].px);cache[next].px=still;cache[next].w=w;cache[next].h=h;cache[next].key=key;next=(next+1)%SLOTS;
+  still=(uint32_t*)malloc((size_t)w*hb*4);if(!still)return NULL;
+  Raster r={still,w,hb};paint_art(&r,p,(float)d,0,0);if(!live)paint_art(&r,p,(float)d,1,0);
+  for(int i=0;i<w*hb;i++)still[i]|=0xff000000u;
+  free(cache[next].px);cache[next].px=still;cache[next].w=w;cache[next].h=hb;cache[next].key=key;next=(next+1)%SLOTS;
  }
  if(!live)return still;
  static uint32_t *frame;static size_t frame_cap;static int fw,fh,fkey=-1;static float ft=-1;
- if(frame&&fw==w&&fh==h&&fkey==key&&ft==art_time)return frame;
- if((size_t)w*h>frame_cap){free(frame);frame=(uint32_t*)malloc((size_t)w*h*4);frame_cap=frame?(size_t)w*h:0;if(!frame)return still;}
- memcpy(frame,still,(size_t)w*h*4);
- Raster r={frame,w,h};paint_art(&r,p,(float)d,1,art_time);
+ if(frame&&fw==w&&fh==hb&&fkey==key&&ft==art_time)return frame;
+ if((size_t)w*hb>frame_cap){free(frame);frame=(uint32_t*)malloc((size_t)w*hb*4);frame_cap=frame?(size_t)w*hb:0;if(!frame)return still;}
+ memcpy(frame,still,(size_t)w*hb*4);
+ Raster r={frame,w,hb};paint_art(&r,p,(float)d,1,art_time);
  for(int i=0;i<w*h;i++)frame[i]|=0xff000000u;
- fw=w;fh=h;fkey=key;ft=art_time;
+ fw=w;fh=hb;fkey=key;ft=art_time;
  return frame;
 }
 static void backdrop(Canvas *c,Box b,Palette p){

@@ -44,7 +44,8 @@ static void glow(Canvas *c,Box b,int radius,int cx,int cy,int reach,int rgb,bool
 }
 static int pixel_density(Canvas *c){
  (void)c;CGContextRef ctx=NSGraphicsContext.currentContext.CGContext;
- return ctx&&CGContextConvertSizeToDeviceSpace(ctx,CGSizeMake(1,1)).width>1.4?2:1;
+ if(!ctx)return NSScreen.mainScreen.backingScaleFactor>1.4?2:1;   /* outside drawing: the screen's own density */
+ return CGContextConvertSizeToDeviceSpace(ctx,CGSizeMake(1,1)).width>1.4?2:1;
 }
 static void image_pixels(Canvas *c,Box b,const uint32_t *pixels,int w,int h){
  (void)c;CGContextRef ctx=NSGraphicsContext.currentContext.CGContext;if(!ctx)return;
@@ -693,6 +694,8 @@ static void set_mask(unsigned value){
  HoverCard *card=[[HoverCard alloc] initWithFrame:NSMakeRect(0,0,WIDTH,100)];card.wantsLayer=YES;card.layer.cornerRadius=16;card.layer.masksToBounds=YES;hover.contentView=card;
 
  [self refresh:YES];[NSTimer scheduledTimerWithTimeInterval:8 repeats:YES block:^(NSTimer *t){[self refresh:NO];}];
+ dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)(1.5*NSEC_PER_SEC)),dispatch_get_main_queue(),^{   /* the backdrop painted ahead of the first opening */
+  if(!self->popover.shown){Canvas c={0};warm_backdrop(&c,palette(is_dark(self->item.button.effectiveAppearance)),self->mask);}});
  /* Look for a newer release 20 seconds after launch, then daily. */
  dispatch_after(dispatch_time(DISPATCH_TIME_NOW,20*NSEC_PER_SEC),dispatch_get_main_queue(),^{[self checkRelease];});
  [NSTimer scheduledTimerWithTimeInterval:24*3600 repeats:YES block:^(NSTimer *t){[self checkRelease];}];
