@@ -4,6 +4,7 @@
 #define ROOZPOD_DESIGN
 #include "core.h"
 #include <string.h>
+#include <ctype.h>
 #include <stdio.h>
 #include <stdbool.h>
 #include <math.h>
@@ -12,6 +13,8 @@
 #include "theme.h"
 #include "raster.h"
 #include "version.h"
+#include "weather.h"
+#include "weather_icons.h"
 
 enum { WIDTH=440, CONTENT=WIDTH-2*MARGIN };
 enum { LEADING, CENTER, TRAILING, JUSTIFIED };
@@ -389,24 +392,26 @@ static const uint32_t *backdrop_pixels(Canvas *c,Box b,Palette p,int *pw,int *ph
  enum { SLOTS=12 };
  static struct {uint32_t *px;int w,h,key;} cache[SLOTS];static int next;
  bool live=art_time>=0;
- int d=pixel_density(c)>=2?2:1,w=b.w*d,h=b.h*d,key=((p.theme*8+p.season)*2+p.dark)*2+live;*pw=w;*ph=h;
+ /* Painted for the height rounded up to 64 points and shown from the top, so pages of nearby
+    heights share one picture: building one takes about a tenth of a second. */
+ int d=pixel_density(c)>=2?2:1,w=b.w*d,h=b.h*d,hb=(b.h+63)/64*64*d,key=((p.theme*8+p.season)*2+p.dark)*2+live;*pw=w;*ph=h;
  if(w<=0||h<=0)return NULL;
  uint32_t *still=NULL;
- for(int i=0;i<SLOTS;i++)if(cache[i].px&&cache[i].w==w&&cache[i].h==h&&cache[i].key==key)still=cache[i].px;
+ for(int i=0;i<SLOTS;i++)if(cache[i].px&&cache[i].w==w&&cache[i].h==hb&&cache[i].key==key)still=cache[i].px;
  if(!still){
-  still=(uint32_t*)malloc((size_t)w*h*4);if(!still)return NULL;
-  Raster r={still,w,h};paint_art(&r,p,(float)d,0,0);if(!live)paint_art(&r,p,(float)d,1,0);
-  for(int i=0;i<w*h;i++)still[i]|=0xff000000u;
-  free(cache[next].px);cache[next].px=still;cache[next].w=w;cache[next].h=h;cache[next].key=key;next=(next+1)%SLOTS;
+  still=(uint32_t*)malloc((size_t)w*hb*4);if(!still)return NULL;
+  Raster r={still,w,hb};paint_art(&r,p,(float)d,0,0);if(!live)paint_art(&r,p,(float)d,1,0);
+  for(int i=0;i<w*hb;i++)still[i]|=0xff000000u;
+  free(cache[next].px);cache[next].px=still;cache[next].w=w;cache[next].h=hb;cache[next].key=key;next=(next+1)%SLOTS;
  }
  if(!live)return still;
  static uint32_t *frame;static size_t frame_cap;static int fw,fh,fkey=-1;static float ft=-1;
- if(frame&&fw==w&&fh==h&&fkey==key&&ft==art_time)return frame;
- if((size_t)w*h>frame_cap){free(frame);frame=(uint32_t*)malloc((size_t)w*h*4);frame_cap=frame?(size_t)w*h:0;if(!frame)return still;}
- memcpy(frame,still,(size_t)w*h*4);
- Raster r={frame,w,h};paint_art(&r,p,(float)d,1,art_time);
+ if(frame&&fw==w&&fh==hb&&fkey==key&&ft==art_time)return frame;
+ if((size_t)w*hb>frame_cap){free(frame);frame=(uint32_t*)malloc((size_t)w*hb*4);frame_cap=frame?(size_t)w*hb:0;if(!frame)return still;}
+ memcpy(frame,still,(size_t)w*hb*4);
+ Raster r={frame,w,hb};paint_art(&r,p,(float)d,1,art_time);
  for(int i=0;i<w*h;i++)frame[i]|=0xff000000u;
- fw=w;fh=h;fkey=key;ft=art_time;
+ fw=w;fh=hb;fkey=key;ft=art_time;
  return frame;
 }
 static void backdrop(Canvas *c,Box b,Palette p){
@@ -419,6 +424,17 @@ static void backdrop_band(Canvas *c,Box full,int band,Palette p){
  int d=h/(full.h>0?full.h:1);if(d<1)d=1;
  image_pixels(c,box(full.x,full.y,full.w,band),px,w,band*d);
 }
+/* Whether a text starts in Latin script: its first letter (past digits, spaces, marks and list
+   bullets) is Latin. Typed text takes its direction from it, as in Telegram. */
+static bool starts_latin(const char *s){
+ for(const unsigned char *u=(const unsigned char*)s;*u;u++){
+  if(*u>=0xd8&&*u<=0xdb)return false;   /* Arabic script: Persian */
+  if((*u|32)>='a'&&(*u|32)<='z')return true;
+ }
+ return false;
+}
+/* The reading direction type() uses: 0 from the text itself, 1 left to right, 2 right to left. */
+static int text_direction;
 /* Whether a text is written entirely in Latin script (an English title): it then reads from the left. */
 static bool all_latin(const char *s){
  bool letter=false;
@@ -448,10 +464,39 @@ static void glass(Canvas *c,Box b,int radius,Palette p){
 static void glass_thin(Canvas *c,Box b,int radius,Palette p){radius=radius_of(p,radius);fill(c,b,radius,p.glassThin);rim(c,b,radius,p.glassEdge);}
 
 static void circle(Canvas *c,int cx,int cy,int r,int rgb){fill(c,box(cx-r,cy-r,2*r,2*r),r,rgb);}
+/* A weather sign from Meteocons (src/weather_icons.h), `s` points square around (cx,cy). */
+static void weather_icon(Canvas *c,int cx,int cy,int s,int code,bool day,Palette p){
+ (void)p;int k=weather_kind(code),i;
+ bool showers=code>=80&&code<=82,drizzle=code>=51&&code<=57;
+ switch(k){
+ case 0:i=day?WI_CLEAR_DAY:WI_CLEAR_NIGHT;break;
+ case 1:i=day?WI_PARTLY_CLOUDY_DAY:WI_PARTLY_CLOUDY_NIGHT;break;
+ case 2:i=WI_OVERCAST;break;
+ case 3:i=day?WI_FOG_DAY:WI_FOG_NIGHT;break;
+ case 4:i=showers?(day?WI_PARTLY_CLOUDY_DAY_RAIN:WI_PARTLY_CLOUDY_NIGHT_RAIN):drizzle?WI_DRIZZLE:WI_RAIN;break;
+ case 5:i=WI_SNOW;break;
+ default:i=day?WI_THUNDERSTORMS_DAY_RAIN:WI_THUNDERSTORMS_NIGHT_RAIN;break;
+ }
+ image_pixels(c,box(cx-s/2,cy-s/2,s,s),weather_icon_pixels[i],WEATHER_ICON_SIZE,WEATHER_ICON_SIZE);
+}
+/* The weather as weather apps show it: the sign, the temperature large beside it, and a short line
+   under the temperature ("تهران، نیمه‌ابری"). `b` is the block, about 46 points tall. */
+static void weather_block(Canvas *c,Box b,const char *temp,const char *line,int code,bool day,Palette p){
+ int icon=b.h+4;weather_icon(c,b.x+icon/2-2,b.y+b.h/2,icon,code,day,p);
+ int x=b.x+icon-2,w=b.w-icon+2;
+ text_direction=1;type(c,box(x,b.y,w,b.h*13/24),temp,TITLE,BOLD,p.ink,TRAILING,false);text_direction=0;
+ type(c,box(x,b.y+b.h*13/24,w,b.h*11/24),line,CAPTION,REGULAR,p.muted,TRAILING,false);
+}
+/* A temperature on its own, left to right: "۱۲°". */
+static void temperature(float t,char *out,size_t n){char raw[16];int v=(int)lroundf(t);snprintf(raw,sizeof(raw),"%s%d°",v<0?"−":"",v<0?-v:v);persian_text(raw,out,n);}
+/* Temperature in Persian digits, e.g. "۱۸°" or "−۳°". */
+static void degrees(float t,char *out,size_t n){   /* "°" first in the text: in a Persian line it then shows after the number, ۱۲° */
+ char raw[16],fa[32];int v=(int)lroundf(t);snprintf(raw,sizeof(raw),"%s%d",v<0?"−":"",v<0?-v:v);persian_text(raw,fa,sizeof(fa));snprintf(out,n,"°%s",fa);
+}
 static void divider(Canvas *c,int x,int y,int w,int rgb){fill(c,box(x,y,w,1),0,rgb);}
 
 /* Glyphs drawn with strokes so they look identical on both systems. */
-enum { ICON_NONE, ICON_GEAR, ICON_FORWARD, ICON_BACKWARD, ICON_SEARCH, ICON_CLOSE, ICON_TRASH, ICON_CALENDAR, ICON_MOON, ICON_CLOCK, ICON_STAR, ICON_CHECK };
+enum { ICON_NONE, ICON_GEAR, ICON_FORWARD, ICON_BACKWARD, ICON_SEARCH, ICON_CLOSE, ICON_TRASH, ICON_CALENDAR, ICON_MOON, ICON_CLOCK, ICON_STAR, ICON_CHECK, ICON_BELL, ICON_BELL_ON };
 static void chevron(Canvas *c,int cx,int cy,int dir,int rgb){
  /* dir>0 points right, dir<0 points left. */
  stroke(c,cx-3*dir,cy-6,cx+3*dir,cy,rgb,2);
@@ -489,6 +534,11 @@ static void icon(Canvas *c,int kind,int cx,int cy,int rgb,int background){
  }else if(kind==ICON_STAR){
   /* A four-pointed sparkle with curved sides. */
   for(int dy=-11;dy<=11;dy++){float t=1-fabsf((float)dy)/11;int w=(int)(11*t*t*t+.5f);if(w<1)w=1;fill(c,box(cx-w,cy+dy,2*w,1),0,rgb);}
+ }else if(kind==ICON_BELL||kind==ICON_BELL_ON){   /* a bell: outlined, or filled when a reminder is set */
+  int top=cy-7,bottom=cy+4;
+  if(kind==ICON_BELL_ON){fill(c,box(cx-5,top,10,bottom-top),5,rgb);fill(c,box(cx-7,bottom-3,14,3),1,rgb);}
+  else{for(int k=0;k<2;k++)rim(c,box(cx-5+k,top+k,10-2*k,bottom-top+2-2*k),5-k,rgb);fill(c,box(cx-7,bottom,14,2),1,rgb);}
+  circle(c,cx,bottom+4,2,rgb);fill(c,box(cx-1,top-3,2,3),1,rgb);
  }else if(kind==ICON_CHECK){
   stroke(c,cx-8,cy,cx-2,cy+6,rgb,3);stroke(c,cx-2,cy+6,cx+9,cy-6,rgb,3);
  }
@@ -562,6 +612,8 @@ enum { EVENT_WIDTH=286 };
 
 /* Holiday notice, event groups and events of a summary, below its dates.
  * Returns the height used; stops at `limit` and reports what was left out. */
+/* How many items the last details_block left out; with details_quiet it leaves them unsaid (the page offers them). */
+static int details_hidden;static bool details_quiet;
 static int details_block(Canvas *c,int x,int y,int w,const char *text,Palette p,bool draw,int limit){
  char buf[RP_TEXT];snprintf(buf,sizeof(buf),"%s",text);
  int top=y,events=0,hidden=0;bool first=true,skip_group=false;
@@ -603,7 +655,8 @@ static int details_block(Canvas *c,int x,int y,int w,const char *text,Palette p,
    type(c,box(x+w-16-EVENT_WIDTH,y,EVENT_WIDTH,h),title,BODY,REGULAR,p.ink,LEADING,true);}
   y+=h+6;events++;
  }
- if(hidden){
+ details_hidden=hidden;
+ if(hidden&&!details_quiet){
   char more[96],fa[160];snprintf(more,sizeof(more),"و %d مورد دیگر",hidden);persian_text(more,fa,sizeof(fa));
   if(draw)type(c,box(x,y,w,22),fa,FOOTNOTE,REGULAR,p.muted,LEADING,false);
   y+=24;
@@ -650,8 +703,8 @@ static int memo_color(int k,bool dark){
  static const int light[]={0xfbe9a6,0xf8cdd6,0xcfe0f6,0xd3ecc9},deep[]={0x584a1f,0x5a2f3b,0x263b57,0x2e4a2c};
  k=k<0||k>3?0:k;return dark?deep[k]:light[k];
 }
-/* Clocks for the hover card, e.g. "تهران ۱۴:۳۵ ـ لندن ۱۱:۰۵"; set by the planner. */
-static char hover_clocks[300];
+/* Clocks for the hover card, e.g. "تهران ۱۴:۳۵ ـ لندن ۱۱:۰۵", and the weather with its sign; set by the planner. */
+static char hover_clocks[300],hover_temp[32],hover_weather[160];static int hover_weather_code,hover_weather_day;
 /* Floating card shown while the pointer rests on the tray or menu bar icon. */
 static int hover_page(Canvas *c,const char *data,Palette p,bool draw){
  char buf[RP_TEXT];snprintf(buf,sizeof(buf),"%s",data);
@@ -664,22 +717,25 @@ static int hover_page(Canvas *c,const char *data,Palette p,bool draw){
  /* The Persian date, then the other calendars together on one line, then the clocks. */
  char others[256]="";
  for(int i=1;i<nr;i++){size_t n=strlen(others);snprintf(others+n,sizeof(others)-n,"%s%s",i>1?" ـ ":"",date_value(rows[i]));}
- int y=50+(nr?24:0)+(*others?20:0)+(*hover_clocks?22:0);
- if(y<16+72)y=16+72;
+ /* As on the day card: the weekday and date in one line in the title face, the other calendars under it,
+    then the clocks. At the left the date tile with the weather under it; the two sides are centred on each other. */
+ char heading[200];snprintf(heading,sizeof(heading),"%s %s",weekday,nr?date_value(rows[0]):"");
+ int right_h=30+(*others?22:0)+(*hover_clocks?22:0);
+ /* As on the day card: the weather at the left (the sign large, the temperature beside it, the city and sky under it),
+    centred on the lines at the right. */
+ int left_h=*hover_temp?46:0,group=right_h>left_h?right_h:left_h,y=16+group;
  int top=y+14;
  int rest=details_block(c,MARGIN,top+14,CONTENT,data,p,false,420);
  int height=(rest>0?top+14+rest:y)+12;
  if(!draw)return height;
  backdrop(c,box(0,0,WIDTH,height),p);
  fill(c,box(0,0,WIDTH,height),0,with_alpha(p.paper,p.dark?60:70));
- char number[32];day_two_digits(today(),number);
- fill(c,box(MARGIN,16,72,72),20,p.glass);rim(c,box(MARGIN,16,72,72),20,p.glassEdge);
- type(c,box(MARGIN,16,72,72),number,HERO-6,SERIF,p.accent,CENTER,false);
- type(c,box(104,14,WIDTH-104-MARGIN,32),weekday,TITLE,SERIF,p.ink,LEADING,false);
- int ry=50;
- if(nr){type(c,box(104,ry,WIDTH-104-MARGIN,22),date_value(rows[0]),BODY,BOLD,p.ink,LEADING,false);ry+=24;}
- if(*others){type(c,box(104,ry,WIDTH-104-MARGIN,20),others,FOOTNOTE,REGULAR,p.muted,LEADING,false);ry+=20;}
- if(*hover_clocks){type(c,box(104,ry+2,WIDTH-104-MARGIN,20),hover_clocks,FOOTNOTE,BOLD,p.accent,LEADING,false);}
+ int lt=16+(group-left_h)/2,rt=16+(group-right_h)/2,rx=*hover_temp?MARGIN+150:MARGIN;
+ int ry=rt;
+ type(c,box(rx,ry,WIDTH-rx-MARGIN,30),heading,HEADLINE+1,SERIF,p.ink,LEADING,false);ry+=30;
+ if(*others){type(c,box(rx,ry,WIDTH-rx-MARGIN,22),others,FOOTNOTE,REGULAR,p.muted,LEADING,false);ry+=22;}
+ if(*hover_clocks){type(c,box(rx,ry,WIDTH-rx-MARGIN,22),hover_clocks,FOOTNOTE,BOLD,p.accent,LEADING,false);ry+=22;}
+ if(*hover_temp)weather_block(c,box(MARGIN-2,lt,146,46),hover_temp,hover_weather,hover_weather_code,hover_weather_day,p);
  if(rest>0){divider(c,MARGIN,top,CONTENT,p.edge);details_block(c,MARGIN,top+14,CONTENT,data,p,true,420);}
  return height;
 }

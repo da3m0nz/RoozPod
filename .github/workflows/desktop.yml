@@ -27,7 +27,8 @@ jobs:
           gcc tests/feed.c feed.o core.o duk.o -lm -o feedcheck && TZ=UTC ./feedcheck > /dev/null
       - name: Render interface previews
         run: |
-          sudo apt-get install -y -qq libraqm0 > /dev/null
+          sudo apt-get update -qq > /dev/null
+          sudo apt-get install -y -qq libraqm0 > /dev/null || sudo apt-get install -y -qq libraqm-dev > /dev/null
           python -m pip install --quiet Pillow uharfbuzz freetype-py
           python tools/type_atlas.py
           python tools/preview.py preview.png

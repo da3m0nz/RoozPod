@@ -45,6 +45,7 @@ static int type(Canvas *c,Box b,const char *s,int size,int bold,int rgb,int alig
  if(b.h&&c->log){
   fprintf(c->log,"%d\t%d\t%d\t%d\t%d\t%d\t%08x\t%d\t%d\t",b.x,b.y,b.w,b.h,size,bold,rgb,align,wrap);
   if(clipping)fprintf(c->log,"\x02%d,%d,%d,%d\x02",preview_clip.x,preview_clip.y,preview_clip.w,preview_clip.h);
+  if(text_direction)fputc(text_direction==1?3:4,c->log);   /* a direction the text is drawn in, as the backends do */
   for(const char *q=s;*q;q++)fputc(*q=='\n'||*q=='\t'?' ':*q,c->log);fputc('\n',c->log);
  }
  return h;
@@ -78,6 +79,9 @@ int main(int argc,char **argv){
  Canvas c={0};c.scale=2;current=&c;measure=&c;
  char path[512];snprintf(path,sizeof(path),"%s.txt",argv[2]);c.log=fopen(path,"w");
  const char *page=argv[3];int h;
+ /* RP_WEATHER=<file>: an Open-Meteo answer to show. */
+ if(getenv("RP_WEATHER")){FILE *f=fopen(getenv("RP_WEATHER"),"rb");static char json[1<<16];size_t n=f?fread(json,1,sizeof(json)-1,f):0;if(f)fclose(f);json[n]=0;weather_arrived(json);}
+ if(getenv("RP_AIR")){char json[64];snprintf(json,sizeof(json),"{\"current\":{\"us_aqi\":%s}}",getenv("RP_AIR"));air_arrived(json);}   /* an air quality to show */
  if(!strcmp(page,"notice")||!strcmp(page,"notice2")){
   const char *kind=page[6]?"۱۰ دقیقه تا قرار بعدی":"یادآور",*title=page[6]?"جلسهٔ هفتگی تیم طراحی":"تمدید بیمهٔ خودرو";
   const char *detail=page[6]?"ساعت ۱۴:۳۰":"۷ آذر ۱۴۰۵ ـ ساعت ۰۹:۰۰ ـ هر سال";
@@ -86,6 +90,10 @@ int main(int argc,char **argv){
  }else if(!strcmp(page,"sticky")){
   FILE *log=c.log;c.log=NULL;h=sticky_page(&c,&memos[0],p,false);c.log=log;
   c.r.w=STICKY_WIDTH*2;c.r.h=h*2;c.r.px=calloc((size_t)c.r.w*c.r.h,4);sticky_page(&c,&memos[0],p,true);
+ }else if(!strncmp(page,"widget",6)){   /* widget, widget1 (today), widget2 (prayer times) */
+  int kind=page[6]?page[6]-'0':0;
+  FILE *log=c.log;c.log=NULL;h=widget_page(&c,p,false,true,kind);c.log=log;
+  c.r.w=widget_width(kind)*2;c.r.h=h*2;c.r.px=calloc((size_t)c.r.w*c.r.h,4);widget_page(&c,p,true,true,kind);
  }else if(!strcmp(page,"hover")){
   if(getenv("RP_CLOCKS"))sscanf(getenv("RP_CLOCKS"),"%d,%d",&planner.clock2,&planner.clock3);
   char snap[RP_TEXT];day_snapshot(mask,snap);
@@ -105,6 +113,9 @@ int main(int argc,char **argv){
   if(getenv("RP_DIFF")){planner.diff_mode=1;planner.conv_day=start-atoi(getenv("RP_DIFF"));planner.conv_day2=start;}
   if(getenv("RP_AGE")){planner.diff_mode=2;planner.birth_day=start-atoi(getenv("RP_AGE"));}
   if(getenv("RP_STEP"))planner.onboard_step=atoi(getenv("RP_STEP"));
+  if(getenv("RP_WORLD"))planner.diff_mode=3;   /* the converter's world time */
+  if(getenv("RP_WEEK"))planner.week_view=1;   /* the calendar as a week */
+  if(getenv("RP_YEARS")){planner.year_grid=1;planner.year_base=atoi(getenv("RP_YEARS"));}   /* the year grid of the first picker, from this year */
   if(getenv("RP_CLOCKS"))sscanf(getenv("RP_CLOCKS"),"%d,%d",&planner.clock2,&planner.clock3);
   if(getenv("RP_THEME")){planner.theme=atoi(getenv("RP_THEME"));ui_theme=planner.theme;}
   if(getenv("RP_METHOD"))planner.method=atoi(getenv("RP_METHOD"));

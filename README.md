@@ -62,9 +62,14 @@ Each release includes a `SHA256SUMS.txt` file. Compare it with:
 - **Day card:** the Persian, Gregorian and lunar Hijri dates, whether it's a holiday, and the day's events by category. Copy any date as text or numbers.
 - **Hover card:** a summary of today when you rest the pointer on the icon.
 - **Up next:** release dates of games, films, series and albums, and events such as WWDC, The Game Awards, the Oscars and the World Cup, week by week (off by default).
-- **Notes:** coloured notes, each of which can also live on the desktop as a sticky note.
+- **Notes:** coloured rich-text notes with links, each of which can also live on the desktop as a sticky note. Notes can belong to a day, and search finds them.
+- **Sync:** keep reminders and notes in a folder you choose (for example iCloud Drive or OneDrive) to use them on more than one computer.
+- **More tools:** working days between two dates, a world clock, the Qibla direction, and "on this day" in history from Persian Wikipedia.
+- **Desktop widgets:** a small glass month calendar, a today card and a prayer-times card on the desktop, each with the weather. Drag to move; double-click to open the calendar.
+- **Weather:** the current temperature, the next 24 hours, a 16-day forecast, air quality and a heads-up before rain, snow or a storm, from [Open-Meteo](https://open-meteo.com), in the day card, hover card and widgets. Only your city's coordinates are sent, and you can turn it off.
+- **Week view and countdowns:** see a week at a glance, and count down the days to the reminders you pin.
 - **Clocks and search:** your city's time and up to two more cities; search events, reminders and releases up to two years ahead.
-- **Offline reminders:** once, monthly or yearly, with an early alert and a "10 minutes later" button. No account or internet needed.
+- **Offline reminders:** once, daily, weekly, monthly or yearly, with years since for birthdays and anniversaries, one-click reminders from Up next, with an early alert and a "10 minutes later" button. No account or internet needed.
 - **Date tools:** convert between the Persian, Gregorian and lunar calendars (1304–1498 SH), count the days between two dates, and work out an age.
 - **Personal calendars:** read-only Google Calendar and iCal subscriptions, with an optional alert 10 minutes before each meeting.
 - **Sky and prayer times:** the moment of Nowruz and each season, moon phases and signs, and prayer times for about 290 cities, all offline.
@@ -162,10 +167,15 @@ Ideas, bug reports and pull requests are welcome. See [CONTRIBUTING.md](.github/
 - ‏**کارت روز:** تاریخ شمسی، میلادی و قمری، اعلام تعطیلی و مناسبت‌های روز به تفکیک دسته. تاریخ را می‌توانید به‌صورت متنی یا عددی و با هر سه تقویم کپی کنید.
 - ‏**کارت شناور:** با نگه داشتن نشانگر روی آیکون، خلاصهٔ امروز بدون کلیک نمایش داده می‌شود.
 - ‏**پیش رو:** هفته‌به‌هفته، تاریخ انتشار آثار و رویدادهای دنیای سرگرمی، با فیلتر بازی، فیلم، سریال، موسیقی و رویداد. کارت روز فقط یک خط خلاصه از آن دارد.
-- ‏**یادداشت:** یادداشت‌های رنگی داخل برنامه که هر کدام را می‌توانید به‌صورت یادداشت چسبان (sticky note) روی دسکتاپ هم داشته باشید؛ قابل جابه‌جایی، با دو بار کلیک برای ویرایش.
+- ‏**یادداشت:** یادداشت‌های رنگی با قالب‌بندی و لینک، که می‌توانند به یک روز تعلق داشته باشند و در جست‌وجو پیدا شوند. هر کدام را می‌توانید به‌صورت یادداشت چسبان (sticky note) روی دسکتاپ هم داشته باشید؛ قابل جابه‌جایی، با دو بار کلیک برای ویرایش.
+- ‏**ویجت روی دسکتاپ:** تقویم ماه کوچک و شیشه‌ای، کارت امروز و کارت اوقات شرعی روی دسکتاپ، هر کدام با آب‌وهوا؛ قابل جابه‌جایی و با دو بار کلیک برای باز کردن تقویم.
+- ‏**آب‌وهوا:** دمای اکنون، ۲۴ ساعت آینده، پیش‌بینی ۱۶ روزه، کیفیت هوا و هشدار پیش از باران، برف یا طوفان از [Open-Meteo](https://open-meteo.com)، در کارت روز، کارت شناور و ویجت‌ها. فقط مختصات شهر فرستاده می‌شود و می‌توانید آن را خاموش کنید.
+- ‏**نمای هفته و شمارش معکوس:** یک هفته در یک نگاه، و شمارش روزهای مانده تا یادآورهایی که سنجاق می‌کنید.
+- ‏**همگام‌سازی:** یادآورها و یادداشت‌ها در پوشه‌ای که انتخاب می‌کنید (مثل iCloud Drive یا OneDrive) نگه داشته می‌شوند تا روی چند رایانه در دسترس باشند.
+- ‏**ابزارهای بیشتر:** روزهای کاری بین دو تاریخ، ساعت جهانی، جهت قبله، و «در چنین روزی» از ویکی‌پدیای فارسی.
 - ‏**ساعت:** ساعت شهر شما کنار نام ماه و تا دو شهر دیگر به انتخاب شما، در تقویم و کارت شناور.
 - ‏**جست‌وجو:** با تایپ کردن، مناسبت‌ها، یادآورها و رویدادهای سرگرمی تا دو سال آینده پیدا می‌شوند.
-- ‏**یادآور آفلاین:** یادآور یک‌باره، ماهانه یا سالانه، با انتخاب تاریخ با چرخ‌های روز و ماه و سال، بدون نیاز به حساب کاربری یا اینترنت. هشدار یک ساعت یا یک روز زودتر، دکمهٔ «۱۰ دقیقهٔ بعد» روی اعلان، و ذخیره و بازیابی یادآورها در یک فایل.
+- ‏**یادآور آفلاین:** یادآور یک‌باره، روزانه، هفتگی، ماهانه یا سالانه، با شمارش سال برای تولد و سالگرد، و افزودن با یک کلیک از «پیش رو»، با انتخاب تاریخ با چرخ‌های روز و ماه و سال، بدون نیاز به حساب کاربری یا اینترنت. هشدار یک ساعت یا یک روز زودتر، دکمهٔ «۱۰ دقیقهٔ بعد» روی اعلان، و ذخیره و بازیابی یادآورها در یک فایل.
 - ‏**تبدیل تاریخ** بین شمسی، میلادی و قمری، از ۱۳۰۴ تا ۱۴۹۸ شمسی، با چرخ‌های تاریخ. **فاصلهٔ دو تاریخ** به روز، هفته و سال و ماه، و **«من چند سالمه؟!»** که سن را به روش رسمی آمریکا و اروپا حساب می‌کند.
 - ‏**دنیای سرگرمی:** تاریخ انتشار بازی‌ها، فیلم‌ها، سریال‌ها و آلبوم‌های مهم، و رویدادهای فناوری و بازی (WWDC، The Game Awards، Summer Game Fest…)، جشنواره‌ها و مراسم (اسکار، گرمی، کوچلا…) و مسابقات ورزشی بزرگ (فینال لیگ قهرمانان، سوپربول، جام جهانی، المپیک…). فهرست هر روز از TMDB، IGDB، Wikidata و ویکی‌پدیا ساخته می‌شود، تأخیرها و تاریخ‌های تقریبی را نشان می‌دهد و پس از دریافت بدون اینترنت هم دیده می‌شود. پیش‌فرض خاموش است.
 - ‏**راه‌اندازی بار اول:** خوش‌آمدگویی و چند مرحلهٔ کوتاه برای انتخاب تقویم‌ها، رویدادها، شهر، سرگرمی و رفتار برنامه.
@@ -208,7 +218,7 @@ Ideas, bug reports and pull requests are welcome. See [CONTRIBUTING.md](.github/
 - ‏تبدیل تاریخ و کبیسه‌ها بر پایهٔ [جدول‌های Persian Calendar](https://github.com/persian-calendar/calendar) است. پس از ۱۴۰۵، تاریخ قمری با برچسب «محاسباتی» و تعطیلات قمری با برچسب «پیش‌بینی‌شده» نمایش داده می‌شوند.
 - ‏مناسبت‌های آمریکا از [فهرست تعطیلات فدرال](https://www.opm.gov/policy-data-oversight/pay-leave/federal-holidays/) و [Time and Date](https://www.timeanddate.com/holidays/us/) گرفته شده‌اند و تاریخ عید پاک با روش محاسبهٔ گریگوری به‌دست می‌آید.
 - ‏متن‌ها با فونت [وزیرمتن](https://github.com/rastikerdar/vazirmatn) (مجوز OFL) و تیترها با فونت دوران ([فونت‌ایران](https://fontiran.com)) نوشته می‌شوند. دوران فونتی تجاری است که با مجوز ناشر همراه روزپاد توزیع می‌شود و مشمول مجوز GPL برنامه نیست؛ برای استفاده از آن در پروژه‌های دیگر باید از فونت‌ایران مجوز بگیرید. مجوز فونت و داده‌ها در پوشهٔ `assets` قرار دارد.
-- ‏تقویم‌های عمومی، آسمان و اوقات شرعی کاملاً آفلاین کار می‌کنند. برنامه هیچ اطلاعات شخصی‌ای ارسال نمی‌کند؛ تنها ارتباط‌ها دریافت تقویم‌های شخصیِ خودتان و بررسی روزانهٔ نسخهٔ تازه در GitHub است.
+- ‏تقویم‌های عمومی، آسمان و اوقات شرعی کاملاً آفلاین کار می‌کنند. برنامه هیچ اطلاعات شخصی‌ای ارسال نمی‌کند؛ تنها ارتباط‌ها دریافت تقویم‌های شخصیِ خودتان، بررسی روزانهٔ نسخهٔ تازه در GitHub، فهرست دنیای سرگرمی (اگر روشن باشد)، آب‌وهوا (فقط مختصات شهر انتخاب‌شده، قابل خاموش کردن) و «در چنین روزی» از ویکی‌پدیا است.
 - ‏داده‌ها سالی یک بار با تقویم رسمی تازه به‌روز می‌شوند؛ روش کار در [راهنمای نگهداری](docs/MAINTENANCE.md) آمده است.
 
 ‏[منابع و روش دسته‌بندی رویدادها](SOURCES.md)
