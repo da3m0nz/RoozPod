@@ -28,7 +28,7 @@ enum {
  CLOCK_SWITCH=271, OPEN_CLOCK2=272, OPEN_CLOCK3=273, CLOCK_NONE=274, MEMO_SAVE=275, MEMO_CANCEL=276, MEMO_COLOR_FIRST=277, MEMO_MORE=281,
  MEMO_FORMAT_FIRST=282,   /* 6: bold, underline, strike, list, checklist, link */
  MEMO_PIN_FIRST=500, MEMO_EDIT_FIRST=530, MEMO_DELETE_FIRST=560, THEME_FIRST_ID=586, OPEN_THEMES=594, OPEN_LOCATION=595, TODAY_NOTE=596, CHECK_UPDATE=597, INSTALL_UPDATE=598, LATER_UPDATE=599, MOTION_SWITCH=600, TIME_WHEEL=601,   /* 601 the hour, 602 the minutes of a new reminder */
- DETAILS_MORE=603, OUTSIDE_SWITCH=604, LINK_APPLY=605, LINK_CANCEL=606,
+ DETAILS_MORE=603, OUTSIDE_SWITCH=604, LINK_APPLY=605, LINK_CANCEL=606, YEAR_PREV=607, YEAR_NEXT=608, YEAR_CLOSE=609, YEAR_FIRST=610,   /* 610–619: the years in the grid */
  THEME_FIRST=40, COPY_CAL_FIRST=44, REPEAT_FIRST=48, SOURCE_FIRST=52,
  DAY_FIRST=60, OPTION_FIRST=100, DELETE_FIRST=130, METHOD_FIRST=200, ASR_FIRST=210, CITY_FIRST=1000, ACTION_LIMIT=1400
 };
@@ -64,7 +64,8 @@ typedef struct {
  int still;               /* the theme's backdrop does not move */
  int details_day;         /* the day whose details are shown in full («بیشتر»), 0 for none */
  int close_outside;
- int link_open;           /* the note editor asks for a link's address */       /* the window closes on a click elsewhere (otherwise it stays, and closes itself after 90 s away) */
+ int link_open;
+ int year_grid,year_base;  /* a date picker's years shown as a grid (picker + 1, 0 none), from this year, ten at a time */           /* the note editor asks for a link's address */       /* the window closes on a click elsewhere (otherwise it stays, and closes itself after 90 s away) */
  int confirm_id;          /* a delete button pressed once: it now asks «حذف؟» and a second press deletes */
  bool reduce_motion;      /* the system asks for less motion (set by the backend) */
  int focus,focus_id;      /* part with keyboard focus (-1 none) and its action id, kept across layouts */
@@ -301,7 +302,29 @@ static void paint_wheel(Canvas *c,Palette p,const Part *a){
 /* A click on a column: the row clicked becomes the value. */
 static void wheel_click(int i,int y){
  const Part *a=&planner.parts[i];int mid=a->bounds.y+a->bounds.h/2;
- int rows=(y-mid+(y>mid?WHEEL_ROW/2:-WHEEL_ROW/2))/WHEEL_ROW;wheel_roll(a->id,rows);
+ int rows=(y-mid+(y>mid?WHEEL_ROW/2:-WHEEL_ROW/2))/WHEEL_ROW;
+ /* The year itself: a grid of years, to go far quickly. */
+ if(!rows&&!time_wheel(a->id)&&(a->id-WHEEL_FIRST)%3==2){int k=(a->id-WHEEL_FIRST)/3;Date d=from_day(picker_cal(),*picker_ref(k));
+  if(d.y){planner.year_grid=k+1;planner.year_base=d.y-((d.y%10)+10)%10;}return;}
+ wheel_roll(a->id,rows);
+}
+/* The years of the grid: ten, from a year ending in 0, with the decades either side. */
+static void year_grid(int *y,int k){
+ int cal=picker_cal();Date d=from_day(cal,*picker_ref(k));int base=planner.year_base;
+ char raw[64],title[96];snprintf(raw,sizeof(raw),"%d تا %d",base,base+9);persian_text(raw,title,sizeof(title));
+ int w3=(CONTENT-2*INSET-16)/3;
+ Part *prev=button(YEAR_PREV,box(WIDTH-MARGIN-INSET-w3,*y,w3,30),"دههٔ قبل",PLAIN);prev->glyph=ICON_BACKWARD;
+ text(box(MARGIN+INSET+w3+8,*y,w3,30),title,BODY,BOLD,INK,CENTER);
+ Part *next=button(YEAR_NEXT,box(MARGIN+INSET,*y,w3,30),"دههٔ بعد",PLAIN);next->glyph=ICON_FORWARD;
+ *y+=38;
+ int cw=(CONTENT-2*INSET-4*8)/5;
+ for(int n=0;n<10;n++){int year=base+n,col=n%5,row=n/5;
+  Date t=d;t.y=year;int len=month_length(cal,t.y,t.m);if(t.d>len)t.d=len;bool ok=to_day(cal,t)!=0;
+  char label[32];snprintf(raw,sizeof(raw),"%d",year);persian_text(raw,label,sizeof(label));
+  Part *b=button(ok?YEAR_FIRST+n:NO_ACTION,box(WIDTH-MARGIN-INSET-(col+1)*cw-col*8,*y+row*40,cw,34),label,year==d.y?PROMINENT:PLAIN);
+  if(!ok)b->style=LINK;}
+ *y+=80;
+ Part *done=edge_link(YEAR_CLOSE,*y+2,"بازگشت به چرخ‌ها");(void)done;*y+=34;
 }
 /* A picker's date in words, with its weekday and distance from today. */
 static void picker_caption(int k,char *out,size_t n){
@@ -314,7 +337,8 @@ static void picker_caption(int k,char *out,size_t n){
 }
 /* A picker in its own card, with the caption under it. */
 static void picker_card(int *y,int k){
- int top=*y;card(box(MARGIN,*y,CONTENT,0));int ci=planner.count-1;*y+=8;picker(y,k);
+ int top=*y;card(box(MARGIN,*y,CONTENT,0));int ci=planner.count-1;*y+=8;
+ if(planner.year_grid==k+1){*y+=4;year_grid(y,k);}else picker(y,k);
  char line[256];picker_caption(k,line,sizeof(line));
  text(box(MARGIN+INSET,*y+4,CONTENT-2*INSET,24),line,FOOTNOTE,BOLD,ACCENT,CENTER);*y+=36;
  planner.parts[ci].bounds.h=*y-top;
@@ -1083,7 +1107,7 @@ static int convert_page(unsigned mask,int y){
  edge_link(TODAY_INPUT,y-4,"امروز");
  y+=24;
  if(v->diff_mode==1)return distance_section(y);
- {int top=y;card(box(MARGIN,y,CONTENT,0));int ci=planner.count-1;y+=8;picker(&y,0);y+=8;planner.parts[ci].bounds.h=y-top;}
+ {int top=y;card(box(MARGIN,y,CONTENT,0));int ci=planner.count-1;y+=8;if(planner.year_grid==1){y+=4;year_grid(&y,0);}else picker(&y,0);y+=8;planner.parts[ci].bounds.h=y-top;}
  y+=12;
  numeric_date(v->source,v->conv_day,v->date_input);
  char out[RP_TEXT];convert(v->source,v->date_input,out);

@@ -97,7 +97,7 @@ static bool fun_due(unsigned mask){
 }
 
 static void open_page(int page){
- set_page(page);
+ set_page(page);planner.year_grid=0;
  if(page==CONVERT&&!planner.conv_day)planner.conv_day=planner.day;
  /* Reminders are nearly always for later: start at tomorrow, or the day chosen in the calendar if later. */
  if(page==NOTES)planner.note_day=planner.day>today()?planner.day:today()+1;
@@ -168,6 +168,11 @@ static void planner_action(Platform p,int id,unsigned mask){
  else if(id>=HOVER_ALPHA_FIRST&&id<HOVER_ALPHA_FIRST+4){v->hover_alpha=id-HOVER_ALPHA_FIRST;p.save();}
  else if(id==MOTION_SWITCH){v->still=!v->still;p.save();}
  else if(id==OUTSIDE_SWITCH){v->close_outside=!v->close_outside;p.save();}
+ else if(id==YEAR_PREV||id==YEAR_NEXT)v->year_base+=id==YEAR_NEXT?10:-10;
+ else if(id==YEAR_CLOSE)v->year_grid=0;
+ else if(id>=YEAR_FIRST&&id<YEAR_FIRST+10&&v->year_grid>0){   /* a year chosen: the same day and month in it */
+  int k=v->year_grid-1,cal=picker_cal();Date d=from_day(cal,*picker_ref(k));d.y=v->year_base+id-YEAR_FIRST;
+  int len=month_length(cal,d.y,d.m);if(d.d>len)d.d=len;int j=to_day(cal,d);if(j)*picker_ref(k)=j;v->year_grid=0;}
  else if(id==DETAILS_MORE)v->details_day=v->details_day==v->day?0:v->day;
  else if(id==UPDATE_SWITCH){v->no_update_check=!v->no_update_check;p.save();}
  else if(id==GET_UPDATE)p.open_url(releases_url);
