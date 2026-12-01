@@ -4,6 +4,7 @@
 #define ROOZPOD_DESIGN
 #include "core.h"
 #include <string.h>
+#include <ctype.h>
 #include <stdio.h>
 #include <stdbool.h>
 #include <math.h>
