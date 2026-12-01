@@ -167,6 +167,8 @@ static void planner_action(Platform p,int id,unsigned mask){
  else if(id>=BOARD_ALPHA_FIRST&&id<BOARD_ALPHA_FIRST+4){v->board_alpha=id-BOARD_ALPHA_FIRST;p.save();}
  else if(id>=HOVER_ALPHA_FIRST&&id<HOVER_ALPHA_FIRST+4){v->hover_alpha=id-HOVER_ALPHA_FIRST;p.save();}
  else if(id==MOTION_SWITCH){v->still=!v->still;p.save();}
+ else if(id==OUTSIDE_SWITCH){v->close_outside=!v->close_outside;p.save();}
+ else if(id==DETAILS_MORE)v->details_day=v->details_day==v->day?0:v->day;
  else if(id==UPDATE_SWITCH){v->no_update_check=!v->no_update_check;p.save();}
  else if(id==GET_UPDATE)p.open_url(releases_url);
  else if(id==CHECK_UPDATE&&p.check_update&&v->update_state!=1){v->update_state=1;p.check_update();}
@@ -185,7 +187,7 @@ static void planner_action(Platform p,int id,unsigned mask){
  else if(id==QUIT_APP)p.quit();
  else if(id==OPEN_THEMES)open_page(THEMES);
  else if(id>=THEME_FIRST_ID&&id<THEME_FIRST_ID+THEME_COUNT){v->theme=id-THEME_FIRST_ID;ui_theme=v->theme;p.save();}
- else if(id==MEMO_SAVE){
+ else if(id==MEMO_SAVE){v->link_open=0;
   if(!draft_memo[0]){feedback("متن یادداشت را بنویسید.");return;}
   int i=v->memo_editing-1;
   if(i<0||i>=MAX_MEMOS||!memos[i].text[0]){i=-1;for(int k=0;k<MAX_MEMOS;k++)if(!memos[k].text[0]){i=k;break;}}
@@ -195,10 +197,16 @@ static void planner_action(Platform p,int id,unsigned mask){
   draft_memo[0]=0;v->memo_editing=0;v->fields_dirty=true;
   feedback(p.save()?(fresh?"یادداشت ذخیره شد.":"تغییرات ذخیره شد."):"ذخیره انجام نشد.");if(p.stickies)p.stickies();
  }
- else if(id==MEMO_CANCEL){v->memo_editing=0;draft_memo[0]=0;v->fields_dirty=true;}
+ else if(id==MEMO_CANCEL){v->link_open=0;v->memo_editing=0;draft_memo[0]=0;v->fields_dirty=true;}
  else if(id>=MEMO_COLOR_FIRST&&id<MEMO_COLOR_FIRST+4)v->memo_color=id-MEMO_COLOR_FIRST;
  else if(id==MEMO_MORE)v->memo_page++;
  else if(id>=MEMO_FORMAT_FIRST&&id<MEMO_FORMAT_FIRST+5&&p.format)p.format(id-MEMO_FORMAT_FIRST);
+ else if(id==MEMO_FORMAT_FIRST+5){   /* a link: remember the selected words, then ask for the address */
+  if(v->link_open)v->link_open=0;else{if(p.format)p.format(5);v->link_open=1;draft_link[0]=0;}v->fields_dirty=true;}
+ else if(id==LINK_APPLY){
+  if(strncmp(draft_link,"http://",7)&&strncmp(draft_link,"https://",8)&&strncmp(draft_link,"www.",4)){feedback("نشانی باید با https:// شروع شود.");return;}
+  if(p.format)p.format(6);v->link_open=0;draft_link[0]=0;v->fields_dirty=true;}
+ else if(id==LINK_CANCEL){v->link_open=0;draft_link[0]=0;v->fields_dirty=true;}
  else if(id>=MEMO_EDIT_FIRST&&id<MEMO_EDIT_FIRST+MAX_MEMOS){int i=id-MEMO_EDIT_FIRST;
   v->memo_editing=i+1;snprintf(draft_memo,sizeof(draft_memo),"%s",memos[i].text);v->memo_color=memos[i].color;v->fields_dirty=true;}
  else if(id>=MEMO_PIN_FIRST&&id<MEMO_PIN_FIRST+MAX_MEMOS){int i=id-MEMO_PIN_FIRST;memos[i].pinned=!memos[i].pinned;p.save();if(p.stickies)p.stickies();}
@@ -249,6 +257,7 @@ static void planner_action(Platform p,int id,unsigned mask){
 static int planner_default_action(void){
  if(planner.page==NOTES)return SAVE_NOTE;
  if(planner.page==FEEDS)return SAVE_FEEDS;
+ if(planner.page==MEMOS&&planner.link_open)return LINK_APPLY;
  return NO_ACTION;
 }
 

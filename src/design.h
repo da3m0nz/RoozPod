@@ -419,6 +419,17 @@ static void backdrop_band(Canvas *c,Box full,int band,Palette p){
  int d=h/(full.h>0?full.h:1);if(d<1)d=1;
  image_pixels(c,box(full.x,full.y,full.w,band),px,w,band*d);
 }
+/* Whether a text starts in Latin script: its first letter (past digits, spaces, marks and list
+   bullets) is Latin. Typed text takes its direction from it, as in Telegram. */
+static bool starts_latin(const char *s){
+ for(const unsigned char *u=(const unsigned char*)s;*u;u++){
+  if(*u>=0xd8&&*u<=0xdb)return false;   /* Arabic script: Persian */
+  if((*u|32)>='a'&&(*u|32)<='z')return true;
+ }
+ return false;
+}
+/* The reading direction type() uses: 0 from the text itself, 1 left to right, 2 right to left. */
+static int text_direction;
 /* Whether a text is written entirely in Latin script (an English title): it then reads from the left. */
 static bool all_latin(const char *s){
  bool letter=false;
@@ -562,6 +573,8 @@ enum { EVENT_WIDTH=286 };
 
 /* Holiday notice, event groups and events of a summary, below its dates.
  * Returns the height used; stops at `limit` and reports what was left out. */
+/* How many items the last details_block left out; with details_quiet it leaves them unsaid (the page offers them). */
+static int details_hidden;static bool details_quiet;
 static int details_block(Canvas *c,int x,int y,int w,const char *text,Palette p,bool draw,int limit){
  char buf[RP_TEXT];snprintf(buf,sizeof(buf),"%s",text);
  int top=y,events=0,hidden=0;bool first=true,skip_group=false;
@@ -603,7 +616,8 @@ static int details_block(Canvas *c,int x,int y,int w,const char *text,Palette p,
    type(c,box(x+w-16-EVENT_WIDTH,y,EVENT_WIDTH,h),title,BODY,REGULAR,p.ink,LEADING,true);}
   y+=h+6;events++;
  }
- if(hidden){
+ details_hidden=hidden;
+ if(hidden&&!details_quiet){
   char more[96],fa[160];snprintf(more,sizeof(more),"و %d مورد دیگر",hidden);persian_text(more,fa,sizeof(fa));
   if(draw)type(c,box(x,y,w,22),fa,FOOTNOTE,REGULAR,p.muted,LEADING,false);
   y+=24;

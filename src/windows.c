@@ -3,6 +3,7 @@
 #define UNICODE
 #define _UNICODE
 #include <windows.h>
+#include <richedit.h>
 #include <windowsx.h>
 #include <shellapi.h>
 #include <strsafe.h>
@@ -75,7 +76,8 @@ static void clip_end(Canvas *c){if(c&&c->dc)RestoreDC(c->dc,-1);}
 static int type(Canvas *c,Box b,const char *s,int size,int bold,int color,int align,bool wrap){
  if(!c)c=&measure_canvas;
  wchar_t text[2048];wide(s,text,2048);HDC dc=c->dc;HGDIOBJ old=SelectObject(dc,face(size,bold));
- UINT flags=DT_NOPREFIX|(all_latin(s)?0:DT_RTLREADING)|(align==CENTER?DT_CENTER:align==LEADING?DT_RIGHT:DT_LEFT);   /* English reads left to right */
+ bool ltr=text_direction?text_direction==1:all_latin(s);
+ UINT flags=DT_NOPREFIX|(ltr?0:DT_RTLREADING)|(align==CENTER?DT_CENTER:align==LEADING?DT_RIGHT:DT_LEFT);   /* English reads left to right */
  flags|=wrap?DT_WORDBREAK:DT_SINGLELINE;
  RECT r={scale(b.x),scale(b.y),scale(b.x+b.w),scale(b.y+b.h)},m=r;DrawTextW(dc,text,-1,&m,flags|DT_CALCRECT);
  if(b.h&&c->r.px){GdiFlush();SetBkMode(dc,TRANSPARENT);SetTextColor(dc,rgb(color&0xffffff));
@@ -102,7 +104,7 @@ static const wchar_t runkey[]=L"Software\\Microsoft\\Windows\\CurrentVersion\\Ru
 static void refresh(int force);
 static void board_layout(void);
 static int save_plan(void){
- DWORD v=planner.appearance|(planner.alert<<8)|((DWORD)(planner.city&255)<<9)|((DWORD)planner.method<<17)|((DWORD)planner.asr<<20)|((DWORD)planner.prayer_off<<21)|((DWORD)planner.azan<<22)|((DWORD)planner.no_update_check<<23)|((DWORD)planner.board_alpha<<24)|((DWORD)planner.hover_alpha<<26)|((DWORD)planner.no_hotkey<<28)|((DWORD)planner.onboarded<<29)|((DWORD)planner.still<<30);
+ DWORD v=planner.appearance|(planner.alert<<8)|((DWORD)(planner.city&255)<<9)|((DWORD)planner.method<<17)|((DWORD)planner.asr<<20)|((DWORD)planner.prayer_off<<21)|((DWORD)planner.azan<<22)|((DWORD)planner.no_update_check<<23)|((DWORD)planner.board_alpha<<24)|((DWORD)planner.hover_alpha<<26)|((DWORD)planner.no_hotkey<<28)|((DWORD)planner.onboarded<<29)|((DWORD)planner.still<<30)|((DWORD)planner.close_outside<<31);
  DWORD clocks=(DWORD)planner.clock2|((DWORD)planner.clock3<<9)|((DWORD)planner.no_clocks<<18);
  RegSetKeyValueW(HKEY_CURRENT_USER,feed_key,L"Clocks",REG_DWORD,&clocks,sizeof(clocks));
  DWORD look=(DWORD)planner.theme;RegSetKeyValueW(HKEY_CURRENT_USER,feed_key,L"Theme",REG_DWORD,&look,sizeof(look));
@@ -121,7 +123,7 @@ static int startup(int enable){
 }
 static void restore_plan(void){
  DWORD n=sizeof(reminders),v=setting(feed_key,L"Planner",0);planner.appearance=(v&255)%3;planner.alert=(v>>8)&1;
- planner.city=(int)((v>>9)&255)%CITY_COUNT;planner.method=(int)((v>>17)&7)%METHOD_COUNT;planner.asr=(v>>20)&1;planner.prayer_off=(v>>21)&1;planner.azan=(v>>22)&1;planner.no_update_check=(v>>23)&1;planner.board_alpha=(v>>24)&3;planner.hover_alpha=(v>>26)&3;planner.no_hotkey=(v>>28)&1;planner.onboarded=(v>>29)&1;planner.still=(v>>30)&1;
+ planner.city=(int)((v>>9)&255)%CITY_COUNT;planner.method=(int)((v>>17)&7)%METHOD_COUNT;planner.asr=(v>>20)&1;planner.prayer_off=(v>>21)&1;planner.azan=(v>>22)&1;planner.no_update_check=(v>>23)&1;planner.board_alpha=(v>>24)&3;planner.hover_alpha=(v>>26)&3;planner.no_hotkey=(v>>28)&1;planner.onboarded=(v>>29)&1;planner.still=(v>>30)&1;planner.close_outside=(v>>31)&1;
  planner.login=RegGetValueW(HKEY_CURRENT_USER,runkey,L"RoozPod",RRF_RT_REG_SZ,NULL,NULL,NULL)==ERROR_SUCCESS;
  if(RegGetValueW(HKEY_CURRENT_USER,feed_key,L"Reminders",RRF_RT_REG_BINARY,NULL,reminders,&n)!=ERROR_SUCCESS||n!=sizeof(reminders))memset(reminders,0,sizeof(reminders));
  reminders_loaded();
@@ -373,7 +375,7 @@ static void round_corners(HWND w,int width,int height){
 }
 
 /* ---------- native text fields ---------- */
-static const int field_ids[]={QUERY_FIELD,TITLE_FIELD,CLOCK_FIELD,DATE_FIELD,FEEDS_FIELD,CITY_FIELD,MEMO_FIELD};
+static const int field_ids[]={QUERY_FIELD,TITLE_FIELD,CLOCK_FIELD,DATE_FIELD,FEEDS_FIELD,CITY_FIELD,MEMO_FIELD,LINK_FIELD};
 /* Multi-line fields: shown by Windows itself, and Return makes a new line. */
 static bool multi_line(int id){return id==FEEDS_FIELD||id==MEMO_FIELD;}
 enum { FIELD_COUNT=sizeof(field_ids)/sizeof(field_ids[0]) };
@@ -383,7 +385,11 @@ static void put_text(HWND w,const char *utf8){
  static wchar_t value[RP_TEXT],lines[RP_TEXT*2];wide(utf8,value,RP_TEXT);int k=0;
  for(int i=0;value[i]&&k<RP_TEXT*2-2;i++){if(value[i]==L'\n')lines[k++]=L'\r';lines[k++]=value[i];}lines[k]=0;SetWindowTextW(w,lines);
 }
+static void rich_store(HWND f,char *out,size_t cap);
+static int field_background(HWND w);
+static void rich_load(HWND f,const char *markup);
 static void read_field(int slot){
+ if(field_ids[slot]==MEMO_FIELD&&fields[slot]){rich_store(fields[slot],draft_memo,sizeof(draft_memo));return;}   /* the note editor shows formatting; it is stored with marks */
  size_t cap;char *dst=field_buffer(field_ids[slot],&cap);if(!dst||!fields[slot])return;
  static wchar_t value[MAX_FEEDS*(URL_BYTES+2)];GetWindowTextW(fields[slot],value,(int)(sizeof(value)/sizeof(value[0])));
  int k=0;for(int i=0;value[i];i++)if(value[i]!=L'\r')value[k++]=value[i];value[k]=0;
@@ -413,7 +419,7 @@ static LRESULT CALLBACK field_proc(HWND w,UINT msg,WPARAM wp,LPARAM lp){
   int slot=-1;for(int i=0;i<FIELD_COUNT;i++)if(fields[i]==w)slot=i;
   if(!(wp==L'\r'&&slot>=0&&multi_line(field_ids[slot])))return 0;
  }
- LRESULT r=CallWindowProcW(edit_proc,w,msg,wp,lp);
+ WNDPROC original=(WNDPROC)GetPropW(w,L"RoozPodProc");LRESULT r=CallWindowProcW(original?original:edit_proc,w,msg,wp,lp);
  /* An empty multi-line field shows its placeholder itself: Windows has none for them. */
  if(msg==WM_SETFOCUS||msg==WM_KILLFOCUS)InvalidateRect(w,NULL,TRUE);
  if(msg==WM_PAINT&&GetWindowTextLengthW(w)==0&&GetFocus()!=w){int slot=-1;for(int i=0;i<FIELD_COUNT;i++)if(fields[i]==w)slot=i;
@@ -438,13 +444,24 @@ static void sync_fields(void){
    bool multi=a->flags&1,rtl=a->id==QUERY_FIELD||a->id==TITLE_FIELD||a->id==CITY_FIELD||a->id==MEMO_FIELD;
    DWORD style=WS_CHILD|WS_VISIBLE|WS_TABSTOP|(multi?ES_MULTILINE|ES_AUTOVSCROLL|ES_WANTRETURN|(a->id==MEMO_FIELD?0:WS_VSCROLL):ES_AUTOHSCROLL)|
     (a->align==CENTER?ES_CENTER:rtl?ES_RIGHT:ES_LEFT);
-   fields[i]=CreateWindowExW(rtl?WS_EX_RTLREADING:0,L"EDIT",L"",style,0,0,0,0,board,(HMENU)(INT_PTR)(300+i),instance,NULL);
-   edit_proc=(WNDPROC)SetWindowLongPtrW(fields[i],GWLP_WNDPROC,(LONG_PTR)field_proc);
+   bool rich=a->id==MEMO_FIELD;   /* the note editor: a rich edit control, showing bold, underline, strike and links as they are */
+   if(rich){static int loaded;if(!loaded){loaded=1;LoadLibraryW(L"Msftedit.dll");}
+    style=WS_CHILD|WS_VISIBLE|WS_TABSTOP|ES_MULTILINE|ES_AUTOVSCROLL|ES_WANTRETURN|ES_NOHIDESEL;}
+   fields[i]=CreateWindowExW(rich?0:rtl?WS_EX_RTLREADING:0,rich?MSFTEDIT_CLASS:L"EDIT",L"",style,0,0,0,0,board,(HMENU)(INT_PTR)(300+i),instance,NULL);
+   if(!fields[i]&&rich){rich=false;fields[i]=CreateWindowExW(WS_EX_RTLREADING,L"EDIT",L"",style|ES_RIGHT,0,0,0,0,board,(HMENU)(INT_PTR)(300+i),instance,NULL);}
+   SetPropW(fields[i],L"RoozPodProc",(HANDLE)SetWindowLongPtrW(fields[i],GWLP_WNDPROC,(LONG_PTR)field_proc));
+   if(!edit_proc&&!rich)edit_proc=(WNDPROC)GetPropW(fields[i],L"RoozPodProc");
+   if(rich){SendMessageW(fields[i],EM_SETEVENTMASK,0,ENM_CHANGE);SendMessageW(fields[i],EM_AUTOURLDETECT,AURL_ENABLEURL,0);SetPropW(fields[i],L"RoozPodRich",(HANDLE)1);}
    SendMessageW(fields[i],WM_SETFONT,(WPARAM)face(a->size,a->bold),TRUE);
    SendMessageW(fields[i],EM_SETLIMITTEXT,a->id==FEEDS_FIELD?MAX_FEEDS*URL_BYTES:a->id==MEMO_FIELD?MEMO_TEXT/2-1:200,0);
-   size_t cap;const char *value=field_buffer(a->id,&cap);put_text(fields[i],value?value:"");
+   size_t cap;const char *value=field_buffer(a->id,&cap);
+   if(GetPropW(fields[i],L"RoozPodRich"))rich_load(fields[i],value?value:"");else put_text(fields[i],value?value:"");
   }
-  else if(planner.fields_dirty){size_t cap;const char *value=field_buffer(a->id,&cap);put_text(fields[i],value?value:"");}
+  else if(planner.fields_dirty){size_t cap;const char *value=field_buffer(a->id,&cap);
+   if(GetPropW(fields[i],L"RoozPodRich"))rich_load(fields[i],value?value:"");else put_text(fields[i],value?value:"");}
+  if(GetPropW(fields[i],L"RoozPodRich")){   /* the panel's colour behind the text, and the ink */
+   SendMessageW(fields[i],EM_SETBKGNDCOLOR,0,rgb(field_background(fields[i])));
+   CHARFORMAT2W cf={0};cf.cbSize=sizeof(cf);cf.dwMask=CFM_COLOR;cf.crTextColor=rgb(theme().ink);SendMessageW(fields[i],EM_SETCHARFORMAT,SCF_ALL,(LPARAM)&cf);}
   /* A single-line edit draws its text at the top, so size it to one line and
      centre it in its box, where the board draws the placeholder. */
   int x=scale(b.x),y=scale(b.y),w=scale(b.w),h=scale(b.h);
@@ -468,13 +485,107 @@ static int wide_to_bytes(const wchar_t *w,int count){   /* UTF-8 bytes of the fi
 static int bytes_to_wide(const wchar_t *w,int bytes){   /* the character index at a UTF-8 offset, counting carriage returns */
  int i=0,b=0;while(w[i]&&b<bytes){if(w[i]!=L'\r'){wchar_t c=w[i];b+=c<0x80?1:c<0x800?2:(c>=0xd800&&c<0xdc00)?(i++,4):3;}i++;}return i;
 }
+/* ---------- the note editor ---------- */
+/* Notes are kept with marks (**bold**, [words](https://…)); the editor shows them as formatting.
+   Character positions in the rich edit control count UTF-16 units, with "\r" between paragraphs. */
+static struct {wchar_t words[160];char url[300];} rich_links[64];static int rich_link_count;
+static int units_of(const char *utf8,int bytes){   /* UTF-16 units in the first `bytes` bytes */
+ int u=0;for(int i=0;i<bytes&&utf8[i];i++){unsigned char c=(unsigned char)utf8[i];if((c&0xc0)!=0x80)u+=c>=0xf0?2:1;}return u;
+}
+static int rich_text_of(HWND f,wchar_t *w,int cap){
+ GETTEXTEX gt={0};gt.cb=(DWORD)(cap*sizeof(wchar_t));gt.flags=GT_DEFAULT;gt.codepage=1200;
+ int n=(int)SendMessageW(f,EM_GETTEXTEX,(WPARAM)&gt,(LPARAM)w);if(n<0)n=0;if(n>=cap)n=cap-1;w[n]=0;return n;
+}
+static void rich_select(HWND f,int a,int b){CHARRANGE r={a,b};SendMessageW(f,EM_EXSETSEL,0,(LPARAM)&r);}
+static void rich_effects(HWND f,DWORD mask,DWORD effects){CHARFORMAT2W cf={0};cf.cbSize=sizeof(cf);cf.dwMask=mask;cf.dwEffects=effects;SendMessageW(f,EM_SETCHARFORMAT,SCF_SELECTION,(LPARAM)&cf);}
+/* The direction of the whole note from its first letter, as in Telegram: Latin reads from the left. */
+static void rich_direction(HWND f,bool force){
+ static wchar_t w[MEMO_TEXT*2];int n=rich_text_of(f,w,MEMO_TEXT*2);char head[400];
+ int k=WideCharToMultiByte(CP_UTF8,0,w,n<120?n:120,head,sizeof(head)-1,NULL,NULL);head[k>0?k:0]=0;
+ int want=starts_latin(head)?1:2,had=(int)(INT_PTR)GetPropW(f,L"RoozPodDirection");
+ if(want==had&&!force)return;SetPropW(f,L"RoozPodDirection",(HANDLE)(INT_PTR)want);
+ CHARRANGE keep;SendMessageW(f,EM_EXGETSEL,0,(LPARAM)&keep);
+ PARAFORMAT2 pf={0};pf.cbSize=sizeof(pf);pf.dwMask=PFM_ALIGNMENT|PFM_RTLPARA;pf.wAlignment=want==1?PFA_LEFT:PFA_RIGHT;pf.wEffects=want==1?0:PFE_RTLPARA;
+ bool was=syncing;syncing=true;rich_select(f,0,-1);SendMessageW(f,EM_SETPARAFORMAT,0,(LPARAM)&pf);SendMessageW(f,EM_EXSETSEL,0,(LPARAM)&keep);syncing=was;
+}
+static void rich_load(HWND f,const char *markup){
+ static char plain[MEMO_TEXT];static NoteRun runs[MAX_NOTE_RUNS];int n=note_runs(markup,plain,sizeof(plain),runs,MAX_NOTE_RUNS);
+ static wchar_t w[MEMO_TEXT*2];wide(plain,w,MEMO_TEXT*2);for(wchar_t *q=w;*q;q++)if(*q==L'\n')*q=L'\r';
+ bool was=syncing;syncing=true;
+ SETTEXTEX st={ST_DEFAULT,1200};SendMessageW(f,EM_SETTEXTEX,(WPARAM)&st,(LPARAM)w);
+ rich_select(f,0,-1);rich_effects(f,CFM_BOLD|CFM_UNDERLINE|CFM_STRIKEOUT|CFM_LINK,0);
+ rich_link_count=0;
+ for(int k=0;k<n;k++){int a=units_of(plain,runs[k].a),b=units_of(plain,runs[k].b);rich_select(f,a,b);
+  DWORD e=(runs[k].style&RICH_BOLD?CFE_BOLD:0)|(runs[k].style&RICH_UNDER?CFE_UNDERLINE:0)|(runs[k].style&RICH_STRIKE?CFE_STRIKEOUT:0)|(runs[k].style&RICH_LINK?CFE_LINK:0);
+  rich_effects(f,CFM_BOLD|CFM_UNDERLINE|CFM_STRIKEOUT|CFM_LINK,e);
+  if((runs[k].style&RICH_LINK)&&rich_link_count<64){int len=b-a<159?b-a:159;memcpy(rich_links[rich_link_count].words,w+a,len*sizeof(wchar_t));rich_links[rich_link_count].words[len]=0;
+   snprintf(rich_links[rich_link_count].url,sizeof(rich_links[0].url),"%s",runs[k].url);rich_link_count++;}}
+ int end=(int)wcslen(w);rich_select(f,end,end);rich_effects(f,CFM_BOLD|CFM_UNDERLINE|CFM_STRIKEOUT|CFM_LINK,0);
+ rich_direction(f,true);syncing=was;
+}
+/* Reads the editor back as a note with marks: its runs of one style, found by halving ranges that are not all alike. */
+static void rich_runs(HWND f,const wchar_t *w,const int *off,int a,int b,NoteRun *runs,int *n){
+ if(a>=b||*n>=MAX_NOTE_RUNS)return;
+ rich_select(f,a,b);CHARFORMAT2W cf={0};cf.cbSize=sizeof(cf);SendMessageW(f,EM_GETCHARFORMAT,SCF_SELECTION,(LPARAM)&cf);
+ DWORD all=CFM_BOLD|CFM_UNDERLINE|CFM_STRIKEOUT|CFM_LINK;
+ if((cf.dwMask&all)!=all&&b-a>1){int m=(a+b)/2;rich_runs(f,w,off,a,m,runs,n);rich_runs(f,w,off,m,b,runs,n);return;}
+ int style=(cf.dwEffects&CFE_BOLD?RICH_BOLD:0)|(cf.dwEffects&CFE_UNDERLINE?RICH_UNDER:0)|(cf.dwEffects&CFE_STRIKEOUT?RICH_STRIKE:0);
+ const char *url=NULL;
+ if(cf.dwEffects&CFE_LINK){   /* a link made here: its address by its words (a bare address needs no mark) */
+  for(int k=0;k<rich_link_count&&!url;k++){int len=(int)wcslen(rich_links[k].words);
+   for(int s=a-len+1;s<=a&&!url;s++)if(s>=0&&!wcsncmp(w+s,rich_links[k].words,len)&&s+len>=b)url=rich_links[k].url;}}
+ if(url)style|=RICH_LINK;
+ if(!style)return;
+ NoteRun *last=*n?&runs[*n-1]:NULL;
+ if(last&&last->b==off[a]&&last->style==style&&(!url||!strcmp(last->url,url))){last->b=off[b];return;}
+ runs[*n].a=off[a];runs[*n].b=off[b];runs[*n].style=style;snprintf(runs[*n].url,sizeof(runs[0].url),"%s",url?url:"");(*n)++;
+}
+static void rich_store(HWND f,char *out,size_t cap){
+ static wchar_t w[MEMO_TEXT*2];int len=rich_text_of(f,w,MEMO_TEXT*2);
+ static char plain[MEMO_TEXT*3];static int off[MEMO_TEXT*2+1];int bytes=0;
+ for(int i=0;i<len;i++){off[i]=bytes;wchar_t c=w[i]==L'\r'?L'\n':w[i];
+  if(c>=0xd800&&c<0xdc00&&i+1<len){char u[8];int k=WideCharToMultiByte(CP_UTF8,0,w+i,2,u,8,NULL,NULL);if(bytes+k<(int)sizeof(plain)-1){memcpy(plain+bytes,u,k);bytes+=k;}off[++i]=bytes;continue;}
+  char u[8];int k=WideCharToMultiByte(CP_UTF8,0,&c,1,u,8,NULL,NULL);if(bytes+k<(int)sizeof(plain)-1){memcpy(plain+bytes,u,k);bytes+=k;}}
+ off[len]=bytes;plain[bytes]=0;
+ static NoteRun runs[MAX_NOTE_RUNS];int n=0;
+ bool was=syncing;syncing=true;SendMessageW(f,WM_SETREDRAW,FALSE,0);
+ CHARRANGE keep;SendMessageW(f,EM_EXGETSEL,0,(LPARAM)&keep);POINT scroll;SendMessageW(f,EM_GETSCROLLPOS,0,(LPARAM)&scroll);
+ rich_runs(f,w,off,0,len,runs,&n);
+ SendMessageW(f,EM_EXSETSEL,0,(LPARAM)&keep);SendMessageW(f,EM_SETSCROLLPOS,0,(LPARAM)&scroll);
+ SendMessageW(f,WM_SETREDRAW,TRUE,0);syncing=was;
+ note_markup(plain,runs,n,out,cap);
+}
+static CHARRANGE link_words;   /* the words a link is being added to */
+/* Bold, underline, strike (on the selection, or on what is typed next), a list or checklist on the
+   selected lines, and links: 5 remembers the selected words, 6 links them to the address typed. */
 static void format_memo(int kind){
  int slot=field_slot(MEMO_FIELD);HWND f=slot>=0?fields[slot]:NULL;if(!f)return;
- static wchar_t w[MEMO_TEXT*2];GetWindowTextW(f,w,MEMO_TEXT*2);DWORD a=0,b=0;SendMessageW(f,EM_GETSEL,(WPARAM)&a,(LPARAM)&b);
- read_field(slot);int ba=wide_to_bytes(w,(int)a),bb=wide_to_bytes(w,(int)b);
- format_note(draft_memo,sizeof(draft_memo),&ba,&bb,kind);
- syncing=true;put_text(f,draft_memo);syncing=false;
- GetWindowTextW(f,w,MEMO_TEXT*2);SendMessageW(f,EM_SETSEL,bytes_to_wide(w,ba),bytes_to_wide(w,bb));SetFocus(f);
+ if(!GetPropW(f,L"RoozPodRich"))return;
+ CHARRANGE sel;SendMessageW(f,EM_EXGETSEL,0,(LPARAM)&sel);
+ if(kind<3){static const DWORD masks[]={CFM_BOLD,CFM_UNDERLINE,CFM_STRIKEOUT},effects[]={CFE_BOLD,CFE_UNDERLINE,CFE_STRIKEOUT};
+  CHARFORMAT2W cf={0};cf.cbSize=sizeof(cf);SendMessageW(f,EM_GETCHARFORMAT,SCF_SELECTION,(LPARAM)&cf);
+  bool on=(cf.dwMask&masks[kind])&&(cf.dwEffects&effects[kind]);rich_effects(f,masks[kind],on?0:effects[kind]);}
+ else if(kind<5){   /* "- " or "[ ] " at the start of each selected line, or taken away */
+  static wchar_t w[MEMO_TEXT*2];int len=rich_text_of(f,w,MEMO_TEXT*2);
+  const wchar_t *prefix=kind==3?L"- ":L"[ ] ";int pl=(int)wcslen(prefix);
+  int starts[400],ns=0;for(int i=0;i<=len&&ns<400;i++)if((i==0||w[i-1]==L'\r')&&i<=len)starts[ns++]=i;
+  int shift=0;bool was=syncing;syncing=true;
+  for(int k=ns-1;k>=0;k--){int s=starts[k],e=k+1<ns?starts[k+1]-1:len;   /* the lines the selection touches */
+   if(e<sel.cpMin||s>sel.cpMax||(s==sel.cpMax&&sel.cpMax>sel.cpMin))continue;
+   bool has=!wcsncmp(w+s,prefix,pl)||(kind==4&&(!wcsncmp(w+s,L"[x] ",4)||!wcsncmp(w+s,L"[X] ",4)));
+   if(has){rich_select(f,s,s+(kind==4?4:pl));SendMessageW(f,EM_REPLACESEL,TRUE,(LPARAM)L"");shift-=kind==4?4:pl;}
+   else{rich_select(f,s,s);rich_effects(f,CFM_BOLD|CFM_UNDERLINE|CFM_STRIKEOUT|CFM_LINK,0);SendMessageW(f,EM_REPLACESEL,TRUE,(LPARAM)prefix);shift+=pl;}}
+  syncing=was;rich_select(f,sel.cpMin,sel.cpMax+shift>sel.cpMin?sel.cpMax+shift:sel.cpMin);
+ }
+ else if(kind==5)link_words=sel;
+ else if(kind==6&&link_words.cpMax>link_words.cpMin){
+  static wchar_t w[MEMO_TEXT*2];rich_text_of(f,w,MEMO_TEXT*2);
+  rich_select(f,link_words.cpMin,link_words.cpMax);rich_effects(f,CFM_LINK,CFE_LINK);
+  if(rich_link_count<64){int len=link_words.cpMax-link_words.cpMin;if(len>159)len=159;memcpy(rich_links[rich_link_count].words,w+link_words.cpMin,len*sizeof(wchar_t));rich_links[rich_link_count].words[len]=0;
+   snprintf(rich_links[rich_link_count].url,sizeof(rich_links[0].url),"%s",draft_link);rich_link_count++;}
+  rich_select(f,link_words.cpMax,link_words.cpMax);rich_effects(f,CFM_LINK,0);   /* what is typed next is not part of the link */
+ }
+ read_field(slot);SetFocus(f);
 }
 /* Edit controls cannot be translucent; paint them with the colour the glass
    has over the paper so they blend into the panel behind them. */
@@ -652,7 +763,7 @@ static void perform(int id){
 static void hidepop(void);
 static void open_board(int page){
  bool visible=IsWindowVisible(board)&&anim_dir>=0;
- if(!visible||page!=planner.page)open_page(page);
+ if(page!=planner.page)open_page(page);   /* the same page as before keeps what was on it */
  if(page==MONTH)planner.day=planner.day?planner.day:today();
  update_anchor();hidepop();
  planner.mouse_x=planner.mouse_y=-1;
@@ -663,7 +774,7 @@ static void open_board(int page){
  SetFocus(board);
 }
 /* The page the tray icon opens: the calendar, or the first-run setup until it is done. */
-static int home_page(void){return planner.onboarded?MONTH:ONBOARD;}
+static int home_page(void){return reopen_page();}
 static void hide_board(void){
  if(IsWindowVisible(board)&&anim_dir>=0){hidden_at=GetTickCount();animate(-1);}
 }
@@ -682,11 +793,16 @@ static LRESULT CALLBACK board_proc(HWND w,UINT msg,WPARAM wp,LPARAM lp){
  switch(msg){
  case WM_ERASEBKGND:return 1;
  case WM_PAINT:{PAINTSTRUCT ps;HDC dc=BeginPaint(w,&ps);paint_window(w,dc);EndPaint(w,&ps);return 0;}
- case WM_ACTIVATE:if(LOWORD(wp)==WA_INACTIVE&&!dialog_open)hide_board();return 0;
+ case WM_ACTIVATE:
+  /* A click elsewhere: closes the calendar if asked to; otherwise it stays, and closes itself after 90 seconds away. */
+  if(LOWORD(wp)==WA_INACTIVE&&!dialog_open){if(planner.close_outside)hide_board();else SetTimer(w,12,90000,NULL);}
+  else if(LOWORD(wp)!=WA_INACTIVE)KillTimer(w,12);
+  return 0;
  case WM_TIMER:
   if(wp==9){if(!planner.marquee||!IsWindowVisible(board)||trans_bits){if(!planner.marquee)KillTimer(w,9);}else InvalidateRect(w,NULL,FALSE);return 0;}
   if(wp==7){planner.now_ms=GetTickCount();InvalidateRect(w,NULL,FALSE);if(!wheel_animating())KillTimer(w,7);return 0;}
   if(wp==3){planner.caret_on=!planner.caret_on;InvalidateRect(w,NULL,FALSE);return 0;}
+  if(wp==12){KillTimer(w,12);if(GetForegroundWindow()!=w)hide_board();return 0;}
   if(wp==11){if(!IsWindowVisible(w)||!backdrop_moves())KillTimer(w,11);else if(!trans_bits)InvalidateRect(w,NULL,FALSE);return 0;}
   if(wp==2){
    place_board();InvalidateRect(w,NULL,FALSE);
@@ -770,6 +886,7 @@ static LRESULT CALLBACK board_proc(HWND w,UINT msg,WPARAM wp,LPARAM lp){
   }
   if(LOWORD(wp)==IDCANCEL){hide_board();return 0;}
   if(HIWORD(wp)==EN_CHANGE&&!syncing){int slot=LOWORD(wp)-300;
+   if(slot>=0&&slot<FIELD_COUNT&&GetPropW((HWND)lp,L"RoozPodRich")){rich_direction((HWND)lp,false);return 0;}   /* the note editor is read when it is used */
    if(slot>=0&&slot<FIELD_COUNT){
     size_t cap;const char *before=field_buffer(field_ids[slot],&cap);bool was_empty=!before||!before[0];
     read_field(slot);InvalidateRect((HWND)lp,NULL,TRUE);update_caret();

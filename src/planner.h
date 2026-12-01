@@ -21,13 +21,14 @@ enum {
  LOGIN_SWITCH, ALERT_SWITCH, OPEN_CALENDARS, OPEN_EVENTS, OPEN_FEEDS, SAVE_FEEDS,
  OPEN_SOURCES, QUIT_APP, TODAY_INPUT,
  QUERY_FIELD, TITLE_FIELD, CLOCK_FIELD, DATE_FIELD, FEEDS_FIELD,
- OPEN_PRAYER, OPEN_CITIES, PRAYER_SWITCH, AZAN_SWITCH, CITY_FIELD, UPDATE_SWITCH, GET_UPDATE, MEMO_FIELD,
+ OPEN_PRAYER, OPEN_CITIES, PRAYER_SWITCH, AZAN_SWITCH, CITY_FIELD, UPDATE_SWITCH, GET_UPDATE, MEMO_FIELD, LINK_FIELD,
  BOARD_ALPHA_FIRST=220, HOVER_ALPHA_FIRST=224, WHEEL_FIRST=230,   /* date pickers: 3 columns (day, month, year) each */
  MODE_FIRST=240, LEAD_FIRST=244, HOTKEY_SWITCH=248, EXPORT_NOTES=249, IMPORT_NOTES=250, TODAY_INPUT2=251, OPEN_FUN=252, FUN_REFRESH=253, ONB_NEXT=254, ONB_BACK=255, ONB_SKIP=256, ONB_FINISH=257,
  UP_PREV=258, UP_TODAY=259, UP_NEXT=260, UP_FILTER_FIRST=262, OPEN_UPCOMING_DAY=270,
  CLOCK_SWITCH=271, OPEN_CLOCK2=272, OPEN_CLOCK3=273, CLOCK_NONE=274, MEMO_SAVE=275, MEMO_CANCEL=276, MEMO_COLOR_FIRST=277, MEMO_MORE=281,
- MEMO_FORMAT_FIRST=282,   /* 5: bold, underline, strike, list, checklist */
+ MEMO_FORMAT_FIRST=282,   /* 6: bold, underline, strike, list, checklist, link */
  MEMO_PIN_FIRST=500, MEMO_EDIT_FIRST=530, MEMO_DELETE_FIRST=560, THEME_FIRST_ID=586, OPEN_THEMES=594, OPEN_LOCATION=595, TODAY_NOTE=596, CHECK_UPDATE=597, INSTALL_UPDATE=598, LATER_UPDATE=599, MOTION_SWITCH=600, TIME_WHEEL=601,   /* 601 the hour, 602 the minutes of a new reminder */
+ DETAILS_MORE=603, OUTSIDE_SWITCH=604, LINK_APPLY=605, LINK_CANCEL=606,
  THEME_FIRST=40, COPY_CAL_FIRST=44, REPEAT_FIRST=48, SOURCE_FIRST=52,
  DAY_FIRST=60, OPTION_FIRST=100, DELETE_FIRST=130, METHOD_FIRST=200, ASR_FIRST=210, CITY_FIRST=1000, ACTION_LIMIT=1400
 };
@@ -61,6 +62,9 @@ typedef struct {
  int no_update_check;     /* do not look for new releases */
  int board_alpha,hover_alpha;   /* window opacity steps: 0 100%, 1 90%, 2 80%, 3 70% */
  int still;               /* the theme's backdrop does not move */
+ int details_day;         /* the day whose details are shown in full («بیشتر»), 0 for none */
+ int close_outside;
+ int link_open;           /* the note editor asks for a link's address */       /* the window closes on a click elsewhere (otherwise it stays, and closes itself after 90 s away) */
  int confirm_id;          /* a delete button pressed once: it now asks «حذف؟» and a second press deletes */
  bool reduce_motion;      /* the system asks for less motion (set by the backend) */
  int focus,focus_id;      /* part with keyboard focus (-1 none) and its action id, kept across layouts */
@@ -107,6 +111,7 @@ enum { MAX_MEMOS=24, MEMO_TEXT=1000, STICKY_WIDTH=230 };
 typedef struct {char text[MEMO_TEXT];int color,pinned,x,y;} Memo;   /* x, y: where the sticky note was left (0, 0 not placed yet) */
 static Memo memos[MAX_MEMOS];
 static char draft_memo[MEMO_TEXT];
+static char draft_link[300];   /* the address for a link being added to a note */
 static void plain_note(const char *s,char *out,size_t n);
 static const char *theme_names[THEME_COUNT]={"فصلی","مینیمال","شیشه‌ای","شب پرستاره","گیبلی","یورها","رترو","وایس‌سیتی"};
 static const char *memo_colors[]={"زرد","صورتی","آبی","سبز"};
@@ -135,6 +140,7 @@ static char *field_buffer(int id,size_t *cap){
  if(id==FEEDS_FIELD)RP_FIELD(draft_feeds);
  if(id==CITY_FIELD)RP_FIELD(planner.city_query);
  if(id==MEMO_FIELD)RP_FIELD(draft_memo);
+ if(id==LINK_FIELD)RP_FIELD(draft_link);
  #undef RP_FIELD
  if(cap)*cap=0;return NULL;
 }
@@ -463,7 +469,7 @@ static int month_page(unsigned mask,int y){
   if((mask&128)&&day_holiday(j))p->flags|=DAY_HOLIDAY;
   if(day_has_reminder(j))p->flags|=DAY_REMINDER;
  }
- y+=rows*CELL+12;
+ (void)rows;y+=6*CELL+12;   /* always six weeks tall, so the page (and the buttons above) stay in place from month to month */
 
  /* Selected day */
  unsigned all=mask;mask&=~(unsigned)FUN_ALL;   /* the day's releases are one line here; the lists are in «پیش رو» */
@@ -485,19 +491,28 @@ static int month_page(unsigned mask,int y){
    size_t n=strlen(others);snprintf(others+n,sizeof(others)-n,"%s%s",k++?" ـ ":"",val);
   }}
  if(*others){text(box(MARGIN+INSET,y,CONTENT-2*INSET,20),others,FOOTNOTE,REGULAR,MUTED,LEADING);y+=24;}
- int room=planner.max_height>0?planner.max_height:900;
- int limit=room-y-60;if(limit<120)limit=120;
- /* Small screens: one line of prayer times instead of the grid. */
- if(details_block(measure,MARGIN+INSET,y,CONTENT-2*INSET,v->details,season_palette(0,false),false,100000)>limit){
-  if(v->day==now)day_snapshot_core(mask,v->details);else summary(v->day,mask,v->details);
-  char block[1200];prayer_block(v->day,2,block,sizeof(block));insert_before_sky(v->details,block);
- }
- int h=details_block(measure,MARGIN+INSET,y,CONTENT-2*INSET,v->details,season_palette(0,false),false,limit);
- if(h>0){y+=8;rule(y);y+=12;add(DETAILS,0,box(MARGIN+INSET,y,CONTENT-2*INSET,limit));y+=h;}
+ /* The details have a fixed room, so the card (and the window) keep one height from day to day;
+    a longer day shows «بیشتر» to open the rest. */
+ enum { DETAILS_ROOM=290 };
+ bool open=v->details_day==v->day;
+ int full=details_block(measure,MARGIN+INSET,y,CONTENT-2*INSET,v->details,season_palette(0,false),false,100000);
+ bool longer=full>DETAILS_ROOM-14;
+ int room=open?full:longer?DETAILS_ROOM-14-34:DETAILS_ROOM-14;
+ int start=y;
+ int hidden=0;
+ if(full>0){y+=8;rule(y);y+=12;details_quiet=true;int h=details_block(measure,MARGIN+INSET,y,CONTENT-2*INSET,v->details,season_palette(0,false),false,room+30);details_quiet=false;
+  hidden=details_hidden;Part *d=add(DETAILS,0,box(MARGIN+INSET,y,CONTENT-2*INSET,room+30));d->flags=1;y+=h;}
  else if(mask&8){y+=8;rule(y);y+=10;text(box(MARGIN+INSET,y,CONTENT-2*INSET,22),"رویدادی برای این روز ثبت نشده است.",FOOTNOTE,REGULAR,MUTED,LEADING);y+=24;}
+ if(longer){if(!open&&y<start+DETAILS_ROOM-34)y=start+DETAILS_ROOM-34;
+  char label[96],raw[96];snprintf(raw,sizeof(raw),"%d مورد دیگر",hidden);persian_text(raw,label,sizeof(label));
+  edge_link(DETAILS_MORE,y+4,open?"نمایش کمتر":hidden?label:"نمایش همه");y+=34;}
+ if(!open&&y<start+DETAILS_ROOM)y=start+DETAILS_ROOM;
  {char counts[200];entertainment_counts(v->day,all,counts,sizeof(counts));
+  y+=6;rule(y);y+=4;
   if(*counts){char label[260];snprintf(label,sizeof(label),"دنیای سرگرمی: %s",counts);
-   y+=6;rule(y);y+=4;Part *b=button(OPEN_UPCOMING_DAY,box(MARGIN+INSET-6,y,CONTENT-2*INSET+12,34),label,LINK);b->glyph=ICON_FORWARD;b->align=LEADING;y+=34;}}
+   Part *b=button(OPEN_UPCOMING_DAY,box(MARGIN+INSET-6,y,CONTENT-2*INSET+12,34),label,LINK);b->glyph=ICON_FORWARD;b->align=LEADING;}
+  else text(box(MARGIN+INSET,y,CONTENT-2*INSET,34),"دنیای سرگرمی: چیزی برای این روز نیست",FOOTNOTE,REGULAR,FAINT,LEADING);   /* the row is always there, so the card keeps its height */
+  y+=34;}
  y+=INSET-4;
  v->parts[card_index].bounds.h=y-top;
  y+=12;
@@ -653,12 +668,18 @@ static int memos_page(unsigned mask,int y){
   text(box(WIDTH-MARGIN-INSET-60,y,60,ROW),"رنگ",BODY,REGULAR,INK,LEADING);
   segmented(box(MARGIN+INSET,y+7,240,30),MEMO_COLOR_FIRST,4,memo_colors,v->memo_color);
   y+=ROW;rule(y);y+=8;
-  /* Formatting, as in Windows Sticky Notes: the marks go around the selected text. */
-  static const char *formats[]={"درشت","زیرخط","خط‌خورده","فهرست","چک‌لیست"};
-  {int fw=(CONTENT-2*INSET-4*6)/5;for(int k=0;k<5;k++){Part *b=button(MEMO_FORMAT_FIRST+k,box(WIDTH-MARGIN-INSET-(k+1)*fw-k*6,y,fw,30),formats[k],PLAIN);
-    b->bold=k==0;}}
+  /* Formatting, as in Windows Sticky Notes: on the selected words, or on what is typed next; shown as it is, without marks. */
+  static const char *formats[]={"درشت","زیرخط","خط‌خورده","فهرست","چک‌لیست","لینک"};
+  {int fw=(CONTENT-2*INSET-5*6)/6;for(int k=0;k<6;k++){Part *b=button(MEMO_FORMAT_FIRST+k,box(WIDTH-MARGIN-INSET-(k+1)*fw-k*6,y,fw,30),formats[k],PLAIN);
+    b->bold=k==0;if(k==5&&v->link_open)b->style=TINTED;}}
   y+=36;
-  text(box(MARGIN+INSET,y,CONTENT-2*INSET,18),"نشانی‌های وب (https://…) در یادداشت چسبان قابل کلیک می‌شوند.",CAPTION,REGULAR,MUTED,LEADING);y+=24;
+  if(v->link_open){   /* the address for the selected words */
+   add(TRACK,0,box(MARGIN+INSET+128,y,CONTENT-2*INSET-128,32));
+   Part *f=add(EDIT,LINK_FIELD,box(MARGIN+INSET+136,y+4,CONTENT-2*INSET-144,24));snprintf(f->text,sizeof(f->text),"https://…");f->align=TRAILING;
+   button(LINK_APPLY,box(MARGIN+INSET+64,y+1,58,30),"افزودن",PROMINENT);
+   button(LINK_CANCEL,box(MARGIN+INSET,y+1,58,30),"انصراف",PLAIN);
+   y+=40;}
+  text(box(MARGIN+INSET,y,CONTENT-2*INSET,18),v->link_open?"واژه‌ها را انتخاب کرده‌اید؛ نشانی را بنویسید و «افزودن» را بزنید.":"برای لینک، واژه‌ها را انتخاب کنید و «لینک» را بزنید؛ در یادداشت چسبان قابل کلیک می‌شوند.",CAPTION,REGULAR,MUTED,LEADING);y+=24;
   planner.parts[ci].bounds.h=y-top;}
  y+=12;
  if(editing){int w2=(CONTENT-8)/2;
@@ -696,10 +717,66 @@ static int memos_page(unsigned mask,int y){
    left (a line written all in Latin script reads from the left), and records
    where links and boxes are, so a sticky note can open or tick them. */
 enum { RICH_BOLD=1, RICH_UNDER=2, RICH_STRIKE=4, RICH_LINK=8 };
+/* A link written as [words](https://…): where its words end and its address. */
+static const char *link_mark(const char *q,const char **words_end,const char **url,int *url_len){
+ if(*q!='[')return NULL;const char *close=q+1;while(*close&&*close!=']'&&*close!='\n')close++;
+ if(*close!=']'||close==q+1||close[1]!='(')return NULL;
+ const char *u=close+2;if(strncmp(u,"http://",7)&&strncmp(u,"https://",8)&&strncmp(u,"www.",4))return NULL;
+ const char *e=u;while(*e&&*e!=')'&&*e!='\n'&&*e!=' ')e++;if(*e!=')')return NULL;
+ *words_end=close;*url=u;*url_len=(int)(e-u);return e+1;   /* past the mark */
+}
+/* A note's text without marks, and the styled runs over it (byte offsets), for the editors. */
+typedef struct {int a,b,style;char url[300];} NoteRun;
+enum { MAX_NOTE_RUNS=96 };
+static int note_runs(const char *src,char *plain,size_t cap,NoteRun *runs,int max){
+ size_t w=0;int n=0,style=0,from=0;
+ #define CUT(next) do{if((int)w>from&&style&&n<max){runs[n].a=from;runs[n].b=(int)w;runs[n].style=style;runs[n].url[0]=0;n++;}from=(int)w;style=(next);}while(0)
+ for(const char *q=src;*q&&w+1<cap;){
+  if(*q=='\n'){CUT(0);plain[w++]='\n';q++;from=(int)w;continue;}   /* marks end with their line */
+  int mark=!strncmp(q,"**",2)?RICH_BOLD:!strncmp(q,"__",2)?RICH_UNDER:!strncmp(q,"~~",2)?RICH_STRIKE:0;
+  if(mark){CUT(style^mark);q+=2;continue;}
+  const char *words_end,*url;int url_len;const char *past=link_mark(q,&words_end,&url,&url_len);
+  if(past){CUT(style);
+   /* The link's words, each stretch in its own style, all pointing to the address. */
+   #define LINK_RUN() do{if(n<max&&(int)w>from){runs[n].a=from;runs[n].b=(int)w;runs[n].style=style|RICH_LINK;snprintf(runs[n].url,sizeof(runs[n].url),"%.*s",url_len>299?299:url_len,url);n++;}from=(int)w;}while(0)
+   for(const char *k=q+1;k<words_end&&w+1<cap;){
+    int m=!strncmp(k,"**",2)?RICH_BOLD:!strncmp(k,"__",2)?RICH_UNDER:!strncmp(k,"~~",2)?RICH_STRIKE:0;
+    if(m&&k+2<=words_end){LINK_RUN();style^=m;k+=2;continue;}
+    plain[w++]=*k++;}
+   LINK_RUN();
+   #undef LINK_RUN
+   q=past;continue;}
+  plain[w++]=*q++;
+ }
+ CUT(0);plain[w]=0;
+ #undef CUT
+ return n;
+}
+/* The other way: a text and its styled runs written with marks. */
+static void note_markup(const char *plain,const NoteRun *runs,int n,char *out,size_t cap){
+ static const char *marks[]={"**","__","~~"};
+ size_t w=0;int open=0,link=-1;
+ #define PUT(s) do{const char *s_=(s);size_t l_=strlen(s_);if(w+l_+1<cap){memcpy(out+w,s_,l_);w+=l_;}}while(0)
+ int len=(int)strlen(plain);
+ for(int i=0;i<=len;i++){
+  int style=0,in=-1;
+  if(i<len&&plain[i]!='\n')for(int k=0;k<n;k++)if(i>=runs[k].a&&i<runs[k].b){style|=runs[k].style&(RICH_BOLD|RICH_UNDER|RICH_STRIKE);if(runs[k].style&RICH_LINK)in=k;}
+  if(style!=open||in!=link){
+   for(int m=2;m>=0;m--)if(open&(1<<m))PUT(marks[m]);
+   if(link>=0&&in!=link){PUT("](");PUT(runs[link].url);PUT(")");}
+   if(in>=0&&in!=link)PUT("[");
+   for(int m=0;m<3;m++)if(style&(1<<m))PUT(marks[m]);
+   open=style;link=in;
+  }
+  if(i<len&&w+2<cap)out[w++]=plain[i];
+ }
+ out[w]=0;
+ #undef PUT
+}
 enum { MAX_RICH_HITS=48 };
 static struct {Box at;int kind;int line;char url[300];} rich_hits[MAX_RICH_HITS];   /* kind 0 link, 1 box */
 static int rich_hit_count;
-typedef struct {char text[160];int style,width;bool space,latin;} Piece;
+typedef struct {char text[160];int style,width;bool space,latin;char url[300];} Piece;
 static bool latin_piece(const char *s){
  for(const unsigned char *u=(const unsigned char*)s;*u;u++)if(*u>=0xd8&&*u<=0xdb)return false;
  return true;
@@ -707,6 +784,7 @@ static bool latin_piece(const char *s){
 /* Draws (or only measures) a note; returns its height. */
 static int rich_text(Canvas *c,Box b,const char *s,int size,Palette p,int ink,bool draw){
  int line_h=size*16/10+2,y=b.y;rich_hit_count=0;
+ char bare[MEMO_TEXT];NoteRun none[1];note_runs(s,bare,sizeof(bare),none,0);bool note_ltr=starts_latin(bare);
  int space=text_width(c,"ا ا",size,REGULAR)-2*text_width(c,"ا",size,REGULAR);if(space<3)space=size/4;
  int line_no=0;
  for(const char *line=s;*line;line_no++){
@@ -718,9 +796,14 @@ static int rich_text(Canvas *c,Box b,const char *s,int size,Palette p,int ink,bo
   else if(!strncmp(t,"[ ] ",4)){kind=2;t+=4;}else if(!strncmp(t,"[x] ",4)||!strncmp(t,"[X] ",4)){kind=3;t+=4;}
   /* Pieces: words, cut where a mark changes the style. */
   static Piece pieces[200];int n=0,style=0;bool space_before=false;char word[160];size_t w=0;
-  #define FLUSH() do{if(w&&n<200){word[w]=0;Piece *pc=&pieces[n++];snprintf(pc->text,sizeof(pc->text),"%s",word);pc->style=style;pc->space=space_before;space_before=false;w=0;}}while(0)
+  char link_url[300]="";
+  #define FLUSH() do{if(w&&n<200){word[w]=0;Piece *pc=&pieces[n++];snprintf(pc->text,sizeof(pc->text),"%s",word);pc->style=style;pc->space=space_before;snprintf(pc->url,sizeof(pc->url),"%s",link_url);space_before=false;w=0;}}while(0)
+  const char *link_end=NULL,*link_past=NULL;
   for(const char *q=t;;){
    if(!*q){FLUSH();break;}
+   if(link_end&&q==link_end){FLUSH();style&=~RICH_LINK;link_url[0]=0;q=link_past;link_end=NULL;continue;}
+   {const char *we,*u;int ul;const char *past=!link_end?link_mark(q,&we,&u,&ul):NULL;
+    if(past){FLUSH();style|=RICH_LINK;snprintf(link_url,sizeof(link_url),"%.*s",ul>299?299:ul,u);link_end=we;link_past=past;q++;continue;}}
    if(*q==' '){FLUSH();space_before=true;q++;continue;}
    int mark=!strncmp(q,"**",2)?RICH_BOLD:!strncmp(q,"__",2)?RICH_UNDER:!strncmp(q,"~~",2)?RICH_STRIKE:0;
    if(mark){FLUSH();style^=mark;q+=2;continue;}
@@ -731,7 +814,7 @@ static int rich_text(Canvas *c,Box b,const char *s,int size,Palette p,int ink,bo
    if(!strncmp(pc->text,"http://",7)||!strncmp(pc->text,"https://",8)||!strncmp(pc->text,"www.",4))pc->style|=RICH_LINK;
    if(kind==3)pc->style|=RICH_STRIKE;
    pc->latin=latin_piece(pc->text);pc->width=text_width(c,pc->text,size,pc->style&RICH_BOLD?BOLD:REGULAR);}
-  bool ltr=n>0;for(int i=0;i<n;i++)if(!pieces[i].latin)ltr=false;   /* all Latin: left to right */
+  bool ltr=note_ltr;   /* the whole note reads the way its first letter does */
   int indent=kind?20:0,width=b.w-indent;
   if(!n){y+=line_h;continue;}
   /* Wrap into visual lines, then place runs: right to left, with Latin words kept in order. */
@@ -748,11 +831,12 @@ static int rich_text(Canvas *c,Box b,const char *s,int size,Palette p,int ink,bo
     }
     for(int i=first;i<=last;){
      /* A run: one Persian word, or Latin words that read together. */
-     int j=i,rw=pieces[i].width;
-     if(!ltr&&pieces[i].latin)while(j+1<=last&&pieces[j+1].latin){j++;rw+=(pieces[j].space?space:0)+pieces[j].width;}
-     int rx=ltr?x:x-rw,px=rx;
+     int j=i,rw=pieces[i].width;bool inner=pieces[i].latin;
+     if(inner!=ltr)while(j+1<=last&&pieces[j+1].latin==inner){j++;rw+=(pieces[j].space?space:0)+pieces[j].width;}
+     int rx=ltr?x:x-rw,px=inner?rx:rx+rw;   /* Latin words left to right, Persian ones right to left */
      for(int k=i;k<=j;k++){Piece *pc=&pieces[k];
-      if(k>i&&pc->space)px+=space;
+      if(k>i&&pc->space)px+=inner?space:-space;
+      if(!inner)px-=pc->width;
       int color=pc->style&RICH_LINK?p.accent:kind==3?mix_color(ink,p.paper,.45f):ink;
       if(draw){
        type(c,box(px,y,pc->width+2,line_h),pc->text,size,pc->style&RICH_BOLD?BOLD:REGULAR,color,CENTER,false);
@@ -761,8 +845,9 @@ static int rich_text(Canvas *c,Box b,const char *s,int size,Palette p,int ink,bo
       }
       if((pc->style&RICH_LINK)&&rich_hit_count<MAX_RICH_HITS){
        rich_hits[rich_hit_count].at=box(px,y,pc->width,line_h);rich_hits[rich_hit_count].kind=0;rich_hits[rich_hit_count].line=line_no;
-       snprintf(rich_hits[rich_hit_count].url,sizeof(rich_hits[0].url),"%s%s",strncmp(pc->text,"www.",4)?"":"https://",pc->text);rich_hit_count++;}
-      px+=pc->width;
+       const char *u=pc->url[0]?pc->url:pc->text;
+       snprintf(rich_hits[rich_hit_count].url,sizeof(rich_hits[0].url),"%s%s",strncmp(u,"www.",4)?"":"https://",u);rich_hit_count++;}
+      if(inner)px+=pc->width;
      }
      int next=j+1<=last&&pieces[j+1].space?space:0;
      if(ltr)x+=rw+next;else x-=rw+next;
@@ -783,6 +868,7 @@ static void toggle_box(char *text,int line){
 static void plain_note(const char *s,char *out,size_t n){
  size_t w=0;
  for(const char *q=s;*q&&w+1<n;){
+  {const char *we,*u;int ul;const char *past=link_mark(q,&we,&u,&ul);if(past){for(const char *k=q+1;k<we&&w+1<n;k++)out[w++]=*k;q=past;continue;}}
   if(!strncmp(q,"**",2)||!strncmp(q,"__",2)||!strncmp(q,"~~",2)){q+=2;continue;}
   if((q==s||q[-1]=='\n')&&(!strncmp(q,"[ ] ",4)||!strncmp(q,"[x] ",4))){q+=4;continue;}
   out[w++]=*q=='\n'?' ':*q;q++;
@@ -1061,8 +1147,9 @@ static int general_page(unsigned mask,int y){
  switch_row(&y,MOTION_SWITCH,v->reduce_motion?"پس‌زمینهٔ متحرک (کاهش حرکت سیستم روشن است)":"پس‌زمینهٔ متحرک",!v->still&&!v->reduce_motion,!v->reduce_motion);
  y+=16;
  section(&y,"سیستم");
- card(box(MARGIN,y,CONTENT,3*ROW));
+ card(box(MARGIN,y,CONTENT,4*ROW));
  switch_row(&y,LOGIN_SWITCH,"اجرا هنگام ورود به سیستم",v->login,true);rule(y);
+ switch_row(&y,OUTSIDE_SWITCH,"بستن تقویم با کلیک بیرون از آن",v->close_outside,true);rule(y);
  switch_row(&y,ALERT_SWITCH,"اعلان ۱۰ دقیقه پیش از قرار",v->alert,true);rule(y);
 #ifdef __APPLE__
  switch_row(&y,HOTKEY_SWITCH,"باز کردن تقویم با \u202a⌃⌥R\u202c",!v->no_hotkey,true);
@@ -1464,7 +1551,7 @@ static void paint_part(Canvas *c,Palette p,const Part *a,int hover){
   else type(c,b,a->text,a->size,a->bold,role_color(p,a->role),a->align==LEADING&&all_latin(a->text)&&!(a->flags&KEEP_SIDE)?TRAILING:a->align,a->wrap);
   break;
  case GLYPH:fill(c,b,b.h/2,p.tint);type(c,b,a->text,a->size,a->bold,p.accent,CENTER,false);break;
- case DETAILS:details_block(c,b.x,b.y,b.w,planner.details,p,true,b.h);break;
+ case DETAILS:details_quiet=a->flags&1;details_block(c,b.x,b.y,b.w,planner.details,p,true,b.h);details_quiet=false;break;
  case TILE:   /* an app-icon tile: accent square with a white glyph, or a glass square with Doran digits */
   if(a->glyph){fill(c,b,b.w*5/18,p.accent);icon(c,a->glyph,b.x+b.w/2,b.y+b.h/2,p.onAccent,p.accent);}
   else{glass(c,b,b.w*5/18,p);type(c,b,a->text,a->size,SERIF,p.accent,CENTER,false);}
@@ -1615,6 +1702,8 @@ static bool marquee_hover(int x,int y){
  planner.marquee_part=hit;planner.marquee_start=planner.now_ms;planner.marquee=hit>=0;return true;
 }
 /* Whether the window's backdrop moves; the backend then repaints it about 20 times a second. */
+/* The page the calendar reopens on: where it was left (the first-run setup until it is done). */
+static int reopen_page(void){return !planner.onboarded?ONBOARD:planner.page==ONBOARD?MONTH:planner.page;}
 static bool backdrop_moves(void){return !planner.still&&!planner.reduce_motion;}
 static void planner_paint(Canvas *c,Palette p,int hover){
  float moment=backdrop_moves()?(float)(planner.now_ms%3600000)/1000.f:-1;
@@ -1640,16 +1729,20 @@ static void planner_paint(Canvas *c,Palette p,int hover){
   if(planner.paint_fields&&!(a->flags&1)&&value){
    /* The field drawn on the glass: text or placeholder, selection and cursor. */
    bool centred=a->align==CENTER,focused=planner.caret_id==a->id;
+   /* Typed text takes its side from its first letter: Latin from the left, Persian from the right (addresses always from the left). */
+   bool ltr=!centred&&(a->align==TRAILING||starts_latin(value));
    int width=value[0]?text_width(c,value,a->size,a->bold):0;if(width>fb.w)width=fb.w;
-   int start=centred?fb.x+(fb.w-width)/2:fb.x+fb.w-width;
+   int start=centred?fb.x+(fb.w-width)/2:ltr?fb.x:fb.x+fb.w-width;
    if(focused&&planner.select_all&&value[0])fill(c,box(start-3,fb.y+3,width+6,fb.h-6),5,p.tint);
-   if(value[0])type(c,fb,value,a->size,a->bold,p.ink,centred?CENTER:LEADING,false);
-   else if(a->text[0])type(c,fb,a->text,a->size,REGULAR,p.muted,centred?CENTER:LEADING,false);
+   text_direction=centred?0:ltr?1:2;
+   if(value[0])type(c,fb,value,a->size,a->bold,p.ink,centred?CENTER:ltr?TRAILING:LEADING,false);
+   else if(a->text[0])type(c,fb,a->text,a->size,REGULAR,p.muted,centred?CENTER:ltr?TRAILING:LEADING,false);
+   text_direction=0;
    if(focused&&planner.caret_on&&!planner.select_all){
     char prefix[256];int n=planner.caret_byte;if(n<0)n=0;if(n>(int)strlen(value))n=(int)strlen(value);if(n>255)n=255;
     memcpy(prefix,value,n);prefix[n]=0;int pw=n?text_width(c,prefix,a->size,a->bold):0;
     /* Persian fields grow leftwards from the right edge; centred ones are numbers, left to right. */
-    int x=centred?start+pw:(value[0]?start+width-pw:fb.x+fb.w);
+    int x=centred||ltr?start+pw:(value[0]?start+width-pw:fb.x+fb.w);
     if(x<fb.x)x=fb.x;if(x>fb.x+fb.w)x=fb.x+fb.w;
     fill(c,box(x,fb.y+5,2,fb.h-10),1,p.accent);
    }
