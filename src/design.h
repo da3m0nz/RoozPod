@@ -478,6 +478,15 @@ static void weather_icon(Canvas *c,int cx,int cy,int s,int code,bool day,Palette
  }
  image_pixels(c,box(cx-s/2,cy-s/2,s,s),weather_icon_pixels[i],WEATHER_ICON_SIZE,WEATHER_ICON_SIZE);
 }
+/* The weather beside its sign: the icon (`icon` points square) at the left of `b`, then the
+   longest of the wordings (one per line, longest first) that fits beside it. */
+static void weather_group(Canvas *c,Box b,int icon,const char *wordings,int code,bool day,Palette p,int size,int weight){
+ weather_icon(c,b.x+icon/2,b.y+b.h/2,icon,code,day,p);
+ int room=b.w-icon-2;char v[128];
+ for(const char *s=wordings;*s;){const char *e=strchr(s,'\n');size_t l=e?(size_t)(e-s):strlen(s);if(l>=sizeof(v))l=sizeof(v)-1;memcpy(v,s,l);v[l]=0;
+  if(!e||text_width(c,v,size,weight)<=room){type(c,box(b.x+icon+2,b.y,room,b.h),v,size,weight,p.ink,TRAILING,false);return;}
+  s=e+1;}
+}
 /* Temperature in Persian digits, e.g. "۱۸°" or "−۳°". */
 static void degrees(float t,char *out,size_t n){   /* "°" first in the text: in a Persian line it then shows after the number, ۱۲° */
  char raw[16],fa[32];int v=(int)lroundf(t);snprintf(raw,sizeof(raw),"%s%d",v<0?"−":"",v<0?-v:v);persian_text(raw,fa,sizeof(fa));snprintf(out,n,"°%s",fa);
@@ -688,7 +697,7 @@ static int memo_color(int k,bool dark){
  k=k<0||k>3?0:k;return dark?deep[k]:light[k];
 }
 /* Clocks for the hover card, e.g. "تهران ۱۴:۳۵ ـ لندن ۱۱:۰۵", and the weather with its sign; set by the planner. */
-static char hover_clocks[300],hover_weather[160];static int hover_weather_code,hover_weather_day;
+static char hover_clocks[300],hover_weather[240];static int hover_weather_code,hover_weather_day;
 /* Floating card shown while the pointer rests on the tray or menu bar icon. */
 static int hover_page(Canvas *c,const char *data,Palette p,bool draw){
  char buf[RP_TEXT];snprintf(buf,sizeof(buf),"%s",data);
@@ -701,7 +710,7 @@ static int hover_page(Canvas *c,const char *data,Palette p,bool draw){
  /* The Persian date, then the other calendars together on one line, then the clocks. */
  char others[256]="";
  for(int i=1;i<nr;i++){size_t n=strlen(others);snprintf(others+n,sizeof(others)-n,"%s%s",i>1?" ـ ":"",date_value(rows[i]));}
- int y=50+(nr?24:0)+(*others?20:0)+(*hover_clocks?22:0)+(*hover_weather?28:0);
+ int y=50+(nr?24:0)+(*others?20:0)+(*hover_clocks||*hover_weather?22:0);
  if(y<16+72)y=16+72;
  int top=y+14;
  int rest=details_block(c,MARGIN,top+14,CONTENT,data,p,false,420);
@@ -716,9 +725,10 @@ static int hover_page(Canvas *c,const char *data,Palette p,bool draw){
  int ry=50;
  if(nr){type(c,box(104,ry,WIDTH-104-MARGIN,22),date_value(rows[0]),BODY,BOLD,p.ink,LEADING,false);ry+=24;}
  if(*others){type(c,box(104,ry,WIDTH-104-MARGIN,20),others,FOOTNOTE,REGULAR,p.muted,LEADING,false);ry+=20;}
- if(*hover_clocks){type(c,box(104,ry+2,WIDTH-104-MARGIN,20),hover_clocks,FOOTNOTE,BOLD,p.accent,LEADING,false);ry+=22;}
- if(*hover_weather){weather_icon(c,WIDTH-MARGIN-12,ry+14,30,hover_weather_code,hover_weather_day,p);
-  type(c,box(104,ry+2,WIDTH-104-MARGIN-32,24),hover_weather,FOOTNOTE,REGULAR,p.ink,LEADING,false);}
+ if(*hover_clocks)type(c,box(104,ry+2,WIDTH-104-MARGIN,20),hover_clocks,FOOTNOTE,BOLD,p.accent,LEADING,false);
+ if(*hover_weather){   /* opposite the clocks, on the same line */
+  int used=*hover_clocks?text_width(c,hover_clocks,FOOTNOTE,BOLD)+14:0;
+  weather_group(c,box(104,ry,WIDTH-104-MARGIN-used,24),28,hover_weather,hover_weather_code,hover_weather_day,p,FOOTNOTE,REGULAR);}
  if(rest>0){divider(c,MARGIN,top,CONTENT,p.edge);details_block(c,MARGIN,top+14,CONTENT,data,p,true,420);}
  return height;
 }
