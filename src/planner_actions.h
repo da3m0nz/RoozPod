@@ -176,6 +176,7 @@ static void planner_action(Platform p,int id,unsigned mask){
   int k=v->year_grid-1,cal=picker_cal();Date d=from_day(cal,*picker_ref(k));d.y=v->year_base+id-YEAR_FIRST;
   int len=month_length(cal,d.y,d.m);if(d.d>len)d.d=len;int j=to_day(cal,d);if(j)*picker_ref(k)=j;v->year_grid=0;}
  else if(id==WIDGET_SWITCH){v->widget=!v->widget;p.save();if(p.widget)p.widget();}
+ else if(id==WEATHER_ALERT_SWITCH){v->no_weather_alert=!v->no_weather_alert;p.save();}
  else if(id==WEATHER_SWITCH){v->no_weather=!v->no_weather;v->weather_tried=0;p.save();if(p.widget)p.widget();}
  else if(id>=UP_REMIND_FIRST&&id<UP_REMIND_FIRST+300&&id-UP_REMIND_FIRST<up_rows_n){   /* a bell in «پیش رو» */
   int k=id-UP_REMIND_FIRST,r=reminder_for(up_rows[k].j,up_rows[k].title);
@@ -286,6 +287,7 @@ static void planner_tick(Platform p,unsigned mask,time_t now){
   snprintf(raw,sizeof(raw),"ساعت %02d:%02d",t.tm_hour,t.tm_min);persian_text(raw,detail,sizeof(detail));
   p.notify("۱۰ دقیقه تا قرار بعدی",next_title,detail,1);notified=next_start;}
  struct tm t=*localtime(&now);int minute=t.tm_hour*60+t.tm_min;
+ {char title[160],detail[300];if(t.tm_hour>=7&&weather_alert(title,sizeof(title),detail,sizeof(detail)))p.notify("آب‌وهوا",title,detail,0);}   /* from 7 a.m., once a day */
  if(snoozed.at&&now>=snoozed.at){snoozed.at=0;p.notify("یادآور",snoozed.title,snoozed.detail,1);}
  /* Early alerts: an hour or a day before; within the first half hour of that moment. */
  for(int i=0;i<MAX_REMINDERS;i++){Reminder *r=&reminders[i];int lead=r->lead>=0&&r->lead<=2?r->lead:0;if(!lead)continue;

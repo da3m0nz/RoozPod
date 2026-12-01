@@ -106,7 +106,7 @@ static void board_layout(void);
 static int save_plan(void){
  DWORD v=planner.appearance|(planner.alert<<8)|((DWORD)(planner.city&255)<<9)|((DWORD)planner.method<<17)|((DWORD)planner.asr<<20)|((DWORD)planner.prayer_off<<21)|((DWORD)planner.azan<<22)|((DWORD)planner.no_update_check<<23)|((DWORD)planner.board_alpha<<24)|((DWORD)planner.hover_alpha<<26)|((DWORD)planner.no_hotkey<<28)|((DWORD)planner.onboarded<<29)|((DWORD)planner.still<<30)|((DWORD)planner.close_outside<<31);
  DWORD clocks=(DWORD)planner.clock2|((DWORD)planner.clock3<<9)|((DWORD)planner.no_clocks<<18);
- {DWORD wg=(DWORD)planner.widget|((DWORD)planner.no_weather<<1),wx=(DWORD)planner.widget_x,wy=(DWORD)planner.widget_y;   /* the desktop calendar and the weather */
+ {DWORD wg=(DWORD)planner.widget|((DWORD)planner.no_weather<<1)|((DWORD)planner.no_weather_alert<<2),wx=(DWORD)planner.widget_x,wy=(DWORD)planner.widget_y;   /* the desktop calendar and the weather */
   RegSetKeyValueW(HKEY_CURRENT_USER,feed_key,L"Widget",REG_DWORD,&wg,sizeof(wg));RegSetKeyValueW(HKEY_CURRENT_USER,feed_key,L"WidgetX",REG_DWORD,&wx,sizeof(wx));RegSetKeyValueW(HKEY_CURRENT_USER,feed_key,L"WidgetY",REG_DWORD,&wy,sizeof(wy));}
  RegSetKeyValueW(HKEY_CURRENT_USER,feed_key,L"Clocks",REG_DWORD,&clocks,sizeof(clocks));
  DWORD look=(DWORD)planner.theme;RegSetKeyValueW(HKEY_CURRENT_USER,feed_key,L"Theme",REG_DWORD,&look,sizeof(look));
@@ -133,7 +133,7 @@ static void restore_plan(void){
   for(int i=0;i<MAX_MEMOS;i++){memos[i].text[MEMO_TEXT-1]=0;memos[i].color&=3;}}
  planner.theme=(int)setting(feed_key,L"Theme",0)%THEME_COUNT;ui_theme=planner.theme;
  planner.city=(int)setting(feed_key,L"City",(DWORD)planner.city)%CITY_COUNT;planner.prayer_city=(int)setting(feed_key,L"PrayerCity",0)%(CITY_COUNT+1);
- {DWORD wg=setting(feed_key,L"Widget",0);planner.widget=wg&1;planner.no_weather=(wg>>1)&1;planner.widget_x=(int)setting(feed_key,L"WidgetX",0);planner.widget_y=(int)setting(feed_key,L"WidgetY",0);}
+ {DWORD wg=setting(feed_key,L"Widget",0);planner.widget=wg&1;planner.no_weather=(wg>>1)&1;planner.no_weather_alert=(wg>>2)&1;planner.widget_x=(int)setting(feed_key,L"WidgetX",0);planner.widget_y=(int)setting(feed_key,L"WidgetY",0);}
  DWORD clocks=setting(feed_key,L"Clocks",0);planner.clock2=(int)(clocks&511)%(CITY_COUNT+1);planner.clock3=(int)((clocks>>9)&511)%(CITY_COUNT+1);planner.no_clocks=(clocks>>18)&1;
 }
 static int clipboard_text(const char *s){
@@ -335,10 +335,11 @@ static LRESULT CALLBACK widget_proc(HWND w,UINT msg,WPARAM wp,LPARAM lp){
 /* The forecast from Open-Meteo on a worker thread; the answer comes back as WM_APP+9. */
 static bool weather_busy;
 static DWORD WINAPI weather_job(void *arg){
- wchar_t *path=(wchar_t*)arg;enum { LIMIT=64*1024 };char *body=malloc(LIMIT+1);DWORD total=0;bool ok=false;
+ /* arg: the path, after one byte for the kind: 0 the forecast, 1 the air */
+ wchar_t *path=(wchar_t*)arg;int kind=path[0]=='1';path++;enum { LIMIT=64*1024 };char *body=malloc(LIMIT+1);DWORD total=0;bool ok=false;
  HINTERNET session=WinHttpOpen(L"RoozPod/" RP_VERSION_W,WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,NULL,NULL,0);
  if(session&&body){WinHttpSetTimeouts(session,10000,10000,10000,15000);
-  wchar_t host[64];wide(weather_host,host,64);
+  wchar_t host[64];wide(kind?air_host:weather_host,host,64);
   HINTERNET conn=WinHttpConnect(session,host,INTERNET_DEFAULT_HTTPS_PORT,0);
   HINTERNET req=conn?WinHttpOpenRequest(conn,L"GET",path,NULL,WINHTTP_NO_REFERER,WINHTTP_DEFAULT_ACCEPT_TYPES,WINHTTP_FLAG_SECURE):NULL;
   if(req){DWORD features=WINHTTP_DISABLE_COOKIES|WINHTTP_DISABLE_AUTHENTICATION;WinHttpSetOption(req,WINHTTP_OPTION_DISABLE_FEATURE,&features,sizeof(features));}
@@ -348,13 +349,17 @@ static DWORD WINAPI weather_job(void *arg){
   if(req)WinHttpCloseHandle(req);if(conn)WinHttpCloseHandle(conn);}
  if(session)WinHttpCloseHandle(session);
  if(body){if(ok)body[total]=0;else{free(body);body=NULL;}}
- if(!PostMessageW(owner,WM_APP+9,0,(LPARAM)body))free(body);
- free(path);return 0;
+ if(!PostMessageW(owner,WM_APP+9,(WPARAM)kind,(LPARAM)body))free(body);
+ free(path-1);return 0;
 }
 static void fetch_weather(void){
  if(weather_busy||planner.no_weather)return;
- char p[400];weather_request(p,sizeof(p));wchar_t *path=malloc(400*sizeof(wchar_t));if(!path)return;wide(p,path,400);
+ char p[400];weather_request(p,sizeof(p));wchar_t *path=malloc(401*sizeof(wchar_t));if(!path)return;path[0]=L'0';wide(p,path+1,400);
  weather_busy=true;HANDLE worker=CreateThread(NULL,0,weather_job,path,0,NULL);if(worker)CloseHandle(worker);else{weather_busy=false;free(path);}
+}
+static void fetch_air(void){   /* after the forecast: the air quality */
+ char p[400];air_request(p,sizeof(p));wchar_t *path=malloc(401*sizeof(wchar_t));if(!path)return;path[0]=L'1';wide(p,path+1,400);
+ HANDLE worker=CreateThread(NULL,0,weather_job,path,0,NULL);if(worker)CloseHandle(worker);else free(path);
 }
 static void format_memo(int kind);
 static void check_update_now(void);static void install_update(void);
@@ -1163,8 +1168,10 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM wp,LPARAM lp){
  switch(m){
  case WM_APP+2:finish_feed((FeedJob*)lp);refresh(1);return 0;
  case WM_APP+4:fun_arrived((Download*)lp);refresh(1);if(IsWindowVisible(board))board_layout();return 0;
- case WM_APP+9:{char *body=(char*)lp;weather_busy=false;   /* the forecast */
-  if(body&&weather_arrived(body)){refresh(1);if(widget)InvalidateRect(widget,NULL,FALSE);}free(body);return 0;}
+ case WM_APP+9:{char *body=(char*)lp;   /* the forecast (wp 0), then the air (wp 1) */
+  if(!wp){weather_busy=false;if(body&&weather_arrived(body)){fetch_air();refresh(1);if(widget)InvalidateRect(widget,NULL,FALSE);}}
+  else if(body&&air_arrived(body))refresh(1);
+  free(body);return 0;}
  case WM_HOTKEY:if(IsWindowVisible(board)&&anim_dir>=0)hide_board();else open_board(home_page());return 0;
  case WM_APP+3:{char *body=(char*)lp;if(release_checked(body))announce_update(desktop);free(body);if(IsWindowVisible(board))board_layout();return 0;}
  case WM_APP+5:planner.update_progress=(int)wp;if(IsWindowVisible(board))board_layout();return 0;

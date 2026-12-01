@@ -19,15 +19,22 @@ typedef struct {
  int first_day;       /* the day number (core.h) of hi[0] */
  long long when;      /* when it arrived */
  int city;            /* the city it is for (index) */
+ int hours;           /* the next hours: how many, and for each the hour of day, temperature, code, daytime */
+ int hour[24],hcode[24],hday[24];float htemp[24];
+ int aqi;             /* air quality now, US AQI (-1 unknown) */
+ long long aqi_when;
 } Weather;
-static Weather weather;
+static Weather weather={.aqi=-1};
 
 /* The request: host and path for the city's coordinates. */
 static const char *weather_host="api.open-meteo.com";
 static void weather_path(char *out,size_t n,double lat,double lon){
  snprintf(out,n,"/v1/forecast?latitude=%.2f&longitude=%.2f&current=temperature_2m,weather_code,is_day"
-  "&daily=weather_code,temperature_2m_max,temperature_2m_min&timezone=auto&forecast_days=16",lat,lon);
+  "&daily=weather_code,temperature_2m_max,temperature_2m_min&hourly=temperature_2m,weather_code,is_day&forecast_hours=24&timezone=auto&forecast_days=16",lat,lon);
 }
+/* Air quality: a second, free Open-Meteo service. */
+static const char *air_host="air-quality-api.open-meteo.com";
+static void air_path(char *out,size_t n,double lat,double lon){snprintf(out,n,"/v1/air-quality?latitude=%.2f&longitude=%.2f&current=us_aqi",lat,lon);}
 /* A number after "key": inside the object that starts at `from`. */
 static bool json_number(const char *from,const char *key,float *out){
  char pat[64];snprintf(pat,sizeof(pat),"\"%s\":",key);const char *p=strstr(from,pat);if(!p)return false;
@@ -52,8 +59,22 @@ static bool weather_parse(const char *json,Weather *w){
  for(int i=0;i<WEATHER_DAYS;i++)codes[i]=hi[i]=lo[i]=-999;
  if(json_array(daily,"weather_code",codes,WEATHER_DAYS)<1||json_array(daily,"temperature_2m_max",hi,WEATHER_DAYS)<1||json_array(daily,"temperature_2m_min",lo,WEATHER_DAYS)<1)return false;
  for(int i=0;i<WEATHER_DAYS;i++){n.dcode[i]=(int)codes[i];n.hi[i]=hi[i];n.lo[i]=lo[i];}
+ /* The next hours: the hour of day from each time ("2026-12-01T15:00"), then its temperature, sky and daytime. */
+ const char *hourly=strstr(json,"\"hourly\":{");n.hours=0;
+ if(hourly){float t[24],c[24],d[24];int nt=json_array(hourly,"temperature_2m",t,24),nc=json_array(hourly,"weather_code",c,24),nd=json_array(hourly,"is_day",d,24);
+  const char *tm=strstr(hourly,"\"time\":[");int k=0;
+  if(tm)for(const char *q=tm+8;*q&&*q!=']'&&k<24;q++)if(*q=='T'&&q[1]>='0'&&q[1]<='9'){n.hour[k++]=(q[1]-'0')*10+(q[2]-'0');}
+  int m=nt<nc?nt:nc;if(k<m)m=k;
+  for(int i=0;i<m;i++){n.htemp[i]=t[i];n.hcode[i]=(int)c[i];n.hday[i]=i<nd?(int)d[i]:1;}n.hours=m;}
  n.ok=true;*w=n;return true;
 }
+static bool air_parse(const char *json,Weather *w){
+ const char *cur=json?strstr(json,"\"current\":{"):NULL;float v;if(!cur||!json_number(cur,"us_aqi",&v))return false;
+ w->aqi=(int)v;return true;
+}
+/* Air quality in words, and its colour. */
+static const char *aqi_words(int a){return a<=50?"پاک":a<=100?"قابل قبول":a<=150?"ناسالم برای حساس‌ها":a<=200?"ناسالم":a<=300?"بسیار ناسالم":"خطرناک";}
+static int aqi_color(int a){return a<=50?0x3fb950:a<=100?0xd6a01d:a<=150?0xf0883e:a<=200?0xe5534b:a<=300?0xa371f7:0x8b1a3a;}
 /* The kind of sky for a WMO code: 0 clear, 1 partly cloudy, 2 cloudy, 3 fog, 4 rain, 5 snow, 6 thunder. */
 static int weather_kind(int code){
  if(code<=1)return 0;if(code==2)return 1;if(code==3)return 2;if(code==45||code==48)return 3;

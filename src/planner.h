@@ -11,7 +11,7 @@
 #include "cities.h"
 
 enum { MONTH, UPCOMING, SEARCH, NOTES, MEMOS, CONVERT, GENERAL, CALENDARS, EVENTS, FEEDS, PRAYER, CITIES, FUN, ONBOARD, THEMES, PAGE_COUNT };
-enum { TEXT, BUTTON, EDIT, CARD, RULE, DAY, SWITCH, TRACK, DETAILS, GLYPH, WHEEL, TILE, DOTS, THUMB, WEATHER };
+enum { TEXT, BUTTON, EDIT, CARD, RULE, DAY, SWITCH, TRACK, DETAILS, GLYPH, WHEEL, TILE, DOTS, THUMB, WEATHER, HOURS, FORECAST };
 enum { PLAIN, PROMINENT, TINTED, LINK, DANGER, SEGMENT, NAV_ROW, ICON_BUTTON };
 enum { INK, MUTED, ACCENT, RED, FAINT };
 
@@ -30,7 +30,7 @@ enum {
  MEMO_FORMAT_FIRST=282,   /* 6: bold, underline, strike, list, checklist, link */
  MEMO_PIN_FIRST=500, MEMO_EDIT_FIRST=530, MEMO_DELETE_FIRST=560, THEME_FIRST_ID=586, OPEN_THEMES=594, OPEN_LOCATION=595, TODAY_NOTE=596, CHECK_UPDATE=597, INSTALL_UPDATE=598, LATER_UPDATE=599, MOTION_SWITCH=600, TIME_WHEEL=601,   /* 601 the hour, 602 the minutes of a new reminder */
  DETAILS_MORE=603, OUTSIDE_SWITCH=604, LINK_APPLY=605, LINK_CANCEL=606, YEAR_PREV=607, YEAR_NEXT=608, YEAR_CLOSE=609, YEAR_FIRST=610,   /* 610–619: the years in the grid */
- WIDGET_SWITCH=620, WEATHER_SWITCH=621,
+ WIDGET_SWITCH=620, WEATHER_SWITCH=621, WEATHER_ALERT_SWITCH=622,
  THEME_FIRST=40, COPY_CAL_FIRST=44, REPEAT_FIRST=48, SOURCE_FIRST=52,
  DAY_FIRST=60, OPTION_FIRST=100, DELETE_FIRST=130, METHOD_FIRST=200, ASR_FIRST=210, CITY_FIRST=1000, ACTION_LIMIT=1400
 };
@@ -70,6 +70,8 @@ typedef struct {
  int year_grid,year_base;
  int widget,widget_x,widget_y;   /* the small calendar on the desktop, and where it was left (0, 0 not placed yet) */
  int no_weather;          /* the weather is not fetched or shown */
+ int no_weather_alert;    /* no notice of rain, snow, storms, frost or bad air */
+ int weather_alerted;     /* the day the last weather notice was given */
  long long weather_tried; /* when the forecast was last asked for */  /* a date picker's years shown as a grid (picker + 1, 0 none), from this year, ten at a time */           /* the note editor asks for a link's address */       /* the window closes on a click elsewhere (otherwise it stays, and closes itself after 90 s away) */
  int confirm_id;          /* a delete button pressed once: it now asks «حذف؟» and a second press deletes */
  bool reduce_motion;      /* the system asks for less motion (set by the backend) */
@@ -451,6 +453,8 @@ static int day_has_reminder(int j){
  for(int i=0;i<MAX_REMINDERS;i++)if(reminder_matches(&reminders[i],j))return 1;return 0;
 }
 static bool weather_for(int j,char *temp,size_t tn,char *line,size_t ln,int *code,int *day);
+static void paint_hours(Canvas *c,Box b,Palette p);
+static void paint_forecast(Canvas *c,Box b,Palette p,int from);
 static int month_page(unsigned mask,int y){
  Planner *v=&planner;
  Date d=from_day(PERSIAN,v->day);
@@ -529,6 +533,8 @@ static int month_page(unsigned mask,int y){
   if(has){   /* at the left, beside the title and the dates */
    Part *w=add(WEATHER,0,box(MARGIN+INSET-2,head_top-2+(52-46)/2,136,46));   /* centred on the title and dates (52 points) */snprintf(w->text,sizeof(w->text),"%s\n%s",temp,line);w->glyph=code;w->on=day;}
   if(*others||has)y+=24;}
+ if(v->day==now&&!v->no_weather&&weather.ok&&weather.city==v->city&&weather.hours>=6){   /* today: the next hours and the air, from the details' room */
+  y+=4;rule(y);y+=6;add(HOURS,0,box(MARGIN+INSET,y,CONTENT-2*INSET,58));y+=62;weather_row=72;}
  /* The details have a fixed room, so the card (and the window) keep one height from day to day;
     a longer day shows «بیشتر» to open the rest. */
  enum { DETAILS_ROOM=290 };
@@ -584,6 +590,8 @@ static int upcoming_page(unsigned mask,int y){
  static const char *kinds[]={"همه","رویدادها","سینما","تلویزیون","بازی","موسیقی"};
  segmented(box(MARGIN,y,CONTENT,30),UP_FILTER_FIRST,6,kinds,v->up_filter);
  y+=44;
+ {bool any=false;for(int j=from;j<=to;j++){char t[32],l[160];int c,d;if(weather_for(j,t,sizeof(t),l,sizeof(l),&c,&d))any=true;}
+  if(any){card(box(MARGIN,y,CONTENT,96));add(FORECAST,0,box(MARGIN+8,y+6,CONTENT-16,84));y+=108;}}   /* the week's weather */
  static const unsigned filters[]={FUN_ALL,FUN_TECH|FUN_SHOWS|FUN_SPORTS,FUN_FILMS,FUN_SERIES,FUN_GAMES,FUN_MUSIC};
  unsigned want=mask&filters[v->up_filter<0||v->up_filter>5?0:v->up_filter];
  if(!(mask&FUN_ALL)||!want){
@@ -1222,9 +1230,10 @@ static int general_page(unsigned mask,int y){
  nav_value_row(&y,OPEN_PRAYER,"اوقات شرعی",current_city()->fa);
  y+=16;
  section(&y,"ویجت و آب‌وهوا");
- card(box(MARGIN,y,CONTENT,2*ROW));
+ card(box(MARGIN,y,CONTENT,3*ROW));
  switch_row(&y,WIDGET_SWITCH,"تقویم کوچک روی دسکتاپ",v->widget,true);rule(y);
- switch_row(&y,WEATHER_SWITCH,"آب‌وهوای شهر شما",!v->no_weather,true);
+ switch_row(&y,WEATHER_SWITCH,"آب‌وهوای شهر شما",!v->no_weather,true);rule(y);
+ switch_row(&y,WEATHER_ALERT_SWITCH,"اعلان باران، برف، یخبندان و هوای ناسالم",!v->no_weather&&!v->no_weather_alert,!v->no_weather);
  {char note[300],raw[300];
   if(v->no_weather)snprintf(note,sizeof(note),"خاموش است؛ چیزی فرستاده نمی‌شود.");
   else if(weather.ok&&weather.city==v->city){char t[32];degrees(weather.temp,t,sizeof(t));snprintf(raw,sizeof(raw),"اکنون در %s: %s %s ـ از Open-Meteo.com؛ فقط مختصات شهر فرستاده می‌شود.",home_city()->fa,t,weather_words(weather.code));persian_text(raw,note,sizeof(note));}
@@ -1607,6 +1616,8 @@ static void paint_part(Canvas *c,Palette p,const Part *a,int hover){
   break;
  case WEATHER:{char temp[32];const char *nl=strchr(a->text,'\n');size_t l=nl?(size_t)(nl-a->text):0;if(l>=sizeof(temp))l=sizeof(temp)-1;memcpy(temp,a->text,l);temp[l]=0;
   weather_block(c,b,temp,nl?nl+1:"",a->glyph,a->on,p);break;}
+ case HOURS:paint_hours(c,b,p);break;
+ case FORECAST:paint_forecast(c,b,p,planner.up_start);break;
  case GLYPH:fill(c,b,b.h/2,p.tint);type(c,b,a->text,a->size,a->bold,p.accent,CENTER,false);break;
  case DETAILS:details_quiet=a->flags&1;details_block(c,b.x,b.y,b.w,planner.details,p,true,b.h);details_quiet=false;break;
  case TILE:   /* an app-icon tile: accent square with a white glyph, or a glass square with Doran digits */
@@ -1770,6 +1781,44 @@ static bool weather_for(int j,char *temp,size_t tn,char *line,size_t ln,int *cod
  temperature(t,temp,tn);snprintf(line,ln,"%s، %s",home_city()->fa,weather_words(*code));
  return true;
 }
+/* The next hours, every three, from now (right) onwards, and the air quality at the left. */
+static void paint_hours(Canvas *c,Box b,Palette p){
+ int air=weather.aqi>=0&&(long long)time(NULL)-weather.aqi_when<3*3600?100:0,slots=6,w=(b.w-air)/slots;
+ for(int k=0;k<slots;k++){int i=k*3;if(i>=weather.hours)break;int x=b.x+b.w-(k+1)*w;
+  char label[16],raw[8],t[32];if(!k)snprintf(label,sizeof(label),"اکنون");else{snprintf(raw,sizeof(raw),"%d",weather.hour[i]);persian_text(raw,label,sizeof(label));}
+  type(c,box(x,b.y,w,16),label,CAPTION,REGULAR,p.muted,CENTER,false);
+  weather_icon(c,x+w/2,b.y+30,30,weather.hcode[i],weather.hday[i],p);
+  temperature(weather.htemp[i],t,sizeof(t));text_direction=1;type(c,box(x,b.y+42,w,16),t,FOOTNOTE,BOLD,p.ink,CENTER,false);text_direction=0;}
+ if(air){char n[16],raw[8];snprintf(raw,sizeof(raw),"%d",weather.aqi);persian_text(raw,n,sizeof(n));
+  type(c,box(b.x,b.y,air,16),"کیفیت هوا",CAPTION,REGULAR,p.muted,CENTER,false);
+  text_direction=1;type(c,box(b.x,b.y+16,air,24),n,TITLE,BOLD,aqi_color(weather.aqi),CENTER,false);text_direction=0;
+  type(c,box(b.x,b.y+40,air,18),aqi_words(weather.aqi),CAPTION,BOLD,aqi_color(weather.aqi),CENTER,false);}
+}
+/* The week of «پیش رو»: each day's weekday, sky, high and low. */
+static void paint_forecast(Canvas *c,Box b,Palette p,int from){
+ static const char *wd[]={"ش","ی","د","س","چ","پ","ج"};int w=b.w/7;
+ for(int k=0;k<7;k++){int j=from+k,x=b.x+b.w-(k+1)*w,i=j-weather.first_day;
+  type(c,box(x,b.y,w,18),wd[(j+2)%7],CAPTION,BOLD,j==today()?p.accent:p.muted,CENTER,false);
+  if(!weather.ok||weather.city!=planner.city||i<0||i>=WEATHER_DAYS||weather.hi[i]<-900){type(c,box(x,b.y+24,w,30),"–",BODY,REGULAR,p.faint,CENTER,false);continue;}
+  weather_icon(c,x+w/2,b.y+36,34,weather.dcode[i],1,p);
+  char hi[32],lo[32];temperature(weather.hi[i],hi,sizeof(hi));temperature(weather.lo[i],lo,sizeof(lo));
+  text_direction=1;type(c,box(x,b.y+54,w,16),hi,FOOTNOTE,BOLD,p.ink,CENTER,false);type(c,box(x,b.y+69,w,15),lo,CAPTION,REGULAR,p.muted,CENTER,false);text_direction=0;}
+}
+/* A notice once a day: rain, snow or a storm tomorrow, frost tonight, or unhealthy air today. */
+static bool weather_alert(char *title,size_t tn,char *detail,size_t dn){
+ if(planner.no_weather||planner.no_weather_alert||!weather.ok||weather.city!=planner.city||planner.weather_alerted==today())return false;
+ int i=today()+1-weather.first_day;title[0]=0;
+ if(i>=0&&i<WEATHER_DAYS&&weather.hi[i]>-900){int k=weather_kind(weather.dcode[i]);
+  if(k==4)snprintf(title,tn,"فردا باران می‌بارد");else if(k==5)snprintf(title,tn,"فردا برف می‌بارد");else if(k==6)snprintf(title,tn,"فردا رعد و برق و رگبار");
+  else if(weather.lo[i]<=0)snprintf(title,tn,"فردا یخبندان است");
+  if(*title){char hi[32],lo[32],raw[200];degrees(weather.hi[i],hi,sizeof(hi));degrees(weather.lo[i],lo,sizeof(lo));
+   snprintf(raw,sizeof(raw),"%s ـ %s ـ بیشینه %s کمینه %s",home_city()->fa,weather_words(weather.dcode[i]),hi,lo);snprintf(detail,dn,"%s",raw);}}
+ if(!*title&&weather.aqi>150&&(long long)time(NULL)-weather.aqi_when<3*3600){char raw[200],n[16],r2[8];snprintf(r2,sizeof(r2),"%d",weather.aqi);persian_text(r2,n,sizeof(n));
+  snprintf(title,tn,"هوای امروز %s است",aqi_words(weather.aqi));snprintf(raw,sizeof(raw),"%s ـ شاخص کیفیت هوا %s",home_city()->fa,n);snprintf(detail,dn,"%s",raw);}
+ if(!*title)return false;planner.weather_alerted=today();return true;
+}
+static void air_request(char *path,size_t n){const City *c=home_city();air_path(path,n,c->lat,c->lon);}
+static bool air_arrived(const char *json){if(!air_parse(json,&weather))return false;weather.aqi_when=(long long)time(NULL);return true;}
 /* Whether to ask for the forecast: none yet, another city, or older than half an hour (and not asked in the last ten minutes). */
 static bool weather_due(void){
  if(planner.no_weather)return false;long long now=(long long)time(NULL);

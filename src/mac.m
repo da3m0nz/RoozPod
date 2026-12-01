@@ -99,7 +99,7 @@ static int save_plan(void){
  NSUserDefaults *d=NSUserDefaults.standardUserDefaults;[d setInteger:planner.appearance forKey:@"appearance"];[d setBool:planner.alert forKey:@"meetingAlert"];
  [d setInteger:planner.city forKey:@"prayerCity"];[d setInteger:planner.method forKey:@"prayerMethod"];[d setInteger:planner.asr forKey:@"prayerAsr"];
  [d setBool:planner.prayer_off forKey:@"prayerHidden"];[d setBool:planner.azan forKey:@"prayerNotice"];[d setBool:planner.no_update_check forKey:@"noUpdateCheck"];
- [d setInteger:planner.board_alpha forKey:@"boardOpacity"];[d setInteger:planner.hover_alpha forKey:@"hoverOpacity"];[d setBool:planner.no_hotkey forKey:@"noHotkey"];[d setBool:planner.onboarded forKey:@"onboarded"];[d setBool:planner.still forKey:@"stillBackdrop"];[d setBool:planner.close_outside forKey:@"closeOutside"];[d setBool:planner.widget forKey:@"desktopCalendar"];[d setBool:planner.no_weather forKey:@"noWeather"];[d setInteger:planner.widget_x forKey:@"desktopCalendarX"];[d setInteger:planner.widget_y forKey:@"desktopCalendarY"];[d setInteger:planner.clock2 forKey:@"clock2"];[d setInteger:planner.clock3 forKey:@"clock3"];[d setBool:planner.no_clocks forKey:@"hideClocks"];[d setInteger:planner.theme forKey:@"theme"];[d setInteger:planner.prayer_city forKey:@"prayerTimesCity"];
+ [d setInteger:planner.board_alpha forKey:@"boardOpacity"];[d setInteger:planner.hover_alpha forKey:@"hoverOpacity"];[d setBool:planner.no_hotkey forKey:@"noHotkey"];[d setBool:planner.onboarded forKey:@"onboarded"];[d setBool:planner.still forKey:@"stillBackdrop"];[d setBool:planner.close_outside forKey:@"closeOutside"];[d setBool:planner.widget forKey:@"desktopCalendar"];[d setBool:planner.no_weather forKey:@"noWeather"];[d setBool:planner.no_weather_alert forKey:@"noWeatherAlert"];[d setInteger:planner.widget_x forKey:@"desktopCalendarX"];[d setInteger:planner.widget_y forKey:@"desktopCalendarY"];[d setInteger:planner.clock2 forKey:@"clock2"];[d setInteger:planner.clock3 forKey:@"clock3"];[d setBool:planner.no_clocks forKey:@"hideClocks"];[d setInteger:planner.theme forKey:@"theme"];[d setInteger:planner.prayer_city forKey:@"prayerTimesCity"];
  [d setObject:[NSData dataWithBytes:reminders length:sizeof(reminders)] forKey:@"localReminders"];[d setObject:[NSData dataWithBytes:memos length:sizeof(memos)] forKey:@"notes"];return [d synchronize];
 }
 static void restore_plan(void){
@@ -110,7 +110,7 @@ static void restore_plan(void){
  {NSNumber *file=[NSFileManager.defaultManager attributesOfItemAtPath:NSBundle.mainBundle.executablePath error:nil][NSFileSystemFileNumber];   /* the setup again after each install */
   long long now=file.longLongValue;if(now&&[d objectForKey:@"installedCopy"]&&[d integerForKey:@"installedCopy"]!=now)planner.onboarded=0;
   if(now&&!planner.onboarded)[d setInteger:(NSInteger)now forKey:@"installedCopy"];if(now&&![d objectForKey:@"installedCopy"])[d setInteger:(NSInteger)now forKey:@"installedCopy"];}
- planner.still=[d boolForKey:@"stillBackdrop"];planner.close_outside=[d boolForKey:@"closeOutside"];planner.widget=[d boolForKey:@"desktopCalendar"];planner.no_weather=[d boolForKey:@"noWeather"];planner.widget_x=(int)[d integerForKey:@"desktopCalendarX"];planner.widget_y=(int)[d integerForKey:@"desktopCalendarY"];planner.clock2=(int)MAX(0,[d integerForKey:@"clock2"])%(CITY_COUNT+1);planner.clock3=(int)MAX(0,[d integerForKey:@"clock3"])%(CITY_COUNT+1);planner.no_clocks=[d boolForKey:@"hideClocks"];planner.theme=(int)MAX(0,[d integerForKey:@"theme"])%THEME_COUNT;ui_theme=planner.theme;planner.prayer_city=(int)MAX(0,[d integerForKey:@"prayerTimesCity"])%(CITY_COUNT+1);
+ planner.still=[d boolForKey:@"stillBackdrop"];planner.close_outside=[d boolForKey:@"closeOutside"];planner.widget=[d boolForKey:@"desktopCalendar"];planner.no_weather=[d boolForKey:@"noWeather"];planner.no_weather_alert=[d boolForKey:@"noWeatherAlert"];planner.widget_x=(int)[d integerForKey:@"desktopCalendarX"];planner.widget_y=(int)[d integerForKey:@"desktopCalendarY"];planner.clock2=(int)MAX(0,[d integerForKey:@"clock2"])%(CITY_COUNT+1);planner.clock3=(int)MAX(0,[d integerForKey:@"clock3"])%(CITY_COUNT+1);planner.no_clocks=[d boolForKey:@"hideClocks"];planner.theme=(int)MAX(0,[d integerForKey:@"theme"])%THEME_COUNT;ui_theme=planner.theme;planner.prayer_city=(int)MAX(0,[d integerForKey:@"prayerTimesCity"])%(CITY_COUNT+1);
  planner.login=[NSFileManager.defaultManager fileExistsAtPath:login_file().path];
  NSData *data=[d dataForKey:@"localReminders"];if(data.length==sizeof(reminders))memcpy(reminders,data.bytes,sizeof(reminders));
  reminders_loaded();
@@ -380,6 +380,14 @@ static void sync_widget(void){
 /* ---------- weather ---------- */
 /* The forecast from Open-Meteo; the answer is read on the main thread. */
 static BOOL weather_busy;
+static void fetch_air(void){   /* after the forecast: the air quality */
+ char path[400];air_request(path,sizeof(path));
+ NSURL *url=[NSURL URLWithString:[NSString stringWithFormat:@"https://%s%s",air_host,path]];if(!url)return;
+ [[NSURLSession.sharedSession dataTaskWithURL:url completionHandler:^(NSData *data,NSURLResponse *r,NSError *error){
+  NSString *body=!error&&[(NSHTTPURLResponse*)r statusCode]==200&&data?[[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding]:nil;
+  dispatch_async(dispatch_get_main_queue(),^{if(body&&air_arrived(body.UTF8String?:""))[(id)NSApp.delegate performSelector:NSSelectorFromString(@"funArrived")];});
+ }] resume];
+}
 static void fetch_weather(void){
  if(weather_busy||planner.no_weather)return;
  char path[400];weather_request(path,sizeof(path));
@@ -388,7 +396,7 @@ static void fetch_weather(void){
  [[NSURLSession.sharedSession dataTaskWithURL:url completionHandler:^(NSData *data,NSURLResponse *r,NSError *error){
   NSString *body=!error&&[(NSHTTPURLResponse*)r statusCode]==200&&data?[[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding]:nil;
   dispatch_async(dispatch_get_main_queue(),^{weather_busy=NO;
-   if(body&&weather_arrived(body.UTF8String?:"")){sync_widget();[(id)NSApp.delegate performSelector:NSSelectorFromString(@"funArrived")];}});
+   if(body&&weather_arrived(body.UTF8String?:"")){fetch_air();sync_widget();[(id)NSApp.delegate performSelector:NSSelectorFromString(@"funArrived")];}});
  }] resume];
 }
 static Platform desktop={save_plan,startup,clipboard_text,notify_user,set_mask,save_feeds,open_url,quit_app,apply_hotkey,export_text,import_text,fetch_fun,sync_stickies,format_memo,check_update_now,install_update,sync_widget,fetch_weather};
