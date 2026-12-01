@@ -31,7 +31,7 @@ enum {
  MEMO_PIN_FIRST=500, MEMO_EDIT_FIRST=530, MEMO_DELETE_FIRST=560, THEME_FIRST_ID=586, OPEN_THEMES=594, OPEN_LOCATION=595, TODAY_NOTE=596, CHECK_UPDATE=597, INSTALL_UPDATE=598, LATER_UPDATE=599, MOTION_SWITCH=600, TIME_WHEEL=601,   /* 601 the hour, 602 the minutes of a new reminder */
  DETAILS_MORE=603, OUTSIDE_SWITCH=604, LINK_APPLY=605, LINK_CANCEL=606, YEAR_PREV=607, YEAR_NEXT=608, YEAR_CLOSE=609, YEAR_FIRST=610,   /* 610–619: the years in the grid */
  WIDGET_SWITCH=620, WEATHER_SWITCH=621, WEATHER_ALERT_SWITCH=622,
- VIEW_FIRST=650, WEEK_DAY_FIRST=652, CAL_ADD_FIRST=400, REPEAT2_FIRST=470, MEMO_DAY_SWITCH=476, SYNC_SWITCH=477, SYNC_FOLDER=478, NOTE_FOUND_FIRST=480,   /* 480–503: a note found by search */   /* 400–463: a reminder into another calendar */   /* «ماه» / «هفته»; 652–658 the days of the week view */
+ VIEW_FIRST=650, WEEK_DAY_FIRST=652, CAL_ADD_FIRST=400, REPEAT2_FIRST=470, MEMO_DAY_SWITCH=476, SYNC_SWITCH=477, SYNC_FOLDER=478, MODE2_FIRST=680,   /* 680–683: the converter's tabs */ NOTE_FOUND_FIRST=480,   /* 480–503: a note found by search */   /* 400–463: a reminder into another calendar */   /* «ماه» / «هفته»; 652–658 the days of the week view */
  THEME_FIRST=40, COPY_CAL_FIRST=44, REPEAT_FIRST=48, SOURCE_FIRST=52,
  DAY_FIRST=60, OPTION_FIRST=100, DELETE_FIRST=130, METHOD_FIRST=200, ASR_FIRST=210, CITY_FIRST=1000, ACTION_LIMIT=1400
 };
@@ -466,6 +466,7 @@ static int day_has_reminder(int j){
 static int icon_mark(unsigned mask){int j=today();if((mask&128)&&day_holiday(j)==1&&(j+2)%7!=6)return 0xe5484d;if(day_has_reminder(j))return 0x3b82f6;return 0;}
 static bool weather_for(int j,char *temp,size_t tn,char *line,size_t ln,int *code,int *day);
 static void paint_hours(Canvas *c,Box b,Palette p);
+static const char *history_of(int j);
 static void paint_forecast(Canvas *c,Box b,Palette p,int from);
 static int month_page(unsigned mask,int y){
  Planner *v=&planner;
@@ -544,6 +545,10 @@ static int month_page(unsigned mask,int y){
  unsigned all=mask;mask&=~(unsigned)FUN_ALL;   /* the day's releases are one line here; the lists are in «پیش رو» */
  if(v->day==now)day_snapshot_core(mask,v->details);else summary(v->day,mask,v->details);
  {char block[1200];prayer_block(v->day,0,block,sizeof(block));insert_before_sky(v->details,block);}
+ {const char *past=history_of(v->day);   /* this day in history */
+  if(past&&*past){char block[1600];size_t w=(size_t)snprintf(block,sizeof(block),"# امروز در تاریخ\n");
+   char copy[1400];snprintf(copy,sizeof(copy),"%s",past);for(char *l=strtok(copy,"\n");l;l=strtok(NULL,"\n")){int len=snprintf(block+w,sizeof(block)-w,"• %s\n",l);if(len<0||w+(size_t)len>=sizeof(block))break;w+=(size_t)len;}
+   insert_before_sky(v->details,block);}}
  {char block[1200];size_t w=0;block[0]=0;   /* the notes put on this day */
   for(int i=0;i<MAX_MEMOS;i++)if(memos[i].text[0]&&memo_day[i]==v->day){char plain[MEMO_TEXT],shown[200];plain_note(memos[i].text,plain,sizeof(plain));memo_excerpt(plain,shown,sizeof(shown),140);
    int len=snprintf(block+w,sizeof(block)-w,"%s• %s\n",w?"":"# یادداشت‌ها\n",shown);if(len>0&&w+(size_t)len<sizeof(block))w+=(size_t)len;}
@@ -1184,6 +1189,38 @@ static int age_section(int y){
 }
 
 /* Distance between two dates: days, weeks, and years-months-days (an age). */
+/* «ساعت جهانی»: a time in your city, at the same moment in the clocks' cities and a few others. */
+static long long days_from_civil(int y,int m,int d){y-=m<=2;long long era=(y>=0?y:y-399)/400;unsigned yoe=(unsigned)(y-era*400),doy=(153*(m+(m>2?-3:9))+2)/5+d-1,doe=yoe*365+yoe/4-yoe/100+doy;return era*146097+(long long)doe-719468;}
+static int world_time_section(int y){
+ Planner *v=&planner;const City *home=home_city();
+ {char raw[160],fa[200];snprintf(raw,sizeof(raw),"ساعت در %s",home->fa);persian_text(raw,fa,sizeof(fa));section(&y,fa);}
+ {int th=WHEEL_ROW*WHEEL_ROWS+8,cw=56;int top=y;card(box(MARGIN,y,CONTENT,th+8));
+  int x=MARGIN+(CONTENT-(2*cw+24))/2,wy=y+8;add(TRACK,0,box(x-4,wy+WHEEL_ROW*(WHEEL_ROWS/2),2*cw+24+8,WHEEL_ROW));
+  int m=note_minutes();char hh[16],mm[16],raw[8];snprintf(raw,sizeof(raw),"%02d",m/60);persian_text(raw,hh,sizeof(hh));snprintf(raw,sizeof(raw),"%02d",m%60);persian_text(raw,mm,sizeof(mm));
+  Part *h=add(WHEEL,TIME_WHEEL,box(x,wy,cw,WHEEL_ROW*WHEEL_ROWS));snprintf(h->text,sizeof(h->text),"ساعت: %s",hh);
+  text(box(x+cw,wy+WHEEL_ROW,24,WHEEL_ROW),":",BODY,BOLD,INK,CENTER);
+  Part *mi=add(WHEEL,TIME_WHEEL+1,box(x+cw+24,wy,cw,WHEEL_ROW*WHEEL_ROWS));snprintf(mi->text,sizeof(mi->text),"دقیقه: %s",mm);
+  y=top+th+8+16;}
+ /* The moment, in UTC: today in your city at that time. */
+ Date g=from_day(GREGORIAN,today());time_t now=time(NULL);
+ time_t at=(time_t)(days_from_civil(g.y,g.m,g.d)*86400LL+note_minutes()*60LL-city_offset(home,now)*60LL);
+ static const char *others[]={"London","Paris","Berlin","Istanbul","Dubai","Moscow","New York","Toronto","Los Angeles","Tokyo","Beijing","Sydney"};
+ int list[16],n=0;
+ for(int k=0;k<2;k++){int c=k?v->clock3:v->clock2;if(c>0&&c<=CITY_COUNT&&&cities[c-1]!=home)list[n++]=c-1;}
+ for(int k=0;k<12&&n<12;k++)for(int c=0;c<CITY_COUNT;c++)if(!strcmp(cities[c].en,others[k])&&&cities[c]!=home){bool dup=false;for(int i=0;i<n;i++)if(list[i]==c)dup=true;if(!dup)list[n++]=c;break;}
+ card(box(MARGIN,y,CONTENT,n*36));
+ for(int i=0;i<n;i++){const City *c=&cities[list[i]];time_t local=at+city_offset(c,at)*60;struct tm t=*gmtime(&local);
+  long long day=(long long)(local>=0?local/86400:(local-86399)/86400),base=days_from_civil(g.y,g.m,g.d);
+  char raw[32],fa[64],when[64]="";snprintf(raw,sizeof(raw),"%02d:%02d",t.tm_hour,t.tm_min);persian_text(raw,fa,sizeof(fa));
+  if(day<base)snprintf(when,sizeof(when),"دیروز");else if(day>base)snprintf(when,sizeof(when),"فردا");
+  if(i)rule(y);
+  text(box(WIDTH-MARGIN-INSET-200,y,200,36),c->fa,BODY,REGULAR,INK,LEADING);
+  text(box(MARGIN+INSET,y,90,36),fa,BODY,BOLD,ACCENT,TRAILING);
+  if(*when)text(box(MARGIN+INSET+94,y,60,36),when,CAPTION,REGULAR,MUTED,TRAILING);
+  y+=36;}
+ text(box(MARGIN,y+8,CONTENT,20),"ساعت دوم و سوم تنظیمات اول می‌آیند؛ شهرتان را در «موقعیت» عوض کنید.",CAPTION,REGULAR,MUTED,CENTER);
+ return y+30;
+}
 static int distance_section(int y){
  Planner *v=&planner;
  picker_card(&y,0);y+=12;
@@ -1201,23 +1238,28 @@ static int distance_section(int y){
   for(int i=0;i<3;i++)if(parts[i]){size_t l=strlen(s);snprintf(s+l,n-l,"%s%d %s",shown?(i==last?" و ":"، "):"",parts[i],units[i]);shown++;}
   if(!shown)snprintf(s,n,"همان روز");}
  for(int i=0;i<3;i++)persian_text(raw[i],fa[i],sizeof(fa[i]));
+ /* Working days: from the day after the first to the second, without Fridays and official holidays. */
+ char work_fa[120];{int lo=a<b?a:b,hi=a<b?b:a,n=0;for(int j=lo+1;j<=hi&&j<lo+20000;j++)if((j+2)%7!=6&&day_holiday(j)!=1)n++;char r[64];snprintf(r,sizeof(r),"%d روز",n);persian_text(r,work_fa,sizeof(work_fa));}
  static const char *labels[]={"فاصله","به هفته","به سال و ماه"};
- card(box(MARGIN,y,CONTENT,3*ROW));
+ card(box(MARGIN,y,CONTENT,4*ROW));
  for(int i=0;i<3;i++){
   if(i)rule(y);
   text(box(WIDTH-MARGIN-INSET-100,y,100,ROW),labels[i],BODY,REGULAR,MUTED,LEADING);
   text(box(MARGIN+INSET,y,CONTENT-2*INSET-104,ROW),fa[i],BODY,BOLD,i?INK:ACCENT,TRAILING);
   y+=ROW;
  }
- text(box(MARGIN,y+8,CONTENT,20),"برای حساب سن، تاریخ تولد را در «از تاریخ» بگذارید.",CAPTION,REGULAR,MUTED,CENTER);
- return y+30;
+ rule(y);text(box(WIDTH-MARGIN-INSET-100,y,100,ROW),"روز کاری",BODY,REGULAR,MUTED,LEADING);
+ text(box(MARGIN+INSET,y,CONTENT-2*INSET-104,ROW),work_fa,BODY,BOLD,INK,TRAILING);y+=ROW;
+ Part *w=wrapped(MARGIN+INSET,y+8,CONTENT-2*INSET,"روز کاری: بدون جمعه‌ها و تعطیلات رسمی. برای حساب سن، تاریخ تولد را در «از تاریخ» بگذارید.",CAPTION,MUTED);
+ return y+8+w->bounds.h+12;
 }
 
 static int convert_page(unsigned mask,int y){
  Planner *v=&planner;(void)mask;
- static const char *modes[]={"تبدیل تاریخ","فاصلهٔ دو تاریخ","من چند سالمه؟!"};
- segmented(box(MARGIN,y,CONTENT,32),MODE_FIRST,3,modes,v->diff_mode);
+ static const char *modes[]={"تبدیل تاریخ","فاصلهٔ دو تاریخ","چند سالمه؟","ساعت جهانی"};
+ segmented(box(MARGIN,y,CONTENT,32),MODE2_FIRST,4,modes,v->diff_mode);
  y+=48;
+ if(v->diff_mode==3)return world_time_section(y);
  if(v->diff_mode==2)return age_section(y);
  section(&y,v->diff_mode?"تقویم":"تقویم مبدأ");y-=4;
  static const char *cals[]={"شمسی","میلادی","قمری"};
@@ -1914,6 +1956,21 @@ static bool weather_alert(char *title,size_t tn,char *detail,size_t dn){
  if(!*title&&weather.aqi>150&&(long long)time(NULL)-weather.aqi_when<3*3600){char raw[200],n[16],r2[8];snprintf(r2,sizeof(r2),"%d",weather.aqi);persian_text(r2,n,sizeof(n));
   snprintf(title,tn,"هوای امروز %s است",aqi_words(weather.aqi));snprintf(raw,sizeof(raw),"%s ـ شاخص کیفیت هوا %s",home_city()->fa,n);snprintf(detail,dn,"%s",raw);}
  if(!*title)return false;planner.weather_alerted=today();return true;
+}
+/* «امروز در تاریخ»: a few events of this date in past years, kept for the days looked at. */
+static struct {int day;char text[1400];} history[6];static int history_next;static int history_asked;static long long history_asked_at;
+static const char *history_of(int j){for(int i=0;i<6;i++)if(history[i].day==j)return history[i].text;return NULL;}
+static bool history_due(void){return !planner.no_weather&&!history_of(planner.day)&&(history_asked!=planner.day||(long long)time(NULL)-history_asked_at>600);}
+static void history_request(char *path,size_t n){
+ Date d=from_day(PERSIAN,planner.day);static const char *months[]={"فروردین","اردیبهشت","خرداد","تیر","مرداد","شهریور","مهر","آبان","آذر","دی","بهمن","اسفند"};
+ char raw[64],title[96];snprintf(raw,sizeof(raw),"%d_%s",d.d,months[(d.m+11)%12]);persian_text(raw,title,sizeof(title));
+ char enc[400];size_t w=0;for(const unsigned char *q=(const unsigned char*)title;*q&&w+4<sizeof(enc);q++){if(*q<128&&(isalnum(*q)||*q=='_'))enc[w++]=(char)*q;else w+=(size_t)snprintf(enc+w,sizeof(enc)-w,"%%%02X",*q);}enc[w]=0;
+ snprintf(path,n,"/w/api.php?action=parse&page=%s&prop=wikitext&section=1&format=json&formatversion=2&utf8=1",enc);
+ history_asked=planner.day;history_asked_at=(long long)time(NULL);
+}
+static bool history_arrived(int day,const char *json){
+ char out[1400];if(!history_parse(json,out,sizeof(out),3))return false;
+ history[history_next].day=day;snprintf(history[history_next].text,sizeof(history[0].text),"%s",out);history_next=(history_next+1)%6;return true;
 }
 static void air_request(char *path,size_t n){const City *c=home_city();air_path(path,n,c->lat,c->lon);}
 static bool air_arrived(const char *json){if(!air_parse(json,&weather))return false;weather.aqi_when=(long long)time(NULL);return true;}

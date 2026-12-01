@@ -391,10 +391,10 @@ static LRESULT CALLBACK widget_proc(HWND w,UINT msg,WPARAM wp,LPARAM lp){
 static bool weather_busy;
 static DWORD WINAPI weather_job(void *arg){
  /* arg: the path, after one byte for the kind: 0 the forecast, 1 the air */
- wchar_t *path=(wchar_t*)arg;int kind=path[0]=='1';path++;enum { LIMIT=64*1024 };char *body=malloc(LIMIT+1);DWORD total=0;bool ok=false;
+ wchar_t *path=(wchar_t*)arg;int kind=path[0]-L'0';path++;   /* 0 the forecast, 1 the air, 2 this day in history */enum { LIMIT=64*1024 };char *body=malloc(LIMIT+1);DWORD total=0;bool ok=false;
  HINTERNET session=WinHttpOpen(L"RoozPod/" RP_VERSION_W,WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,NULL,NULL,0);
  if(session&&body){WinHttpSetTimeouts(session,10000,10000,10000,15000);
-  wchar_t host[64];wide(kind?air_host:weather_host,host,64);
+  wchar_t host[64];wide(kind==2?history_host:kind?air_host:weather_host,host,64);
   HINTERNET conn=WinHttpConnect(session,host,INTERNET_DEFAULT_HTTPS_PORT,0);
   HINTERNET req=conn?WinHttpOpenRequest(conn,L"GET",path,NULL,WINHTTP_NO_REFERER,WINHTTP_DEFAULT_ACCEPT_TYPES,WINHTTP_FLAG_SECURE):NULL;
   if(req){DWORD features=WINHTTP_DISABLE_COOKIES|WINHTTP_DISABLE_AUTHENTICATION;WinHttpSetOption(req,WINHTTP_OPTION_DISABLE_FEATURE,&features,sizeof(features));}
@@ -408,7 +408,9 @@ static DWORD WINAPI weather_job(void *arg){
  free(path-1);return 0;
 }
 static void fetch_weather(void){
- if(weather_busy||planner.no_weather)return;
+ if(history_due()){char h[600];history_request(h,sizeof(h));wchar_t *hp=malloc(601*sizeof(wchar_t));   /* the day's history, beside the weather */
+  if(hp){hp[0]=L'2';wide(h,hp+1,600);HANDLE worker=CreateThread(NULL,0,weather_job,hp,0,NULL);if(worker)CloseHandle(worker);else free(hp);}}
+ if(weather_busy||planner.no_weather||!weather_due())return;
  char p[400];weather_request(p,sizeof(p));wchar_t *path=malloc(401*sizeof(wchar_t));if(!path)return;path[0]=L'0';wide(p,path+1,400);
  weather_busy=true;HANDLE worker=CreateThread(NULL,0,weather_job,path,0,NULL);if(worker)CloseHandle(worker);else{weather_busy=false;free(path);}
 }
@@ -1136,7 +1138,7 @@ static void refresh(int force){
  int j=today(),dark=!setting(personalize,L"SystemUsesLightTheme",1);
  FeedJob *job=begin_feed(mask,j);
  if(job){HANDLE worker=CreateThread(NULL,0,fetch_job,job,0,NULL);if(worker)CloseHandle(worker);else finish_feed(job);}
- planner_tick(desktop,mask,time(NULL));if(weather_due())fetch_weather();
+ planner_tick(desktop,mask,time(NULL));if(weather_due()||history_due())fetch_weather();
  if(sync_read(false)){save_plan();sync_stickies();if(IsWindowVisible(board))board_layout();}   /* changed on another computer */static time_t last_minute;time_t minute=time(NULL)/60;
  if(!force&&j==lastday&&lastdark==dark&&minute==last_minute)return;
  last_minute=minute;lastday=j;lastdark=dark;
@@ -1246,7 +1248,8 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM wp,LPARAM lp){
  case WM_APP+4:fun_arrived((Download*)lp);refresh(1);if(IsWindowVisible(board))board_layout();return 0;
  case WM_APP+9:{char *body=(char*)lp;   /* the forecast (wp 0), then the air (wp 1) */
   if(!wp){weather_busy=false;if(body&&weather_arrived(body)){fetch_air();refresh(1);if(widget)InvalidateRect(widget,NULL,FALSE);}}
-  else if(body&&air_arrived(body))refresh(1);
+  else if(wp==1){if(body&&air_arrived(body))refresh(1);}
+  else if(body&&history_arrived(history_asked,body)&&IsWindowVisible(board))board_layout();
   free(body);return 0;}
  case WM_HOTKEY:if(IsWindowVisible(board)&&anim_dir>=0)hide_board();else open_board(home_page());return 0;
  case WM_APP+3:{char *body=(char*)lp;if(release_checked(body))announce_update(desktop);free(body);if(IsWindowVisible(board))board_layout();return 0;}

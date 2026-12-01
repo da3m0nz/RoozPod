@@ -317,6 +317,7 @@ static void planner_action(Platform p,int id,unsigned mask){
  else if(id==TODAY_NOTE)v->note_day=today();
  else if((id>=WHEEL_FIRST&&id<WHEEL_FIRST+9)||time_wheel(id))wheel_roll(id,1);   /* Space or Return on a column */
  else if(id>=MODE_FIRST&&id<MODE_FIRST+3){v->diff_mode=id-MODE_FIRST;if(v->diff_mode&&!v->conv_day2)v->conv_day2=today();}
+ else if(id>=MODE2_FIRST&&id<MODE2_FIRST+4){v->diff_mode=id-MODE2_FIRST;if(v->diff_mode&&!v->conv_day2)v->conv_day2=today();}
  else if(id>=LEAD_FIRST&&id<LEAD_FIRST+3)v->lead=id-LEAD_FIRST;
  else if(id==HOTKEY_SWITCH){v->no_hotkey=!v->no_hotkey;p.save();p.hotkey();}
  else if(id==EXPORT_NOTES){
@@ -340,7 +341,7 @@ static void planner_action(Platform p,int id,unsigned mask){
  }
  else if(id==OPEN_FUN)open_page(FUN);
  else if(id==FUN_REFRESH&&p.fetch_fun)p.fetch_fun();
- if(weather_due()&&p.fetch_weather)p.fetch_weather();   /* a new city: its weather */
+ if((weather_due()||history_due())&&p.fetch_weather)p.fetch_weather();   /* a new city: its weather; another day: its history */
 }
 
 /* Default action for the Return key in a field. */

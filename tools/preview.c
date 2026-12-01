@@ -112,6 +112,7 @@ int main(int argc,char **argv){
   if(getenv("RP_DIFF")){planner.diff_mode=1;planner.conv_day=start-atoi(getenv("RP_DIFF"));planner.conv_day2=start;}
   if(getenv("RP_AGE")){planner.diff_mode=2;planner.birth_day=start-atoi(getenv("RP_AGE"));}
   if(getenv("RP_STEP"))planner.onboard_step=atoi(getenv("RP_STEP"));
+  if(getenv("RP_WORLD"))planner.diff_mode=3;   /* the converter's world time */
   if(getenv("RP_WEEK"))planner.week_view=1;   /* the calendar as a week */
   if(getenv("RP_YEARS")){planner.year_grid=1;planner.year_base=atoi(getenv("RP_YEARS"));}   /* the year grid of the first picker, from this year */
   if(getenv("RP_CLOCKS"))sscanf(getenv("RP_CLOCKS"),"%d,%d",&planner.clock2,&planner.clock3);

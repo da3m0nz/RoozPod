@@ -35,6 +35,33 @@ static void weather_path(char *out,size_t n,double lat,double lon){
 /* Air quality: a second, free Open-Meteo service. */
 static const char *air_host="air-quality-api.open-meteo.com";
 static void air_path(char *out,size_t n,double lat,double lon){snprintf(out,n,"/v1/air-quality?latitude=%.2f&longitude=%.2f&current=us_aqi",lat,lon);}
+/* This day in history: the events section of Persian Wikipedia's page for a date ("۱۰_آذر"). */
+static const char *history_host="fa.wikipedia.org";
+/* Wikitext lines of events ("* [[۱۳۵۷]] - …") made plain, the latest `max` of them, one per line. */
+static int history_parse(const char *json,char *out,size_t n,int max){
+ out[0]=0;const char *w=json?strstr(json,"\"wikitext\":\""):NULL;if(!w)return 0;w+=12;
+ static char text[60000];size_t t=0;
+ for(const char *q=w;*q&&*q!='"'&&t+4<sizeof(text);q++){if(*q=='\\'&&q[1]){q++;text[t++]=*q=='n'?'\n':*q=='t'?' ':*q;}else text[t++]=*q;}
+ text[t]=0;
+ static char lines[64][400];int count=0;
+ for(char *line=strtok(text,"\n");line&&count<64;line=strtok(NULL,"\n")){
+  if(line[0]!='*')continue;while(*line=='*'||*line==' ')line++;
+  char *o=lines[count];size_t k=0;
+  for(const char *q=line;*q&&k+4<sizeof(lines[0]);){
+   if(!strncmp(q,"[[",2)){const char *e=strstr(q,"]]");if(!e)break;const char *bar=NULL;for(const char *b=q+2;b<e;b++)if(*b=='|')bar=b;
+    const char *from=bar?bar+1:q+2;size_t l=(size_t)(e-from);if(k+l<sizeof(lines[0])-4){memcpy(o+k,from,l);k+=l;}q=e+2;continue;}
+   if(!strncmp(q,"{{",2)){const char *e=strstr(q,"}}");q=e?e+2:q+strlen(q);continue;}
+   if(!strncmp(q,"<ref",4)){const char *self=strstr(q,"/>"),*close=strstr(q,"</ref>");const char *gt=strchr(q,'>');
+    if(gt&&self&&self<gt+1&&self+1==gt){q=gt+1;continue;}q=close?close+6:q+strlen(q);continue;}
+   if(*q=='<'){const char *gt=strchr(q,'>');q=gt?gt+1:q+1;continue;}
+   if(!strncmp(q,"''",2)){q+=2;continue;}
+   if(!strncmp(q,"&nbsp;",6)){o[k++]=' ';q+=6;continue;}
+   o[k++]=*q++;}
+  o[k]=0;if(k>8)count++;}
+ size_t used=0;int shown=0;
+ for(int i=count-1;i>=0&&shown<max;i--,shown++){int len=snprintf(out+used,n-used,"%s%s",shown?"\n":"",lines[i]);if(len<0||used+(size_t)len>=n)break;used+=(size_t)len;}
+ return shown;
+}
 /* A number after "key": inside the object that starts at `from`. */
 static bool json_number(const char *from,const char *key,float *out){
  char pat[64];snprintf(pat,sizeof(pat),"\"%s\":",key);const char *p=strstr(from,pat);if(!p)return false;

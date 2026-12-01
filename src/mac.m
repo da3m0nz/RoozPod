@@ -425,8 +425,17 @@ static void fetch_air(void){   /* after the forecast: the air quality */
   dispatch_async(dispatch_get_main_queue(),^{if(body&&air_arrived(body.UTF8String?:""))[(id)NSApp.delegate performSelector:NSSelectorFromString(@"funArrived")];});
  }] resume];
 }
+static void fetch_history(void){   /* this day in history, from Persian Wikipedia */
+ if(!history_due())return;char path[600];history_request(path,sizeof(path));int day=history_asked;
+ NSURL *url=[NSURL URLWithString:[NSString stringWithFormat:@"https://%s%s",history_host,path]];if(!url)return;
+ [[NSURLSession.sharedSession dataTaskWithURL:url completionHandler:^(NSData *data,NSURLResponse *r,NSError *error){
+  NSString *body=!error&&[(NSHTTPURLResponse*)r statusCode]==200&&data?[[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding]:nil;
+  dispatch_async(dispatch_get_main_queue(),^{if(body&&history_arrived(day,body.UTF8String?:""))[(id)NSApp.delegate performSelector:NSSelectorFromString(@"funArrived")];});
+ }] resume];
+}
 static void fetch_weather(void){
- if(weather_busy||planner.no_weather)return;
+ fetch_history();
+ if(weather_busy||planner.no_weather||!weather_due())return;
  char path[400];weather_request(path,sizeof(path));
  NSURL *url=[NSURL URLWithString:[NSString stringWithFormat:@"https://%s%s",weather_host,path]];if(!url)return;
  weather_busy=YES;
@@ -827,7 +836,7 @@ static void set_mask(unsigned value){
  BOOL dark=is_dark(item.button.effectiveAppearance);
  int j=today();FeedJob *job=begin_feed(mask,j);
  if(job)dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY,0),^{fetch_job(job);dispatch_async(dispatch_get_main_queue(),^{finish_feed(job);[self refresh:YES];});});
- planner_tick(desktop,mask,time(NULL));if(weather_due())fetch_weather();
+ planner_tick(desktop,mask,time(NULL));if(weather_due()||history_due())fetch_weather();
  if(sync_read(NO)){save_plan();sync_stickies();if(popover.shown)[self layoutBoard];}   /* changed on another computer */static time_t last_minute;time_t minute=time(NULL)/60;
  if(!force&&lastDay==j&&dark==lastDark&&minute==last_minute)return;
  last_minute=minute;lastDay=j;lastDark=dark;
