@@ -35,6 +35,7 @@ def render(exe, page, dark, season, query=''):
             fill = '#'+color[2:]
             latin = not any('\u0600' <= ch <= '\u06ff' for ch in text) and any(ch.isascii() and ch.isalpha() for ch in text)
             way = 'ltr' if latin else 'rtl'   # English reads left to right, as in the app
+            if text[:1] in ('\x03', '\x04'): way, text = ('ltr' if text[0] == '\x03' else 'rtl'), text[1:]   # a direction set by the app
             lines = [text]
             if wrap == '1':
                 lines, line = [], ''

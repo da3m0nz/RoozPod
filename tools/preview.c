@@ -45,6 +45,7 @@ static int type(Canvas *c,Box b,const char *s,int size,int bold,int rgb,int alig
  if(b.h&&c->log){
   fprintf(c->log,"%d\t%d\t%d\t%d\t%d\t%d\t%08x\t%d\t%d\t",b.x,b.y,b.w,b.h,size,bold,rgb,align,wrap);
   if(clipping)fprintf(c->log,"\x02%d,%d,%d,%d\x02",preview_clip.x,preview_clip.y,preview_clip.w,preview_clip.h);
+  if(text_direction)fputc(text_direction==1?3:4,c->log);   /* a direction the text is drawn in, as the backends do */
   for(const char *q=s;*q;q++)fputc(*q=='\n'||*q=='\t'?' ':*q,c->log);fputc('\n',c->log);
  }
  return h;
