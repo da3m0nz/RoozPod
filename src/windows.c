@@ -161,6 +161,11 @@ static int save_feeds(const char *urls){
 }
 static void open_url(const char *url){wchar_t w[512];wide(url,w,512);ShellExecuteW(NULL,L"open",w,NULL,NULL,SW_SHOWNORMAL);}
 static void quit_app(void){DestroyWindow(owner);}
+/* A temporary file opened with its app: an .ics goes to the calendar. */
+static void open_file(const char *name,const char *utf8){
+ wchar_t dir[MAX_PATH],path[MAX_PATH],n[128];if(!GetTempPathW(MAX_PATH,dir))return;wide(name,n,128);if(FAILED(StringCchPrintfW(path,MAX_PATH,L"%s%s",dir,n)))return;
+ FILE *f=_wfopen(path,L"wb");if(!f)return;fwrite(utf8,1,strlen(utf8),f);fclose(f);ShellExecuteW(NULL,L"open",path,NULL,NULL,SW_SHOWNORMAL);
+}
 /* Ctrl+Alt+R opens or closes the calendar from anywhere. */
 /* Windows' "Show animations" setting: when off, the backdrop stays still. */
 #ifndef SPI_GETCLIENTAREAANIMATION
@@ -363,7 +368,7 @@ static void fetch_air(void){   /* after the forecast: the air quality */
 }
 static void format_memo(int kind);
 static void check_update_now(void);static void install_update(void);
-static Platform desktop={save_plan,startup,clipboard_text,notify_user,set_mask,save_feeds,open_url,quit_app,apply_hotkey,export_text,import_text,fetch_fun,sync_stickies,format_memo,check_update_now,install_update,sync_widget,fetch_weather};
+static Platform desktop={save_plan,startup,clipboard_text,notify_user,set_mask,save_feeds,open_url,quit_app,apply_hotkey,export_text,import_text,fetch_fun,sync_stickies,format_memo,check_update_now,install_update,sync_widget,fetch_weather,open_file};
 
 /* ---------- painting ---------- */
 /* Text fields cannot be translucent, so they paint their background with a
@@ -1060,6 +1065,23 @@ static DWORD WINAPI update_job(void *arg){
 static void install_update(void){HANDLE worker=CreateThread(NULL,0,update_job,NULL,0,NULL);if(worker)CloseHandle(worker);else planner.update_state=5;}
 
 /* ---------- notification area ---------- */
+/* The tray icon with a coloured dot at its top right corner (a holiday, a reminder today). */
+static HICON icon_with_dot(HICON base,int rgb){
+ ICONINFO info;if(!GetIconInfo(base,&info))return NULL;HICON out=NULL;BITMAP bm;
+ if(info.hbmColor&&GetObjectW(info.hbmColor,sizeof(bm),&bm)&&bm.bmWidth>0&&bm.bmWidth==bm.bmHeight&&bm.bmWidth<=256){
+  int size=bm.bmWidth;BITMAPINFO bi={0};bi.bmiHeader.biSize=sizeof(bi.bmiHeader);bi.bmiHeader.biWidth=size;bi.bmiHeader.biHeight=-size;bi.bmiHeader.biPlanes=1;bi.bmiHeader.biBitCount=32;
+  HDC dc=GetDC(NULL);void *bits=NULL;HBITMAP color=CreateDIBSection(dc,&bi,DIB_RGB_COLORS,&bits,NULL,0);
+  if(color&&GetDIBits(dc,info.hbmColor,0,size,bits,&bi,DIB_RGB_COLORS)==size){   /* the icon's own pixels, alpha and all */
+   uint32_t *px=(uint32_t*)bits;float r=size*.2f,cx=size-r-.5f,cy=r+.5f;
+   for(int y=0;y<size;y++)for(int x=0;x<size;x++){float d=sqrtf((x+.5f-cx)*(x+.5f-cx)+(y+.5f-cy)*(y+.5f-cy));if(d>=r+1.5f)continue;
+    uint32_t c=d<r?(uint32_t)rgb:0xffffffu;float a=d<r?1.f:(r+1.5f-d)/1.5f;   /* the dot, ringed in white */
+    uint32_t o=px[y*size+x],res=0;for(int k=0;k<24;k+=8){float v=((c>>k)&255)*a+((o>>k)&255)*(1-a);res|=(uint32_t)(v+.5f)<<k;}
+    unsigned oa=o>>24,na=(unsigned)(255*a+oa*(1-a));px[y*size+x]=res|(na<<24);}
+   HBITMAP mask=CreateBitmap(size,size,1,1,NULL);ICONINFO ni={TRUE,0,0,mask,color};out=CreateIconIndirect(&ni);DeleteObject(mask);}
+  if(color)DeleteObject(color);ReleaseDC(NULL,dc);}
+ if(info.hbmColor)DeleteObject(info.hbmColor);if(info.hbmMask)DeleteObject(info.hbmMask);
+ return out;
+}
 static void refresh(int force){
  int j=today(),dark=!setting(personalize,L"SystemUsesLightTheme",1);
  FeedJob *job=begin_feed(mask,j);
@@ -1068,7 +1090,10 @@ static void refresh(int force){
  if(!force&&j==lastday&&lastdark==dark&&minute==last_minute)return;
  last_minute=minute;lastday=j;lastdark=dark;
  display_preferences(mask);day_snapshot(mask,snapshot);int day=from_day(PERSIAN,j).d;
- tray.hIcon=LoadIconW(instance,MAKEINTRESOURCEW(100+31*dark+(day?day:1)));Shell_NotifyIconW(NIM_MODIFY,&tray);
+ {HICON base=LoadIconW(instance,MAKEINTRESOURCEW(100+31*dark+(day?day:1)));int mark=icon_mark(mask);
+  static HICON marked;if(marked){DestroyIcon(marked);marked=NULL;}
+  if(mark)marked=icon_with_dot(base,mark);tray.hIcon=marked?marked:base;}
+ Shell_NotifyIconW(NIM_MODIFY,&tray);
  if(IsWindowVisible(board))board_layout();
  InvalidateRect(pop,NULL,FALSE);
  if(widget)InvalidateRect(widget,NULL,FALSE);   /* a new day, or new weather */

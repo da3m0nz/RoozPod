@@ -18,6 +18,7 @@ typedef struct {
  void (*install_update)(void);             /* download the new release's installer and open it */
  void (*widget)(void);                     /* show, update or remove the desktop calendar */
  void (*fetch_weather)(void);              /* ask for the forecast (weather_request), then weather_arrived() */
+ void (*open_file)(const char *name,const char *utf8);   /* write a temporary file and open it with its app (an .ics in the calendar) */
 } Platform;
 
 static void feedback(const char *s){snprintf(planner.feedback,sizeof(planner.feedback),"%s",s);}
@@ -125,7 +126,9 @@ static void planner_action(Platform p,int id,unsigned mask){
  if(id==GO_SETTINGS)open_page(GENERAL);
  else if(id>=TAB_MONTH&&id<=TAB_CONVERT)open_page(MONTH+id-TAB_MONTH);
  else if(id==GO_BACK){int parent=parent_page(v->page);v->city_pick=0;open_page(parent<0?MONTH:parent);}
- else if(id==PREV_MONTH||id==NEXT_MONTH)shift_month(id==PREV_MONTH?-1:1);
+ else if(id==PREV_MONTH||id==NEXT_MONTH){if(v->week_view)v->day+=id==PREV_MONTH?-7:7;else shift_month(id==PREV_MONTH?-1:1);}
+ else if(id==VIEW_FIRST||id==VIEW_FIRST+1)v->week_view=id-VIEW_FIRST;
+ else if(id>=WEEK_DAY_FIRST&&id<WEEK_DAY_FIRST+7)v->day=v->day-(v->day+2)%7+id-WEEK_DAY_FIRST;
  else if(id==TODAY_BTN)v->day=today();
  else if(id>DAY_FIRST&&id<=DAY_FIRST+31)v->day+=id-DAY_FIRST-from_day(PERSIAN,v->day).d;
  else if(id>=COPY_CAL_FIRST&&id<COPY_CAL_FIRST+3)v->cal=id-COPY_CAL_FIRST;
@@ -185,6 +188,21 @@ static void planner_action(Platform p,int id,unsigned mask){
    if(free_slot<0)feedback("فهرست یادآورها پر است.");
    else{Reminder *n=&reminders[free_slot];memset(n,0,sizeof(*n));n->day=up_rows[k].j;n->minute=9*60;n->repeat=0;n->lead=0;
     snprintf(n->title,sizeof(n->title),"%s",up_rows[k].title);reminders_loaded();p.save();feedback("یادآور برای ساعت ۹ صبح همان روز گذاشته شد.");}}}
+ else if(id>=CAL_ADD_FIRST&&id<CAL_ADD_FIRST+MAX_REMINDERS&&reminders[id-CAL_ADD_FIRST].title[0]){   /* a reminder into Google Calendar, iCloud or Outlook */
+  const Reminder *r=&reminders[id-CAL_ADD_FIRST];int j=r->day;for(int k=today();k<today()+370;k++)if(reminder_matches(r,k)){j=k;break;}
+  Date g=from_day(GREGORIAN,j);int h=r->minute/60,m=r->minute%60,e=r->minute+30;
+  char start[32],end[32];snprintf(start,sizeof(start),"%04d%02d%02dT%02d%02d00",g.y,g.m,g.d,h,m);snprintf(end,sizeof(end),"%04d%02d%02dT%02d%02d00",g.y,g.m,g.d,e/60%24,e%60);
+  bool google=false;for(int i=0;i<saved_feeds.n;i++)if(strstr(saved_feeds.url[i],"google.com"))google=true;
+  if(google&&p.open_url){   /* Google Calendar's own page for a new event, filled in */
+   char text[800];size_t w=0;for(const unsigned char *q=(const unsigned char*)r->title;*q&&w+4<sizeof(text);q++){
+    if((*q>='a'&&*q<='z')||(*q>='A'&&*q<='Z')||(*q>='0'&&*q<='9')||*q=='-'||*q=='.'||*q=='_')text[w++]=(char)*q;else w+=(size_t)snprintf(text+w,sizeof(text)-w,"%%%02X",*q);}
+   text[w]=0;char url[1200];snprintf(url,sizeof(url),"https://calendar.google.com/calendar/render?action=TEMPLATE&text=%s&dates=%s/%s",text,start,end);p.open_url(url);}
+  else if(p.open_file){   /* an .ics: the system's calendar adds it (Calendar and iCloud on the Mac, Outlook on Windows) */
+   time_t now=time(NULL);struct tm u=*gmtime(&now);char ics[1400];
+   snprintf(ics,sizeof(ics),"BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//RoozPod//FA\r\nBEGIN:VEVENT\r\nUID:%d-%d@roozpod\r\nDTSTAMP:%04d%02d%02dT%02d%02d%02dZ\r\nDTSTART:%s\r\nDTEND:%s\r\nSUMMARY:%s\r\n%sBEGIN:VALARM\r\nTRIGGER:-PT10M\r\nACTION:DISPLAY\r\nDESCRIPTION:%s\r\nEND:VALARM\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+    j,r->minute,u.tm_year+1900,u.tm_mon+1,u.tm_mday,u.tm_hour,u.tm_min,u.tm_sec,start,end,r->title,r->repeat==2?"RRULE:FREQ=YEARLY\r\n":"",r->title);
+   p.open_file("RoozPod-reminder.ics",ics);}
+  feedback("یادآور به تقویم فرستاده شد.");}
  else if(id==DETAILS_MORE)v->details_day=v->details_day==v->day?0:v->day;
  else if(id==UPDATE_SWITCH){v->no_update_check=!v->no_update_check;p.save();}
  else if(id==GET_UPDATE)p.open_url(releases_url);
@@ -302,7 +320,8 @@ static void planner_tick(Platform p,unsigned mask,time_t now){
   if(reminder_matches(r,j)&&r->last!=j&&minute>=r->minute){
    r->last=j;p.save();
    char date[128],raw[200],detail[300];date_label(PERSIAN,j,0,date,sizeof(date));
-   snprintf(raw,sizeof(raw),"%s ـ ساعت %02d:%02d ـ %s",date,r->minute/60,r->minute%60,repeats[r->repeat]);persian_text(raw,detail,sizeof(detail));
+   {int yrs=years_since(r,j);char years[48]="";if(yrs)snprintf(years,sizeof(years)," ـ %d سال",yrs);   /* a birthday or anniversary: its years */
+    snprintf(raw,sizeof(raw),"%s ـ ساعت %02d:%02d ـ %s%s",date,r->minute/60,r->minute%60,repeats[r->repeat],years);}persian_text(raw,detail,sizeof(detail));
    p.notify("یادآور",r->title,detail,1);}}
  /* Silent adhan notices. */
  static time_t announced;

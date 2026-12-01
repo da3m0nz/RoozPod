@@ -126,6 +126,11 @@ static int save_feeds(const char *urls){
 }
 static void open_url(const char *url){[NSWorkspace.sharedWorkspace openURL:[NSURL URLWithString:string(url)]];}
 static void quit_app(void){[NSApp terminate:nil];}
+/* A temporary file opened with its app: an .ics goes to Calendar (and iCloud). */
+static void open_file(const char *name,const char *utf8){
+ NSURL *url=[NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:string(name)]];
+ if([string(utf8) writeToURL:url atomically:YES encoding:NSUTF8StringEncoding error:nil])[NSWorkspace.sharedWorkspace openURL:url];
+}
 /* Control-Option-R opens or closes the calendar from anywhere. Carbon's hot
    keys need no accessibility permission; the few declarations are written out
    here because Carbon's headers clash with names used by the shared code. */
@@ -399,7 +404,7 @@ static void fetch_weather(void){
    if(body&&weather_arrived(body.UTF8String?:"")){fetch_air();sync_widget();[(id)NSApp.delegate performSelector:NSSelectorFromString(@"funArrived")];}});
  }] resume];
 }
-static Platform desktop={save_plan,startup,clipboard_text,notify_user,set_mask,save_feeds,open_url,quit_app,apply_hotkey,export_text,import_text,fetch_fun,sync_stickies,format_memo,check_update_now,install_update,sync_widget,fetch_weather};
+static Platform desktop={save_plan,startup,clipboard_text,notify_user,set_mask,save_feeds,open_url,quit_app,apply_hotkey,export_text,import_text,fetch_fun,sync_stickies,format_memo,check_update_now,install_update,sync_widget,fetch_weather,open_file};
 static NSTextView *memo_view(void){return [(id)NSApp.delegate performSelector:NSSelectorFromString(@"memoView")];}
 
 static BOOL is_dark(NSAppearance *a){return [[a bestMatchFromAppearancesWithNames:@[NSAppearanceNameAqua,NSAppearanceNameDarkAqua]] isEqual:NSAppearanceNameDarkAqua];}
@@ -797,7 +802,12 @@ static void set_mask(unsigned value){
  int day=from_day(PERSIAN,j).d?:1;
  /* One icon on the Mac, light or dark menu bar alike: a white tile with a black number, as other menu bar apps. */
  NSURL *url=[[NSBundle mainBundle] URLForResource:[NSString stringWithFormat:@"1-%d",day] withExtension:@"png" subdirectory:@"icons"];
- NSImage *img=[[NSImage alloc] initWithContentsOfURL:url];img.size=NSMakeSize(20,20);item.button.image=img;
+ NSImage *img=[[NSImage alloc] initWithContentsOfURL:url];img.size=NSMakeSize(20,20);
+ int mark=icon_mark(mask);   /* a dot at the top right: red on a holiday, blue for a reminder today */
+ if(mark){NSImage *base=img;img=[NSImage imageWithSize:NSMakeSize(20,20) flipped:NO drawingHandler:^BOOL(NSRect r){
+   [base drawInRect:r];NSRect dot=NSMakeRect(13.5,13.5,6,6);[NSColor.whiteColor setFill];[[NSBezierPath bezierPathWithOvalInRect:NSInsetRect(dot,-1,-1)] fill];
+   [color(mark) setFill];[[NSBezierPath bezierPathWithOvalInRect:dot] fill];return YES;}];}
+ item.button.image=img;
  display_preferences(mask);day_snapshot(mask,snapshot);
  if(popover.shown)[self layoutBoard];
  hover.contentView.needsDisplay=YES;if(hover.visible)[self showHover];
