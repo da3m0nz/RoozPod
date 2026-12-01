@@ -9,12 +9,13 @@
 #include <stdbool.h>
 #include <time.h>
 
+enum { WEATHER_DAYS=16 };   /* the longest forecast Open-Meteo gives */
 typedef struct {
  bool ok;             /* a forecast has arrived */
  float temp;          /* now, °C */
  int code,is_day;     /* now: WMO weather code, daytime */
- float hi[3],lo[3];   /* today and the next two days */
- int dcode[3];
+ float hi[WEATHER_DAYS],lo[WEATHER_DAYS];   /* today and the days after it */
+ int dcode[WEATHER_DAYS];
  int first_day;       /* the day number (core.h) of hi[0] */
  long long when;      /* when it arrived */
  int city;            /* the city it is for (index) */
@@ -25,7 +26,7 @@ static Weather weather;
 static const char *weather_host="api.open-meteo.com";
 static void weather_path(char *out,size_t n,double lat,double lon){
  snprintf(out,n,"/v1/forecast?latitude=%.2f&longitude=%.2f&current=temperature_2m,weather_code,is_day"
-  "&daily=weather_code,temperature_2m_max,temperature_2m_min&timezone=auto&forecast_days=3",lat,lon);
+  "&daily=weather_code,temperature_2m_max,temperature_2m_min&timezone=auto&forecast_days=16",lat,lon);
 }
 /* A number after "key": inside the object that starts at `from`. */
 static bool json_number(const char *from,const char *key,float *out){
@@ -47,9 +48,10 @@ static bool weather_parse(const char *json,Weather *w){
  if(!json_number(cur,"temperature_2m",&v))return false;n.temp=v;
  if(json_number(cur,"weather_code",&v))n.code=(int)v;
  if(json_number(cur,"is_day",&v))n.is_day=(int)v;else n.is_day=1;
- float codes[3]={0},hi[3]={0},lo[3]={0};
- if(json_array(daily,"weather_code",codes,3)<1||json_array(daily,"temperature_2m_max",hi,3)<1||json_array(daily,"temperature_2m_min",lo,3)<1)return false;
- for(int i=0;i<3;i++){n.dcode[i]=(int)codes[i];n.hi[i]=hi[i];n.lo[i]=lo[i];}
+ float codes[WEATHER_DAYS],hi[WEATHER_DAYS],lo[WEATHER_DAYS];
+ for(int i=0;i<WEATHER_DAYS;i++)codes[i]=hi[i]=lo[i]=-999;
+ if(json_array(daily,"weather_code",codes,WEATHER_DAYS)<1||json_array(daily,"temperature_2m_max",hi,WEATHER_DAYS)<1||json_array(daily,"temperature_2m_min",lo,WEATHER_DAYS)<1)return false;
+ for(int i=0;i<WEATHER_DAYS;i++){n.dcode[i]=(int)codes[i];n.hi[i]=hi[i];n.lo[i]=lo[i];}
  n.ok=true;*w=n;return true;
 }
 /* The kind of sky for a WMO code: 0 clear, 1 partly cloudy, 2 cloudy, 3 fog, 4 rain, 5 snow, 6 thunder. */

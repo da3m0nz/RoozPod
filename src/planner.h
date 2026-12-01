@@ -1750,12 +1750,12 @@ static bool marquee_hover(int x,int y){
 }
 /* Whether the window's backdrop moves; the backend then repaints it about 20 times a second. */
 /* ---------- weather ---------- */
-/* The weather for a day: its temperature ("۱۲°", now for today, the high for the next two days)
+/* The weather for a day: its temperature ("۱۲°", now for today, the high for the days after, up to 16)
    and a short line ("تهران، نیمه‌ابری"). */
 static bool weather_for(int j,char *temp,size_t tn,char *line,size_t ln,int *code,int *day){
  if(planner.no_weather||!weather.ok||weather.city!=planner.city)return false;
- int i=j-weather.first_day;if(i<0||i>2)return false;
- bool today_now=i==0&&j==today();float t=today_now?weather.temp:weather.hi[i];if(t<-900)return false;
+ int i=j-weather.first_day;if(i<0||i>=WEATHER_DAYS)return false;   /* up to 16 days ahead */
+ bool today_now=i==0&&j==today();float t=today_now?weather.temp:weather.hi[i];if(t<-900||weather.dcode[i]<0)return false;
  *code=today_now?weather.code:weather.dcode[i];*day=today_now?weather.is_day:1;
  temperature(t,temp,tn);snprintf(line,ln,"%s، %s",home_city()->fa,weather_words(*code));
  return true;
