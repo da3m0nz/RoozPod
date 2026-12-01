@@ -121,6 +121,8 @@ void reminders_loaded(void){
 int reminder_matches(const Reminder *r,int j){
  if(!r->title[0]||j<r->day)return 0;
  if(!r->repeat)return j==r->day;
+ if(r->repeat==3)return 1;                    /* every day */
+ if(r->repeat==4)return (j-r->day)%7==0;      /* every week, on the same weekday */
  Date a=from_day(PERSIAN,r->day),b=from_day(PERSIAN,j);
  return a.d==b.d && (r->repeat==1||a.m==b.m);
 }

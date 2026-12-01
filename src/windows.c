@@ -4,6 +4,7 @@
 #define _UNICODE
 #include <windows.h>
 #include <richedit.h>
+#include <shlobj.h>
 #include <windowsx.h>
 #include <shellapi.h>
 #include <strsafe.h>
@@ -103,6 +104,48 @@ static Palette theme(void){
 static const wchar_t runkey[]=L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
 static void refresh(int force);
 static void board_layout(void);
+/* ---------- sync ---------- */
+/* Reminders and notes in RoozPod-sync.txt in a cloud folder; the newer file wins. */
+static char sync_written[200000];static FILETIME sync_seen;
+static bool sync_file(wchar_t path[MAX_PATH]){
+ if(!planner.sync_path[0])return false;wchar_t dir[520];wide(planner.sync_path,dir,520);
+ return SUCCEEDED(StringCchPrintfW(path,MAX_PATH,L"%s\\RoozPod-sync.txt",dir));
+}
+static void sync_stamp(const char *what){char raw[160];time_t t=time(NULL);struct tm l=*localtime(&t);snprintf(raw,sizeof(raw),"%s ساعت %02d:%02d",what,l.tm_hour,l.tm_min);persian_text(raw,planner.sync_state,sizeof(planner.sync_state));}
+static void sync_write(void){
+ if(!planner.sync_on)return;wchar_t path[MAX_PATH];if(!sync_file(path))return;
+ static char text[200000];sync_to_text(text,sizeof(text));if(!strcmp(text,sync_written))return;
+ FILE *f=_wfopen(path,L"wb");if(!f){snprintf(planner.sync_state,sizeof(planner.sync_state),"نوشتن در پوشه انجام نشد.");return;}
+ fwrite(text,1,strlen(text),f);fclose(f);snprintf(sync_written,sizeof(sync_written),"%s",text);
+ WIN32_FILE_ATTRIBUTE_DATA a;if(GetFileAttributesExW(path,GetFileExInfoStandard,&a))sync_seen=a.ftLastWriteTime;sync_stamp("ذخیره شد");
+}
+/* The file, if another computer changed it; merge instead of replacing when sync is just turned on. */
+static bool sync_read(bool merge){
+ if(!planner.sync_on)return false;wchar_t path[MAX_PATH];if(!sync_file(path))return false;
+ WIN32_FILE_ATTRIBUTE_DATA a;if(!GetFileAttributesExW(path,GetFileExInfoStandard,&a))return false;
+ if(!merge&&!CompareFileTime(&a.ftLastWriteTime,&sync_seen))return false;sync_seen=a.ftLastWriteTime;
+ FILE *f=_wfopen(path,L"rb");if(!f)return false;static char text[200000];size_t n=fread(text,1,sizeof(text)-1,f);fclose(f);text[n]=0;
+ if(!merge&&!strcmp(text,sync_written))return false;
+ if(merge)sync_merge(text);else if(!sync_from_text(text))return false;
+ snprintf(sync_written,sizeof(sync_written),"%s",text);sync_stamp("به‌روز شد");return true;
+}
+static void sync_stickies(void);static void board_layout(void);static int save_plan(void);
+/* 0: turned on or off (a cloud folder found when none was chosen); 1: choose the folder. */
+static void sync_now(int what){
+ if(what==1){BROWSEINFOW bi={0};bi.hwndOwner=board;bi.lpszTitle=L"پوشه‌ای در iCloud Drive، OneDrive یا Dropbox";bi.ulFlags=BIF_RETURNONLYFSDIRS;
+  PIDLIST_ABSOLUTE id=SHBrowseForFolderW(&bi);if(!id)return;wchar_t dir[MAX_PATH];
+  if(SHGetPathFromIDListW(id,dir))WideCharToMultiByte(CP_UTF8,0,dir,-1,planner.sync_path,sizeof(planner.sync_path),NULL,NULL);ILFree(id);}
+ if(!planner.sync_on)return;
+ if(!planner.sync_path[0]){   /* iCloud Drive, then OneDrive, then Documents */
+  const wchar_t *home=_wgetenv(L"USERPROFILE"),*one=_wgetenv(L"OneDrive");wchar_t dir[MAX_PATH]=L"";
+  if(home){StringCchPrintfW(dir,MAX_PATH,L"%s\\iCloudDrive",home);if(GetFileAttributesW(dir)==INVALID_FILE_ATTRIBUTES)dir[0]=0;}
+  if(!dir[0]&&one)StringCchCopyW(dir,MAX_PATH,one);
+  if(!dir[0]&&home)StringCchPrintfW(dir,MAX_PATH,L"%s\\Documents",home);
+  if(!dir[0])return;StringCchCatW(dir,MAX_PATH,L"\\RoozPod");CreateDirectoryW(dir,NULL);
+  WideCharToMultiByte(CP_UTF8,0,dir,-1,planner.sync_path,sizeof(planner.sync_path),NULL,NULL);}
+ sync_written[0]=0;if(sync_read(true)){sync_stickies();}
+ save_plan();
+}
 static int save_plan(void){
  DWORD v=planner.appearance|(planner.alert<<8)|((DWORD)(planner.city&255)<<9)|((DWORD)planner.method<<17)|((DWORD)planner.asr<<20)|((DWORD)planner.prayer_off<<21)|((DWORD)planner.azan<<22)|((DWORD)planner.no_update_check<<23)|((DWORD)planner.board_alpha<<24)|((DWORD)planner.hover_alpha<<26)|((DWORD)planner.no_hotkey<<28)|((DWORD)planner.onboarded<<29)|((DWORD)planner.still<<30)|((DWORD)planner.close_outside<<31);
  DWORD clocks=(DWORD)planner.clock2|((DWORD)planner.clock3<<9)|((DWORD)planner.no_clocks<<18);
@@ -113,9 +156,13 @@ static int save_plan(void){
  /* Cities by number, past the 255 the Planner value has room for. */
  DWORD home=(DWORD)planner.city,pray=(DWORD)planner.prayer_city;RegSetKeyValueW(HKEY_CURRENT_USER,feed_key,L"City",REG_DWORD,&home,sizeof(home));
  RegSetKeyValueW(HKEY_CURRENT_USER,feed_key,L"PrayerCity",REG_DWORD,&pray,sizeof(pray));
+ {DWORD on=(DWORD)planner.sync_on;RegSetKeyValueW(HKEY_CURRENT_USER,feed_key,L"Sync",REG_DWORD,&on,sizeof(on));
+  wchar_t w[520];wide(planner.sync_path,w,520);RegSetKeyValueW(HKEY_CURRENT_USER,feed_key,L"SyncPath",REG_SZ,w,(DWORD)((wcslen(w)+1)*sizeof(wchar_t)));}
+ sync_write();
  return RegSetKeyValueW(HKEY_CURRENT_USER,feed_key,L"Planner",REG_DWORD,&v,sizeof(v))==ERROR_SUCCESS &&
   RegSetKeyValueW(HKEY_CURRENT_USER,feed_key,L"Reminders",REG_BINARY,reminders,sizeof(reminders))==ERROR_SUCCESS &&
-  RegSetKeyValueW(HKEY_CURRENT_USER,feed_key,L"Notes",REG_BINARY,memos,sizeof(memos))==ERROR_SUCCESS;
+  RegSetKeyValueW(HKEY_CURRENT_USER,feed_key,L"Notes",REG_BINARY,memos,sizeof(memos))==ERROR_SUCCESS&&
+  RegSetKeyValueW(HKEY_CURRENT_USER,feed_key,L"NoteDays",REG_BINARY,memo_day,sizeof(memo_day))==ERROR_SUCCESS;
 }
 static int startup(int enable){
  if(!enable){LSTATUS v=RegDeleteKeyValueW(HKEY_CURRENT_USER,runkey,L"RoozPod");return v==ERROR_SUCCESS||v==ERROR_FILE_NOT_FOUND;}
@@ -131,6 +178,9 @@ static void restore_plan(void){
  reminders_loaded();
  {DWORD size=sizeof(memos);if(RegGetValueW(HKEY_CURRENT_USER,feed_key,L"Notes",RRF_RT_REG_BINARY,NULL,memos,&size)!=ERROR_SUCCESS||size!=sizeof(memos))memset(memos,0,sizeof(memos));
   for(int i=0;i<MAX_MEMOS;i++){memos[i].text[MEMO_TEXT-1]=0;memos[i].color&=3;}}
+ {DWORD size=sizeof(memo_day);if(RegGetValueW(HKEY_CURRENT_USER,feed_key,L"NoteDays",RRF_RT_REG_BINARY,NULL,memo_day,&size)!=ERROR_SUCCESS||size!=sizeof(memo_day))memset(memo_day,0,sizeof(memo_day));}   /* the day each note shows on */
+ planner.sync_on=(int)setting(feed_key,L"Sync",0)&1;
+ {wchar_t w[520];DWORD size=sizeof(w);if(RegGetValueW(HKEY_CURRENT_USER,feed_key,L"SyncPath",RRF_RT_REG_SZ,NULL,w,&size)==ERROR_SUCCESS)WideCharToMultiByte(CP_UTF8,0,w,-1,planner.sync_path,sizeof(planner.sync_path),NULL,NULL);}
  planner.theme=(int)setting(feed_key,L"Theme",0)%THEME_COUNT;ui_theme=planner.theme;
  planner.city=(int)setting(feed_key,L"City",(DWORD)planner.city)%CITY_COUNT;planner.prayer_city=(int)setting(feed_key,L"PrayerCity",0)%(CITY_COUNT+1);
  {DWORD wg=setting(feed_key,L"Widget",0);planner.widget=wg&1;planner.no_weather=(wg>>1)&1;planner.no_weather_alert=(wg>>2)&1;planner.widget_x=(int)setting(feed_key,L"WidgetX",0);planner.widget_y=(int)setting(feed_key,L"WidgetY",0);}
@@ -368,7 +418,7 @@ static void fetch_air(void){   /* after the forecast: the air quality */
 }
 static void format_memo(int kind);
 static void check_update_now(void);static void install_update(void);
-static Platform desktop={save_plan,startup,clipboard_text,notify_user,set_mask,save_feeds,open_url,quit_app,apply_hotkey,export_text,import_text,fetch_fun,sync_stickies,format_memo,check_update_now,install_update,sync_widget,fetch_weather,open_file};
+static Platform desktop={save_plan,startup,clipboard_text,notify_user,set_mask,save_feeds,open_url,quit_app,apply_hotkey,export_text,import_text,fetch_fun,sync_stickies,format_memo,check_update_now,install_update,sync_widget,fetch_weather,open_file,sync_now};
 
 /* ---------- painting ---------- */
 /* Text fields cannot be translucent, so they paint their background with a
@@ -1086,7 +1136,8 @@ static void refresh(int force){
  int j=today(),dark=!setting(personalize,L"SystemUsesLightTheme",1);
  FeedJob *job=begin_feed(mask,j);
  if(job){HANDLE worker=CreateThread(NULL,0,fetch_job,job,0,NULL);if(worker)CloseHandle(worker);else finish_feed(job);}
- planner_tick(desktop,mask,time(NULL));if(weather_due())fetch_weather();static time_t last_minute;time_t minute=time(NULL)/60;
+ planner_tick(desktop,mask,time(NULL));if(weather_due())fetch_weather();
+ if(sync_read(false)){save_plan();sync_stickies();if(IsWindowVisible(board))board_layout();}   /* changed on another computer */static time_t last_minute;time_t minute=time(NULL)/60;
  if(!force&&j==lastday&&lastdark==dark&&minute==last_minute)return;
  last_minute=minute;lastday=j;lastdark=dark;
  display_preferences(mask);day_snapshot(mask,snapshot);int day=from_day(PERSIAN,j).d;

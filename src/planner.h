@@ -31,7 +31,7 @@ enum {
  MEMO_PIN_FIRST=500, MEMO_EDIT_FIRST=530, MEMO_DELETE_FIRST=560, THEME_FIRST_ID=586, OPEN_THEMES=594, OPEN_LOCATION=595, TODAY_NOTE=596, CHECK_UPDATE=597, INSTALL_UPDATE=598, LATER_UPDATE=599, MOTION_SWITCH=600, TIME_WHEEL=601,   /* 601 the hour, 602 the minutes of a new reminder */
  DETAILS_MORE=603, OUTSIDE_SWITCH=604, LINK_APPLY=605, LINK_CANCEL=606, YEAR_PREV=607, YEAR_NEXT=608, YEAR_CLOSE=609, YEAR_FIRST=610,   /* 610–619: the years in the grid */
  WIDGET_SWITCH=620, WEATHER_SWITCH=621, WEATHER_ALERT_SWITCH=622,
- VIEW_FIRST=650, WEEK_DAY_FIRST=652, CAL_ADD_FIRST=400,   /* 400–463: a reminder into another calendar */   /* «ماه» / «هفته»; 652–658 the days of the week view */
+ VIEW_FIRST=650, WEEK_DAY_FIRST=652, CAL_ADD_FIRST=400, REPEAT2_FIRST=470, MEMO_DAY_SWITCH=476, SYNC_SWITCH=477, SYNC_FOLDER=478, NOTE_FOUND_FIRST=480,   /* 480–503: a note found by search */   /* 400–463: a reminder into another calendar */   /* «ماه» / «هفته»; 652–658 the days of the week view */
  THEME_FIRST=40, COPY_CAL_FIRST=44, REPEAT_FIRST=48, SOURCE_FIRST=52,
  DAY_FIRST=60, OPTION_FIRST=100, DELETE_FIRST=130, METHOD_FIRST=200, ASR_FIRST=210, CITY_FIRST=1000, ACTION_LIMIT=1400
 };
@@ -71,7 +71,11 @@ typedef struct {
  int year_grid,year_base;
  int widget,widget_x,widget_y;   /* the small calendar on the desktop, and where it was left (0, 0 not placed yet) */
  int no_weather;          /* the weather is not fetched or shown */
- int week_view;           /* the calendar shows a week, a row a day, instead of the month */
+ int week_view;
+ int memo_link,memo_link_day;
+ int sync_on;             /* reminders and notes are shared through a cloud folder */
+ char sync_path[520];     /* that folder (set by the backend) */
+ char sync_state[160];    /* the last sync, in words */   /* the note being written shows on a day's card, and which */           /* the calendar shows a week, a row a day, instead of the month */
  int no_weather_alert;    /* no notice of rain, snow, storms, frost or bad air */
  int weather_alerted;     /* the day the last weather notice was given */
  long long weather_tried; /* when the forecast was last asked for */  /* a date picker's years shown as a grid (picker + 1, 0 none), from this year, ten at a time */           /* the note editor asks for a link's address */       /* the window closes on a click elsewhere (otherwise it stays, and closes itself after 90 s away) */
@@ -111,7 +115,8 @@ typedef struct {
 static Planner planner;
 static Canvas *measure;    /* set by the backend before planner_layout() */
 
-static const char *repeats[]={"یک‌بار","هر ماه","هر سال"};
+static const char *repeats[]={"یک‌بار","هر ماه","هر سال","هر روز","هر هفته"};   /* stored values; 3 and 4 came later */
+static const int repeat_order[]={0,3,4,1,2};   /* as offered: once, daily, weekly, monthly, yearly */
 static const char *leads[]={"سر وقت","۱ ساعت قبل","۱ روز قبل"};
 static const char *appearances[]={"خودکار","روشن","تیره"};
 static const char *page_titles[]={"تقویم","پیش رو","جست‌وجو","یادآور","یادداشت","تبدیل","تنظیمات","تقویم‌ها","رویدادها","تقویم‌های شخصی","اوقات شرعی","انتخاب شهر","دنیای سرگرمی","راه‌اندازی","تم‌ها"};
@@ -119,6 +124,9 @@ static const char *page_titles[]={"تقویم","پیش رو","جست‌وجو","
 /* Notes are kept on this computer; a pinned note also stays on the desktop as a sticky note. */
 enum { MAX_MEMOS=24, MEMO_TEXT=1000, STICKY_WIDTH=230 };
 typedef struct {char text[MEMO_TEXT];int color,pinned,x,y;} Memo;   /* x, y: where the sticky note was left (0, 0 not placed yet) */
+static int memo_day[MAX_MEMOS];   /* the day a note shows on (0 none); kept apart from Memo, whose size is saved */
+static void memo_excerpt(const char *s,char *out,size_t n,size_t keep);
+static void plain_note(const char *s,char *out,size_t n);
 static Memo memos[MAX_MEMOS];
 static char draft_memo[MEMO_TEXT];
 static char draft_link[300];   /* the address for a link being added to a note */
@@ -536,6 +544,10 @@ static int month_page(unsigned mask,int y){
  unsigned all=mask;mask&=~(unsigned)FUN_ALL;   /* the day's releases are one line here; the lists are in «پیش رو» */
  if(v->day==now)day_snapshot_core(mask,v->details);else summary(v->day,mask,v->details);
  {char block[1200];prayer_block(v->day,0,block,sizeof(block));insert_before_sky(v->details,block);}
+ {char block[1200];size_t w=0;block[0]=0;   /* the notes put on this day */
+  for(int i=0;i<MAX_MEMOS;i++)if(memos[i].text[0]&&memo_day[i]==v->day){char plain[MEMO_TEXT],shown[200];plain_note(memos[i].text,plain,sizeof(plain));memo_excerpt(plain,shown,sizeof(shown),140);
+   int len=snprintf(block+w,sizeof(block)-w,"%s• %s\n",w?"":"# یادداشت‌ها\n",shown);if(len>0&&w+(size_t)len<sizeof(block))w+=(size_t)len;}
+  if(w)insert_before_sky(v->details,block);}
  char heading[200],date[128],weekday[64]="";
  sscanf(v->details,"%63[^\n]",weekday);
  date_label(v->cal,v->day,0,date,sizeof(date));snprintf(heading,sizeof(heading),"%s %s",weekday,date);
@@ -737,7 +749,16 @@ static int search_page(unsigned mask,int y){
   return y+24;
  }
  event_search(v->query,today(),mask,v->result);
+ /* Notes whose words hold the query (Latin letters in either case). */
+ int found[MAX_MEMOS],nf=0;
+ for(int i=0;i<MAX_MEMOS;i++)if(memos[i].text[0]){char plain[MEMO_TEXT];plain_note(memos[i].text,plain,sizeof(plain));
+  size_t ql=strlen(v->query);for(const char *q=plain;*q&&ql;q++){size_t k=0;while(k<ql&&q[k]&&((unsigned char)q[k]<128&&(unsigned char)v->query[k]<128?tolower((unsigned char)q[k])==tolower((unsigned char)v->query[k]):q[k]==v->query[k]))k++;if(k==ql){found[nf++]=i;break;}}}
+ if(nf){section(&y,"یادداشت‌ها");card(box(MARGIN,y,CONTENT,nf*44));
+  for(int k=0;k<nf;k++){char plain[MEMO_TEXT],shown[200];plain_note(memos[found[k]].text,plain,sizeof(plain));memo_excerpt(plain,shown,sizeof(shown),110);
+   if(k)rule(y);Part *b=button(NOTE_FOUND_FIRST+found[k],box(MARGIN,y,CONTENT,44),shown,NAV_ROW);b->size=FOOTNOTE;b->align=LEADING;y+=44;}
+  y+=16;if(strstr(v->result," — "))section(&y,"رویدادها");}
  if(!strstr(v->result," — ")){
+  if(nf)return y;
   y+=16;text(box(MARGIN,y,CONTENT,22),v->result,BODY,REGULAR,MUTED,CENTER);return y+40;
  }
  char buf[RP_TEXT];snprintf(buf,sizeof(buf),"%s",v->result);
@@ -782,7 +803,10 @@ static int memos_page(unsigned mask,int y){
   y+=124;
   text(box(WIDTH-MARGIN-INSET-60,y,60,ROW),"رنگ",BODY,REGULAR,INK,LEADING);
   segmented(box(MARGIN+INSET,y+7,240,30),MEMO_COLOR_FIRST,4,memo_colors,v->memo_color);
-  y+=ROW;rule(y);y+=8;
+  y+=ROW;rule(y);
+  {char date[128],raw[200],label[260];int d=v->memo_link_day?v->memo_link_day:v->day;date_label(PERSIAN,d,0,date,sizeof(date));
+   snprintf(raw,sizeof(raw),"در کارت روز %s",date);persian_text(raw,label,sizeof(label));switch_row(&y,MEMO_DAY_SWITCH,label,v->memo_link,true);}   /* the day chosen in the calendar */
+  rule(y);y+=8;
   /* Formatting, as in Windows Sticky Notes: on the selected words, or on what is typed next; shown as it is, without marks. */
   static const char *formats[]={"درشت","زیرخط","خط‌خورده","فهرست","چک‌لیست","لینک"};
   {int fw=(CONTENT-2*INSET-5*6)/6;for(int k=0;k<6;k++){Part *b=button(MEMO_FORMAT_FIRST+k,box(WIDTH-MARGIN-INSET-(k+1)*fw-k*6,y,fw,30),formats[k],PLAIN);
@@ -1059,7 +1083,8 @@ static int notes_page(unsigned mask,int y){
   Part *min=add(WHEEL,TIME_WHEEL+1,box(x+cw+24,wy,cw,WHEEL_ROW*WHEEL_ROWS));snprintf(min->text,sizeof(min->text),"دقیقه: %s",mm);
   y+=th;rule(y);}
  text(box(WIDTH-MARGIN-INSET-60,y,60,ROW),"تکرار",BODY,REGULAR,INK,LEADING);
- segmented(box(MARGIN+INSET,y+7,190,30),REPEAT_FIRST,3,repeats,v->repeat);
+ {static const char *labels[]={"یک‌بار","هر روز","هر هفته","هر ماه","هر سال"};int at=0;for(int k=0;k<5;k++)if(repeat_order[k]==v->repeat)at=k;
+  segmented(box(MARGIN+INSET,y+7,CONTENT-2*INSET-70,30),REPEAT2_FIRST,5,labels,at);}
  y+=ROW;rule(y);
  text(box(WIDTH-MARGIN-INSET-60,y,60,ROW),"هشدار",BODY,REGULAR,INK,LEADING);
  segmented(box(MARGIN+INSET,y+7,230,30),LEAD_FIRST,3,leads,v->lead);
@@ -1303,6 +1328,15 @@ static int general_page(unsigned mask,int y){
   else if(weather.ok&&weather.city==v->city){char t[32];degrees(weather.temp,t,sizeof(t));snprintf(raw,sizeof(raw),"اکنون در %s: %s %s ـ از Open-Meteo.com؛ فقط مختصات شهر فرستاده می‌شود.",home_city()->fa,t,weather_words(weather.code));persian_text(raw,note,sizeof(note));}
   else snprintf(note,sizeof(note),"در حال دریافت از Open-Meteo.com؛ فقط مختصات شهر فرستاده می‌شود.");
   Part *w=wrapped(MARGIN+INSET,y+4,CONTENT-2*INSET,note,CAPTION,MUTED);y+=w->bounds.h+8;}
+ y+=8;
+ section(&y,"همگام‌سازی");
+ card(box(MARGIN,y,CONTENT,ROW));
+ switch_row(&y,SYNC_SWITCH,"یادآورها و یادداشت‌ها در فضای ابری",v->sync_on,true);
+ {char note[700];
+  if(v->sync_on&&v->sync_path[0])snprintf(note,sizeof(note),"%s%s%s",v->sync_path,v->sync_state[0]?" ـ ":"",v->sync_state);
+  else snprintf(note,sizeof(note),"روشن کنید تا یادآورها و یادداشت‌ها در iCloud Drive یا OneDrive ذخیره و بین ویندوز و مک یکی شوند.");
+  Part *w=wrapped(MARGIN+INSET,y+4,CONTENT-2*INSET-120,note,CAPTION,MUTED);
+  if(v->sync_on)edge_link(SYNC_FOLDER,y+2,"انتخاب پوشه");y+=w->bounds.h+12;}
  y+=8;
  section(&y,"به‌روزرسانی");
  card(box(MARGIN,y,CONTENT,ROW));

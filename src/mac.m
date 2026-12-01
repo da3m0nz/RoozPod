@@ -95,12 +95,43 @@ static int startup(int enable){
  NSDictionary *job=@{@"Label":@"io.github.da3m0nz.RoozPod",@"ProgramArguments":@[NSBundle.mainBundle.executablePath],@"RunAtLoad":@YES};
  return [job writeToURL:url atomically:YES];
 }
+/* ---------- sync ---------- */
+/* Reminders and notes in RoozPod-sync.txt in a cloud folder; the newer file wins. */
+static NSString *sync_written=@"";static NSDate *sync_seen;
+static NSURL *sync_file(void){return planner.sync_path[0]?[[NSURL fileURLWithPath:string(planner.sync_path)] URLByAppendingPathComponent:@"RoozPod-sync.txt"]:nil;}
+static void sync_stamp(const char *what){char raw[160];time_t t=time(NULL);struct tm l=*localtime(&t);snprintf(raw,sizeof(raw),"%s ساعت %02d:%02d",what,l.tm_hour,l.tm_min);persian_text(raw,planner.sync_state,sizeof(planner.sync_state));}
+static void sync_write(void){
+ NSURL *url=sync_file();if(!planner.sync_on||!url)return;
+ static char text[200000];sync_to_text(text,sizeof(text));NSString *s=string(text);if([s isEqualToString:sync_written])return;
+ if(![s writeToURL:url atomically:YES encoding:NSUTF8StringEncoding error:nil]){snprintf(planner.sync_state,sizeof(planner.sync_state),"نوشتن در پوشه انجام نشد.");return;}
+ sync_written=s;sync_seen=[NSFileManager.defaultManager attributesOfItemAtPath:url.path error:nil].fileModificationDate;sync_stamp("ذخیره شد");
+}
+static BOOL sync_read(BOOL merge){
+ NSURL *url=sync_file();if(!planner.sync_on||!url)return NO;
+ NSDate *at=[NSFileManager.defaultManager attributesOfItemAtPath:url.path error:nil].fileModificationDate;if(!at)return NO;
+ if(!merge&&sync_seen&&[at isEqualToDate:sync_seen])return NO;sync_seen=at;
+ NSString *s=[NSString stringWithContentsOfURL:url encoding:NSUTF8StringEncoding error:nil];if(!s||(!merge&&[s isEqualToString:sync_written]))return NO;
+ if(merge)sync_merge(s.UTF8String?:"");else if(!sync_from_text(s.UTF8String?:""))return NO;
+ sync_written=s;sync_stamp("به‌روز شد");return YES;
+}
+static int save_plan(void);static void sync_stickies(void);
+/* 0: turned on or off (iCloud Drive found when no folder was chosen); 1: choose the folder. */
+static void sync_now(int what){
+ if(what==1){NSOpenPanel *panel=[NSOpenPanel openPanel];panel.canChooseDirectories=YES;panel.canChooseFiles=NO;panel.canCreateDirectories=YES;panel.message=@"پوشه‌ای در iCloud Drive، OneDrive یا Dropbox";
+  [NSApp activateIgnoringOtherApps:YES];if([panel runModal]!=NSModalResponseOK)return;snprintf(planner.sync_path,sizeof(planner.sync_path),"%s",panel.URL.path.UTF8String?:"");}
+ if(!planner.sync_on)return;
+ if(!planner.sync_path[0]){NSString *cloud=[NSHomeDirectory() stringByAppendingPathComponent:@"Library/Mobile Documents/com~apple~CloudDocs"];
+  NSString *dir=[[NSFileManager.defaultManager fileExistsAtPath:cloud]?cloud:[NSHomeDirectory() stringByAppendingPathComponent:@"Documents"] stringByAppendingPathComponent:@"RoozPod"];
+  [NSFileManager.defaultManager createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:nil];snprintf(planner.sync_path,sizeof(planner.sync_path),"%s",dir.UTF8String?:"");}
+ sync_written=@"";if(sync_read(YES))sync_stickies();
+ save_plan();
+}
 static int save_plan(void){
  NSUserDefaults *d=NSUserDefaults.standardUserDefaults;[d setInteger:planner.appearance forKey:@"appearance"];[d setBool:planner.alert forKey:@"meetingAlert"];
  [d setInteger:planner.city forKey:@"prayerCity"];[d setInteger:planner.method forKey:@"prayerMethod"];[d setInteger:planner.asr forKey:@"prayerAsr"];
  [d setBool:planner.prayer_off forKey:@"prayerHidden"];[d setBool:planner.azan forKey:@"prayerNotice"];[d setBool:planner.no_update_check forKey:@"noUpdateCheck"];
- [d setInteger:planner.board_alpha forKey:@"boardOpacity"];[d setInteger:planner.hover_alpha forKey:@"hoverOpacity"];[d setBool:planner.no_hotkey forKey:@"noHotkey"];[d setBool:planner.onboarded forKey:@"onboarded"];[d setBool:planner.still forKey:@"stillBackdrop"];[d setBool:planner.close_outside forKey:@"closeOutside"];[d setBool:planner.widget forKey:@"desktopCalendar"];[d setBool:planner.no_weather forKey:@"noWeather"];[d setBool:planner.no_weather_alert forKey:@"noWeatherAlert"];[d setInteger:planner.widget_x forKey:@"desktopCalendarX"];[d setInteger:planner.widget_y forKey:@"desktopCalendarY"];[d setInteger:planner.clock2 forKey:@"clock2"];[d setInteger:planner.clock3 forKey:@"clock3"];[d setBool:planner.no_clocks forKey:@"hideClocks"];[d setInteger:planner.theme forKey:@"theme"];[d setInteger:planner.prayer_city forKey:@"prayerTimesCity"];
- [d setObject:[NSData dataWithBytes:reminders length:sizeof(reminders)] forKey:@"localReminders"];[d setObject:[NSData dataWithBytes:memos length:sizeof(memos)] forKey:@"notes"];return [d synchronize];
+ [d setInteger:planner.board_alpha forKey:@"boardOpacity"];[d setInteger:planner.hover_alpha forKey:@"hoverOpacity"];[d setBool:planner.no_hotkey forKey:@"noHotkey"];[d setBool:planner.onboarded forKey:@"onboarded"];[d setBool:planner.still forKey:@"stillBackdrop"];[d setBool:planner.close_outside forKey:@"closeOutside"];[d setBool:planner.widget forKey:@"desktopCalendar"];[d setBool:planner.no_weather forKey:@"noWeather"];[d setBool:planner.no_weather_alert forKey:@"noWeatherAlert"];[d setBool:planner.sync_on forKey:@"sync"];[d setObject:string(planner.sync_path) forKey:@"syncFolder"];sync_write();[d setInteger:planner.widget_x forKey:@"desktopCalendarX"];[d setInteger:planner.widget_y forKey:@"desktopCalendarY"];[d setInteger:planner.clock2 forKey:@"clock2"];[d setInteger:planner.clock3 forKey:@"clock3"];[d setBool:planner.no_clocks forKey:@"hideClocks"];[d setInteger:planner.theme forKey:@"theme"];[d setInteger:planner.prayer_city forKey:@"prayerTimesCity"];
+ [d setObject:[NSData dataWithBytes:reminders length:sizeof(reminders)] forKey:@"localReminders"];[d setObject:[NSData dataWithBytes:memos length:sizeof(memos)] forKey:@"notes"];[d setObject:[NSData dataWithBytes:memo_day length:sizeof(memo_day)] forKey:@"noteDays"];return [d synchronize];
 }
 static void restore_plan(void){
  NSUserDefaults *d=NSUserDefaults.standardUserDefaults;planner.appearance=(int)MAX(0,[d integerForKey:@"appearance"])%3;planner.alert=[d boolForKey:@"meetingAlert"];
@@ -110,10 +141,11 @@ static void restore_plan(void){
  {NSNumber *file=[NSFileManager.defaultManager attributesOfItemAtPath:NSBundle.mainBundle.executablePath error:nil][NSFileSystemFileNumber];   /* the setup again after each install */
   long long now=file.longLongValue;if(now&&[d objectForKey:@"installedCopy"]&&[d integerForKey:@"installedCopy"]!=now)planner.onboarded=0;
   if(now&&!planner.onboarded)[d setInteger:(NSInteger)now forKey:@"installedCopy"];if(now&&![d objectForKey:@"installedCopy"])[d setInteger:(NSInteger)now forKey:@"installedCopy"];}
- planner.still=[d boolForKey:@"stillBackdrop"];planner.close_outside=[d boolForKey:@"closeOutside"];planner.widget=[d boolForKey:@"desktopCalendar"];planner.no_weather=[d boolForKey:@"noWeather"];planner.no_weather_alert=[d boolForKey:@"noWeatherAlert"];planner.widget_x=(int)[d integerForKey:@"desktopCalendarX"];planner.widget_y=(int)[d integerForKey:@"desktopCalendarY"];planner.clock2=(int)MAX(0,[d integerForKey:@"clock2"])%(CITY_COUNT+1);planner.clock3=(int)MAX(0,[d integerForKey:@"clock3"])%(CITY_COUNT+1);planner.no_clocks=[d boolForKey:@"hideClocks"];planner.theme=(int)MAX(0,[d integerForKey:@"theme"])%THEME_COUNT;ui_theme=planner.theme;planner.prayer_city=(int)MAX(0,[d integerForKey:@"prayerTimesCity"])%(CITY_COUNT+1);
+ planner.still=[d boolForKey:@"stillBackdrop"];planner.close_outside=[d boolForKey:@"closeOutside"];planner.widget=[d boolForKey:@"desktopCalendar"];planner.no_weather=[d boolForKey:@"noWeather"];planner.no_weather_alert=[d boolForKey:@"noWeatherAlert"];planner.sync_on=[d boolForKey:@"sync"];snprintf(planner.sync_path,sizeof(planner.sync_path),"%s",[d stringForKey:@"syncFolder"].UTF8String?:"");planner.widget_x=(int)[d integerForKey:@"desktopCalendarX"];planner.widget_y=(int)[d integerForKey:@"desktopCalendarY"];planner.clock2=(int)MAX(0,[d integerForKey:@"clock2"])%(CITY_COUNT+1);planner.clock3=(int)MAX(0,[d integerForKey:@"clock3"])%(CITY_COUNT+1);planner.no_clocks=[d boolForKey:@"hideClocks"];planner.theme=(int)MAX(0,[d integerForKey:@"theme"])%THEME_COUNT;ui_theme=planner.theme;planner.prayer_city=(int)MAX(0,[d integerForKey:@"prayerTimesCity"])%(CITY_COUNT+1);
  planner.login=[NSFileManager.defaultManager fileExistsAtPath:login_file().path];
  NSData *data=[d dataForKey:@"localReminders"];if(data.length==sizeof(reminders))memcpy(reminders,data.bytes,sizeof(reminders));
  reminders_loaded();
+ {NSData *days=[d dataForKey:@"noteDays"];if(days.length==sizeof(memo_day))memcpy(memo_day,days.bytes,sizeof(memo_day));}   /* the day each note shows on */
  NSData *notes=[d dataForKey:@"notes"];if(notes.length==sizeof(memos)){memcpy(memos,notes.bytes,sizeof(memos));for(int i=0;i<MAX_MEMOS;i++){memos[i].text[MEMO_TEXT-1]=0;memos[i].color&=3;}}
 }
 static int clipboard_text(const char *s){NSPasteboard *pb=NSPasteboard.generalPasteboard;[pb clearContents];return [pb setString:string(s) forType:NSPasteboardTypeString];}
@@ -404,7 +436,7 @@ static void fetch_weather(void){
    if(body&&weather_arrived(body.UTF8String?:"")){fetch_air();sync_widget();[(id)NSApp.delegate performSelector:NSSelectorFromString(@"funArrived")];}});
  }] resume];
 }
-static Platform desktop={save_plan,startup,clipboard_text,notify_user,set_mask,save_feeds,open_url,quit_app,apply_hotkey,export_text,import_text,fetch_fun,sync_stickies,format_memo,check_update_now,install_update,sync_widget,fetch_weather,open_file};
+static Platform desktop={save_plan,startup,clipboard_text,notify_user,set_mask,save_feeds,open_url,quit_app,apply_hotkey,export_text,import_text,fetch_fun,sync_stickies,format_memo,check_update_now,install_update,sync_widget,fetch_weather,open_file,sync_now};
 static NSTextView *memo_view(void){return [(id)NSApp.delegate performSelector:NSSelectorFromString(@"memoView")];}
 
 static BOOL is_dark(NSAppearance *a){return [[a bestMatchFromAppearancesWithNames:@[NSAppearanceNameAqua,NSAppearanceNameDarkAqua]] isEqual:NSAppearanceNameDarkAqua];}
@@ -795,7 +827,8 @@ static void set_mask(unsigned value){
  BOOL dark=is_dark(item.button.effectiveAppearance);
  int j=today();FeedJob *job=begin_feed(mask,j);
  if(job)dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY,0),^{fetch_job(job);dispatch_async(dispatch_get_main_queue(),^{finish_feed(job);[self refresh:YES];});});
- planner_tick(desktop,mask,time(NULL));if(weather_due())fetch_weather();static time_t last_minute;time_t minute=time(NULL)/60;
+ planner_tick(desktop,mask,time(NULL));if(weather_due())fetch_weather();
+ if(sync_read(NO)){save_plan();sync_stickies();if(popover.shown)[self layoutBoard];}   /* changed on another computer */static time_t last_minute;time_t minute=time(NULL)/60;
  if(!force&&lastDay==j&&dark==lastDark&&minute==last_minute)return;
  last_minute=minute;lastDay=j;lastDark=dark;
  if(widget_panel)sync_widget();   /* a new day, or new weather */
