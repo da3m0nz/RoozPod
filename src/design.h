@@ -495,7 +495,7 @@ static void degrees(float t,char *out,size_t n){   /* "°" first in the text: in
 static void divider(Canvas *c,int x,int y,int w,int rgb){fill(c,box(x,y,w,1),0,rgb);}
 
 /* Glyphs drawn with strokes so they look identical on both systems. */
-enum { ICON_NONE, ICON_GEAR, ICON_FORWARD, ICON_BACKWARD, ICON_SEARCH, ICON_CLOSE, ICON_TRASH, ICON_CALENDAR, ICON_MOON, ICON_CLOCK, ICON_STAR, ICON_CHECK };
+enum { ICON_NONE, ICON_GEAR, ICON_FORWARD, ICON_BACKWARD, ICON_SEARCH, ICON_CLOSE, ICON_TRASH, ICON_CALENDAR, ICON_MOON, ICON_CLOCK, ICON_STAR, ICON_CHECK, ICON_BELL, ICON_BELL_ON };
 static void chevron(Canvas *c,int cx,int cy,int dir,int rgb){
  /* dir>0 points right, dir<0 points left. */
  stroke(c,cx-3*dir,cy-6,cx+3*dir,cy,rgb,2);
@@ -533,6 +533,11 @@ static void icon(Canvas *c,int kind,int cx,int cy,int rgb,int background){
  }else if(kind==ICON_STAR){
   /* A four-pointed sparkle with curved sides. */
   for(int dy=-11;dy<=11;dy++){float t=1-fabsf((float)dy)/11;int w=(int)(11*t*t*t+.5f);if(w<1)w=1;fill(c,box(cx-w,cy+dy,2*w,1),0,rgb);}
+ }else if(kind==ICON_BELL||kind==ICON_BELL_ON){   /* a bell: outlined, or filled when a reminder is set */
+  int top=cy-7,bottom=cy+4;
+  if(kind==ICON_BELL_ON){fill(c,box(cx-5,top,10,bottom-top),5,rgb);fill(c,box(cx-7,bottom-3,14,3),1,rgb);}
+  else{for(int k=0;k<2;k++)rim(c,box(cx-5+k,top+k,10-2*k,bottom-top+2-2*k),5-k,rgb);fill(c,box(cx-7,bottom,14,2),1,rgb);}
+  circle(c,cx,bottom+4,2,rgb);fill(c,box(cx-1,top-3,2,3),1,rgb);
  }else if(kind==ICON_CHECK){
   stroke(c,cx-8,cy,cx-2,cy+6,rgb,3);stroke(c,cx-2,cy+6,cx+9,cy-6,rgb,3);
  }

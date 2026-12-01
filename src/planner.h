@@ -25,6 +25,7 @@ enum {
  BOARD_ALPHA_FIRST=220, HOVER_ALPHA_FIRST=224, WHEEL_FIRST=230,   /* date pickers: 3 columns (day, month, year) each */
  MODE_FIRST=240, LEAD_FIRST=244, HOTKEY_SWITCH=248, EXPORT_NOTES=249, IMPORT_NOTES=250, TODAY_INPUT2=251, OPEN_FUN=252, FUN_REFRESH=253, ONB_NEXT=254, ONB_BACK=255, ONB_SKIP=256, ONB_FINISH=257,
  UP_PREV=258, UP_TODAY=259, UP_NEXT=260, UP_FILTER_FIRST=262, OPEN_UPCOMING_DAY=270,
+ UP_REMIND_FIRST=700,   /* 700–999: a reminder for an item of «پیش رو» */
  CLOCK_SWITCH=271, OPEN_CLOCK2=272, OPEN_CLOCK3=273, CLOCK_NONE=274, MEMO_SAVE=275, MEMO_CANCEL=276, MEMO_COLOR_FIRST=277, MEMO_MORE=281,
  MEMO_FORMAT_FIRST=282,   /* 6: bold, underline, strike, list, checklist, link */
  MEMO_PIN_FIRST=500, MEMO_EDIT_FIRST=530, MEMO_DELETE_FIRST=560, THEME_FIRST_ID=586, OPEN_THEMES=594, OPEN_LOCATION=595, TODAY_NOTE=596, CHECK_UPDATE=597, INSTALL_UPDATE=598, LATER_UPDATE=599, MOTION_SWITCH=600, TIME_WHEEL=601,   /* 601 the hour, 602 the minutes of a new reminder */
@@ -559,6 +560,9 @@ static int month_page(unsigned mask,int y){
 }
 
 /* «پیش رو»: a week of releases and world events, by day, with a filter by kind. */
+/* The items shown, so their bells can set a reminder for them. */
+static struct {int j;char title[236];} up_rows[300];static int up_rows_n;
+static int reminder_for(int j,const char *title){for(int i=0;i<MAX_REMINDERS;i++)if(reminders[i].title[0]&&reminders[i].day==j&&!strcmp(reminders[i].title,title))return i;return -1;}
 /* Titles of releases and events on «پیش رو» and in search results. */
 enum { FUN_TITLE=FOOTNOTE };
 static int upcoming_page(unsigned mask,int y){
@@ -603,6 +607,7 @@ static int upcoming_page(unsigned mask,int y){
   if(j>to)break;items[count++]=(Item){j,cat,flags,line+at};
  }
  int room=1<<30,shown=0,hidden=0;   /* the page scrolls, so everything is shown */
+ up_rows_n=0;
  for(int k=0;k<count;){
   int j=items[k].j,end=k;while(end<count&&items[end].j==j)end++;
   /* The day: its heading, then a card. */
@@ -628,9 +633,14 @@ static int upcoming_page(unsigned mask,int y){
     char status[160];entertainment_status(items[i].flags,status,sizeof(status));
     const char *st=status[0]?status+strlen(" ـ "):"";   /* "آغاز", "تاریخ تقریبی"… without the leading separator */
     int sw=*st?text_width(measure,st,CAPTION,REGULAR)+12:0;if(sw>140)sw=140;
+    /* A bell at the left: one click sets a reminder for the day (9 a.m.), another takes it away. */
+    if(up_rows_n<300){int k=up_rows_n++;up_rows[k].j=items[i].j;snprintf(up_rows[k].title,sizeof(up_rows[k].title),"%s",items[i].title);
+     bool set=reminder_for(items[i].j,up_rows[k].title)>=0;
+     Part *bell=button(UP_REMIND_FIRST+k,box(MARGIN+INSET-6,y-1,28,28),set?"یادآور گذاشته شده؛ برداشتن":"یادآور برای این روز",ICON_BUTTON);bell->glyph=set?ICON_BELL_ON:ICON_BELL;bell->on=set;}
+    sw+=26;
     Part *t=text(box(MARGIN+INSET+sw,y,CONTENT-2*INSET-sw,26),items[i].title,FUN_TITLE,REGULAR,INK,LEADING);
     if(text_width(measure,items[i].title,FUN_TITLE,REGULAR)>t->bounds.w)t->flags|=MARQUEE;
-    if(*st)text(box(MARGIN+INSET,y,sw,26),st,CAPTION,REGULAR,items[i].flags&FUN_POSTPONED?RED:MUTED,TRAILING);
+    if(*st)text(box(MARGIN+INSET+26,y,sw-26,26),st,CAPTION,REGULAR,items[i].flags&FUN_POSTPONED?RED:MUTED,TRAILING);
     y+=28;shown++;
    }
   }
@@ -1653,7 +1663,7 @@ static void paint_part(Canvas *c,Palette p,const Part *a,int hover){
     else if(hover)fill(c,b,8,p.glassThin);
     fg=a->on?p.ink:p.muted;break;
    case NAV_ROW:if(hover)fill(c,b,RADIUS_CARD,p.glassThin);break;
-   case ICON_BUTTON:glass_thin(c,b,b.h/2,p);if(hover)fill(c,b,b.h/2,p.glassThin);fg=a->role==RED?p.red:p.muted;break;
+   case ICON_BUTTON:glass_thin(c,b,b.h/2,p);if(hover)fill(c,b,b.h/2,p.glassThin);fg=a->role==RED?p.red:a->on?p.accent:p.muted;break;
    default:glass_thin(c,b,RADIUS_CONTROL,p);if(hover)fill(c,b,radius_of(p,RADIUS_CONTROL),p.glassThin);break;
   }
   if(a->style==ICON_BUTTON){icon(c,a->glyph,b.x+b.w/2,b.y+b.h/2,fg,mix_color(p.paper,0xffffff,p.dark?.08f:.7f));break;}

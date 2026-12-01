@@ -177,6 +177,13 @@ static void planner_action(Platform p,int id,unsigned mask){
   int len=month_length(cal,d.y,d.m);if(d.d>len)d.d=len;int j=to_day(cal,d);if(j)*picker_ref(k)=j;v->year_grid=0;}
  else if(id==WIDGET_SWITCH){v->widget=!v->widget;p.save();if(p.widget)p.widget();}
  else if(id==WEATHER_SWITCH){v->no_weather=!v->no_weather;v->weather_tried=0;p.save();if(p.widget)p.widget();}
+ else if(id>=UP_REMIND_FIRST&&id<UP_REMIND_FIRST+300&&id-UP_REMIND_FIRST<up_rows_n){   /* a bell in «پیش رو» */
+  int k=id-UP_REMIND_FIRST,r=reminder_for(up_rows[k].j,up_rows[k].title);
+  if(r>=0){memset(&reminders[r],0,sizeof(Reminder));reminders_loaded();p.save();feedback("یادآور برداشته شد.");}
+  else{int free_slot=-1;for(int i=0;i<MAX_REMINDERS&&free_slot<0;i++)if(!reminders[i].title[0])free_slot=i;
+   if(free_slot<0)feedback("فهرست یادآورها پر است.");
+   else{Reminder *n=&reminders[free_slot];memset(n,0,sizeof(*n));n->day=up_rows[k].j;n->minute=9*60;n->repeat=0;n->lead=0;
+    snprintf(n->title,sizeof(n->title),"%s",up_rows[k].title);reminders_loaded();p.save();feedback("یادآور برای ساعت ۹ صبح همان روز گذاشته شد.");}}}
  else if(id==DETAILS_MORE)v->details_day=v->details_day==v->day?0:v->day;
  else if(id==UPDATE_SWITCH){v->no_update_check=!v->no_update_check;p.save();}
  else if(id==GET_UPDATE)p.open_url(releases_url);
