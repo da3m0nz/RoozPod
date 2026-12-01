@@ -711,23 +711,29 @@ static int hover_page(Canvas *c,const char *data,Palette p,bool draw){
  /* The Persian date, then the other calendars together on one line, then the clocks. */
  char others[256]="";
  for(int i=1;i<nr;i++){size_t n=strlen(others);snprintf(others+n,sizeof(others)-n,"%s%s",i>1?" ـ ":"",date_value(rows[i]));}
- int y=50+(nr?24:0)+(*others?20:0)+(*hover_clocks?22:0);
- if(y<16+72)y=16+72;
+ /* As on the day card: the weekday and date in one line in the title face, the other calendars under it,
+    then the clocks. At the left the date tile with the weather under it; the two sides are centred on each other. */
+ char heading[200];snprintf(heading,sizeof(heading),"%s %s",weekday,nr?date_value(rows[0]):"");
+ int right_h=30+(*others?22:0)+(*hover_clocks?22:0),left_h=72+(*hover_temp?8+44:0);
+ int group=right_h>left_h?right_h:left_h,y=16+group;
  int top=y+14;
  int rest=details_block(c,MARGIN,top+14,CONTENT,data,p,false,420);
  int height=(rest>0?top+14+rest:y)+12;
  if(!draw)return height;
  backdrop(c,box(0,0,WIDTH,height),p);
  fill(c,box(0,0,WIDTH,height),0,with_alpha(p.paper,p.dark?60:70));
+ int lt=16+(group-left_h)/2,rt=16+(group-right_h)/2;
  char number[32];day_two_digits(today(),number);
- fill(c,box(MARGIN,16,72,72),20,p.glass);rim(c,box(MARGIN,16,72,72),20,p.glassEdge);
- type(c,box(MARGIN,16,72,72),number,HERO-6,SERIF,p.accent,CENTER,false);
- type(c,box(104,14,WIDTH-104-MARGIN,32),weekday,TITLE,SERIF,p.ink,LEADING,false);
- int ry=50;
- if(nr){type(c,box(104,ry,WIDTH-104-MARGIN,22),date_value(rows[0]),BODY,BOLD,p.ink,LEADING,false);ry+=24;}
- if(*others){type(c,box(104,ry,WIDTH-104-MARGIN,20),others,FOOTNOTE,REGULAR,p.muted,LEADING,false);ry+=20;}
- if(*hover_clocks)type(c,box(104,ry+2,WIDTH-104-MARGIN,20),hover_clocks,FOOTNOTE,BOLD,p.accent,LEADING,false);
- if(*hover_temp)weather_block(c,box(104,16,150,44),hover_temp,hover_weather,hover_weather_code,hover_weather_day,p);   /* beside the date tile, opposite the weekday */
+ fill(c,box(MARGIN,lt,72,72),20,p.glass);rim(c,box(MARGIN,lt,72,72),20,p.glassEdge);
+ type(c,box(MARGIN,lt,72,72),number,HERO-6,SERIF,p.accent,CENTER,false);
+ int ry=rt;
+ type(c,box(104,ry,WIDTH-104-MARGIN,30),heading,HEADLINE+1,SERIF,p.ink,LEADING,false);ry+=30;
+ if(*others){type(c,box(104,ry,WIDTH-104-MARGIN,22),others,FOOTNOTE,REGULAR,p.muted,LEADING,false);ry+=22;}
+ if(*hover_clocks){type(c,box(104,ry,WIDTH-104-MARGIN,22),hover_clocks,FOOTNOTE,BOLD,p.accent,LEADING,false);ry+=22;}
+ if(*hover_temp){   /* under the date tile; narrower if a long line of clocks reaches it */
+  int w=150,clock_w=*hover_clocks?text_width(c,hover_clocks,FOOTNOTE,BOLD):0;
+  if(lt+80+44>rt+right_h-22&&MARGIN+w>WIDTH-MARGIN-clock_w-12)w=WIDTH-MARGIN-clock_w-12-MARGIN;if(w<72)w=72;
+  weather_block(c,box(MARGIN,lt+80,w,44),hover_temp,hover_weather,hover_weather_code,hover_weather_day,p);}
  if(rest>0){divider(c,MARGIN,top,CONTENT,p.edge);details_block(c,MARGIN,top+14,CONTENT,data,p,true,420);}
  return height;
 }

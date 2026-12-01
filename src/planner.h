@@ -526,7 +526,7 @@ static int month_page(unsigned mask,int y){
  {char temp[32],line[160];int code,day;bool has=weather_for(v->day,temp,sizeof(temp),line,sizeof(line),&code,&day);
   if(*others)text(box(MARGIN+INSET+140,y,CONTENT-2*INSET-140,20),others,FOOTNOTE,REGULAR,MUTED,LEADING);
   if(has){   /* at the left, beside the title and the dates */
-   Part *w=add(WEATHER,0,box(MARGIN+INSET-2,head_top,136,46));snprintf(w->text,sizeof(w->text),"%s\n%s",temp,line);w->glyph=code;w->on=day;}
+   Part *w=add(WEATHER,0,box(MARGIN+INSET-2,head_top-2+(52-46)/2,136,46));   /* centred on the title and dates (52 points) */snprintf(w->text,sizeof(w->text),"%s\n%s",temp,line);w->glyph=code;w->on=day;}
   if(*others||has)y+=24;}
  /* The details have a fixed room, so the card (and the window) keep one height from day to day;
     a longer day shows «بیشتر» to open the rest. */
@@ -1787,9 +1787,9 @@ static int widget_page(Canvas *c,Palette p,bool draw,bool background){
  {char t[32],clock[96];city_now_fa(home_city(),t,sizeof(t));snprintf(clock,sizeof(clock),"%s %s",home_city()->fa,t);   /* the time in your city, opposite the month */
   type(c,box(PAD,PAD,WIDGET_W/2-PAD,28),clock,FOOTNOTE,BOLD,p.muted,TRAILING,false);}
  /* Under the days: a hairline, then the weather at the left ("تهران ۱۲°" with its sign) and the weekday at the right. */
- {int fy=PAD+28+6+18+weeks*CELL_H+8;fill(c,box(PAD,fy,WIDGET_W-2*PAD,1),0,p.edge);fy+=11;
+ {int fy=PAD+28+6+18+weeks*CELL_H+8;fill(c,box(PAD,fy,WIDGET_W-2*PAD,1),0,p.edge);fy+=11;   /* a row 26 points tall: the weekday, the sign and the words all centred on it */
   char buf[RP_TEXT],weekday[64]="";summary(j0,0,buf);sscanf(buf,"%63[^\n]",weekday);
-  type(c,box(WIDGET_W/2,fy,WIDGET_W/2-PAD,26),weekday,FOOTNOTE,BOLD,p.muted,LEADING,false);
+  type(c,box(WIDGET_W/2,fy,WIDGET_W/2-PAD,26),weekday,FOOTNOTE,BOLD,p.ink,LEADING,false);
   char temp[32],line[160];int code,day;
   if(weather_for(j0,temp,sizeof(temp),line,sizeof(line),&code,&day)){char words[96],deg[32];degrees(weather.temp,deg,sizeof(deg));snprintf(words,sizeof(words),"%s %s",home_city()->fa,deg);
    weather_icon(c,PAD+12,fy+13,30,code,day,p);type(c,box(PAD+28,fy,WIDGET_W/2-PAD-28,26),words,FOOTNOTE,BOLD,p.ink,TRAILING,false);}}
