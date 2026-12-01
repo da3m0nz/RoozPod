@@ -1,6 +1,6 @@
 name: Release
 # Publishes a release when RP_VERSION in src/version.h changes on main,
-# or when a v* tag is pushed.
+# or when a v* tag is pushed. Its notes come from docs/releases/<tag>.md.
 on:
   push:
     branches: [main]
@@ -23,6 +23,9 @@ jobs:
           tag="v$(sed -n 's/#define RP_VERSION "\(.*\)"/\1/p' src/version.h)"
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           if gh release view "$tag" --repo "${{ github.repository }}" > /dev/null 2>&1; then echo "new=false"; else echo "new=true"; fi >> "$GITHUB_OUTPUT"
+          if ! gh release view "$tag" --repo "${{ github.repository }}" > /dev/null 2>&1 && [ ! -f "docs/releases/$tag.md" ]; then
+            echo "::error::Write the notes for $tag in docs/releases/$tag.md"; exit 1
+          fi
   windows:
     needs: version
     if: needs.version.outputs.new == 'true'
@@ -34,7 +37,7 @@ jobs:
       - shell: bash
         run: |
           python -m pip install --quiet Pillow uharfbuzz freetype-py ziglang==0.13.0
-          choco install nsis -y --no-progress > /dev/null || true
+          for i in 1 2 3; do choco install nsis -y --no-progress > choco.log 2>&1 && break; tail -5 choco.log; sleep 20; done
           export ZIG="$(python -c 'import ziglang,os;print(os.path.join(os.path.dirname(ziglang.__file__),"zig.exe"))')"
           python tools/build.py windows
       - uses: actions/upload-artifact@v4
@@ -63,5 +66,7 @@ jobs:
         env: {GH_TOKEN: '${{ github.token }}'}
         run: |
           tag="${{ needs.version.outputs.tag }}"
+          (cd dist && sha256sum RoozPod-* > SHA256SUMS.txt && cat SHA256SUMS.txt)
+          tools/release_notes.sh "$tag" > notes.md
           gh release create "$tag" dist/* --repo "${{ github.repository }}" --target "${{ github.sha }}" \
-            --title "روزپاد ${tag#v}" --notes-file docs/RELEASE.md
+            --title "RoozPod ${tag#v}" --notes-file notes.md

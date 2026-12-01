@@ -143,6 +143,8 @@ static void restore_plan(void){
   if(now&&!planner.onboarded)[d setInteger:(NSInteger)now forKey:@"installedCopy"];if(now&&![d objectForKey:@"installedCopy"])[d setInteger:(NSInteger)now forKey:@"installedCopy"];}
  planner.still=[d boolForKey:@"stillBackdrop"];planner.close_outside=[d boolForKey:@"closeOutside"];planner.widget=[d objectForKey:@"desktopWidgets"]?(int)[d integerForKey:@"desktopWidgets"]&7:[d boolForKey:@"desktopCalendar"];planner.bar_extra=(int)[d integerForKey:@"menuBarExtra"]%3;planner.no_weather=[d boolForKey:@"noWeather"];planner.no_weather_alert=[d boolForKey:@"noWeatherAlert"];planner.sync_on=[d boolForKey:@"sync"];snprintf(planner.sync_path,sizeof(planner.sync_path),"%s",[d stringForKey:@"syncFolder"].UTF8String?:"");for(int k=0;k<3;k++){planner.widget_x[k]=(int)[d integerForKey:[NSString stringWithFormat:k?@"desktopWidget%dX":@"desktopCalendarX",k]];planner.widget_y[k]=(int)[d integerForKey:[NSString stringWithFormat:k?@"desktopWidget%dY":@"desktopCalendarY",k]];}planner.clock2=(int)MAX(0,[d integerForKey:@"clock2"])%(CITY_COUNT+1);planner.clock3=(int)MAX(0,[d integerForKey:@"clock3"])%(CITY_COUNT+1);planner.no_clocks=[d boolForKey:@"hideClocks"];planner.theme=(int)MAX(0,[d integerForKey:@"theme"])%THEME_COUNT;ui_theme=planner.theme;planner.prayer_city=(int)MAX(0,[d integerForKey:@"prayerTimesCity"])%(CITY_COUNT+1);
  planner.login=[NSFileManager.defaultManager fileExistsAtPath:login_file().path];
+ /* Open at login keeps working when the app moves (into /Applications/YoRHa Software, for example). */
+ if(planner.login&&![[NSDictionary dictionaryWithContentsOfURL:login_file()][@"ProgramArguments"] isEqual:@[NSBundle.mainBundle.executablePath]])startup(1);
  NSData *data=[d dataForKey:@"localReminders"];if(data.length==sizeof(reminders))memcpy(reminders,data.bytes,sizeof(reminders));
  reminders_loaded();
  {NSData *days=[d dataForKey:@"noteDays"];if(days.length==sizeof(memo_day))memcpy(memo_day,days.bytes,sizeof(memo_day));}   /* the day each note shows on */
@@ -360,11 +362,11 @@ static void format_memo(int kind){
  }
  note_store(t,draft_memo,sizeof(draft_memo));[t.window makeFirstResponder:t];
 }
-/* «بررسی الان», and «نصب»: the new disk image, downloaded to Downloads with its progress, then opened. */
+/* «بررسی الان», and «نصب»: the new installer package, downloaded to Downloads with its progress, then opened. */
 static void check_update_now(void){[(id)NSApp.delegate performSelector:NSSelectorFromString(@"checkReleaseNow")];}
 static void install_update(void){
- NSURL *url=[NSURL URLWithString:@"https://github.com/da3m0nz/RoozPod/releases/latest/download/RoozPod-macOS.dmg"];
- NSURL *target=[[NSFileManager.defaultManager URLsForDirectory:NSDownloadsDirectory inDomains:NSUserDomainMask].firstObject URLByAppendingPathComponent:@"RoozPod-macOS.dmg"];
+ NSURL *url=[NSURL URLWithString:@"https://github.com/da3m0nz/RoozPod/releases/latest/download/RoozPod-macOS.pkg"];
+ NSURL *target=[[NSFileManager.defaultManager URLsForDirectory:NSDownloadsDirectory inDomains:NSUserDomainMask].firstObject URLByAppendingPathComponent:@"RoozPod-macOS.pkg"];
  NSURLSessionDownloadTask *task=[NSURLSession.sharedSession downloadTaskWithURL:url completionHandler:^(NSURL *file,NSURLResponse *r,NSError *error){
   BOOL ok=!error&&file&&[(NSHTTPURLResponse*)r statusCode]==200;
   if(ok){[NSFileManager.defaultManager removeItemAtURL:target error:nil];ok=[NSFileManager.defaultManager moveItemAtURL:file toURL:target error:nil];}

@@ -1,89 +1,231 @@
-<div dir="rtl">
-
-# روزپاد
-
-<img src="docs/RoozPod-icon.png" alt="آیکون روزپاد" width="72" align="left">
-
-**تقویم فارسی برای نوار منوی مک و نوار وظیفهٔ ویندوز.**
-عدد دو رقمی روی آیکون (مثل ۰۷) همیشه روزِ ماه شمسی است. با یک کلیک تقویم ماه کنار آیکون باز می‌شود و مناسبت‌ها، تعطیلات، یادآورها و رویدادهای Google Calendar شما را نشان می‌دهد.
-
 <p align="center">
-  <img src="docs/RoozPod-1.2.png" alt="روزپاد در حالت روشن و تیره" width="720">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset=".github/brand/banner-dark.svg">
+    <img src=".github/brand/banner-light.svg" alt="RoozPod: A Persian calendar for your menu bar and taskbar" width="100%">
+  </picture>
 </p>
 
-## دریافت
+<p align="center">
+  <a href="https://github.com/da3m0nz/RoozPod/releases/latest"><img src=".github/brand/badge-download.svg" alt="Download the latest release" height="24"></a>
+  <img src=".github/brand/badge-platforms.svg" alt="Platforms" height="24">
+  <a href="https://github.com/da3m0nz"><img src=".github/brand/badge-yorha.svg" alt="Made by YoRHa Software" height="24"></a>
+</p>
 
-| سیستم | فایل | نصب |
+<p align="center">
+  <a href="#download"><b>Download</b></a> &nbsp;·&nbsp;
+  <a href="#features"><b>Features</b></a> &nbsp;·&nbsp;
+  <a href="#build-from-source"><b>Build from source</b></a> &nbsp;·&nbsp;
+  <a href="#contributors"><b>Contributors</b></a> &nbsp;·&nbsp;
+  <a href="#فارسی"><b>فارسی</b></a>
+</p>
+
+RoozPod is a Persian (Solar Hijri) calendar for the macOS menu bar and the Windows taskbar. The two-digit number on its icon is always today's day of the Persian month. One click opens the month beside the icon, with holidays, events, reminders and your Google Calendar.
+
+<p align="center"><img src="docs/RoozPod-1.2.png" alt="RoozPod in light and dark mode" width="720"></p>
+
+## Download
+
+| Platform | File | Installs to |
 |---|---|---|
-| ویندوز ۱۰ و ۱۱ (۶۴ بیتی) | [RoozPod-Windows-Setup.exe](https://github.com/da3m0nz/RoozPod/releases/latest/download/RoozPod-Windows-Setup.exe) | فایل را اجرا کنید. نصب به دسترسی مدیر نیاز ندارد و روزپاد به منوی Start اضافه می‌شود. حذف از «Settings ← Apps». |
-| macOS ۱۲ به بعد (Apple Silicon و Intel) | [RoozPod-macOS.dmg](https://github.com/da3m0nz/RoozPod/releases/latest/download/RoozPod-macOS.dmg) | فایل را باز کنید و RoozPod را روی پوشهٔ Applications بکشید. |
+| Windows 10 and 11 (64-bit) | [`RoozPod-Windows-Setup.exe`](https://github.com/da3m0nz/RoozPod/releases/latest/download/RoozPod-Windows-Setup.exe) | `C:\Program Files\YoRHa Software\RoozPod` |
+| macOS 12 or later (Apple Silicon and Intel) | [`RoozPod-macOS.pkg`](https://github.com/da3m0nz/RoozPod/releases/latest/download/RoozPod-macOS.pkg) | `/Applications/YoRHa Software/RoozPod.app` |
 
-نسخهٔ بدون نصب هم هست: [ویندوز (zip)](https://github.com/da3m0nz/RoozPod/releases/latest/download/RoozPod-Windows-x64.zip) و [مک (zip)](https://github.com/da3m0nz/RoozPod/releases/latest/download/RoozPod-macOS-Universal.zip). همهٔ نسخه‌ها در [صفحهٔ انتشارها](https://github.com/da3m0nz/RoozPod/releases) هستند و برنامه انتشار نسخهٔ تازه را خودش اطلاع می‌دهد.
+On Windows, the installer asks for administrator rights and installs RoozPod for every user of the computer; uninstall from Settings → Apps. Portable versions are also available: [Windows (zip)](https://github.com/da3m0nz/RoozPod/releases/latest/download/RoozPod-Windows-x64.zip) and [macOS (zip)](https://github.com/da3m0nz/RoozPod/releases/latest/download/RoozPod-macOS-Universal.zip). RoozPod tells you when a new version is out and can download it for you.
 
-> برنامه هنوز امضای ناشر اپل یا مایکروسافت ندارد. در مک بار اول روی برنامه راست‌کلیک کنید و «Open» را بزنید. در ویندوز اگر SmartScreen هشدار داد، «More info» و سپس «Run anyway» را بزنید.
+All versions are on the [Releases](https://github.com/da3m0nz/RoozPod/releases) page, each with a `SHA256SUMS.txt` file.
 
-## امکانات
+## Installation notice
 
-- **تقویم ماه:** امروز با رنگ فصل، تعطیلات با رنگ قرمز و روزهای دارای یادآور با یک نقطه مشخص‌اند. با انتخاب «میلادی» یا «قمری» در پایین پنجره، روز همان تقویم زیر هر روز شمسی نمایش داده می‌شود. برای جابه‌جایی بین ماه‌ها از دکمه‌ها، چرخ ماوس یا کلیدهای Page Up و Page Down استفاده کنید. کلیدهای جهت روز انتخاب‌شده را جابه‌جا می‌کنند.
-- **کارت روز:** تاریخ شمسی، میلادی و قمری، اعلام تعطیلی و مناسبت‌های روز به تفکیک دسته. تاریخ را می‌توانید به‌صورت متنی یا عددی و با هر سه تقویم کپی کنید.
-- **کارت شناور:** با نگه داشتن نشانگر روی آیکون، خلاصهٔ امروز بدون کلیک نمایش داده می‌شود.
-- **پیش رو:** هفته‌به‌هفته، تاریخ انتشار آثار و رویدادهای دنیای سرگرمی، با فیلتر بازی، فیلم، سریال، موسیقی و رویداد. کارت روز فقط یک خط خلاصه از آن دارد.
-- **یادداشت:** یادداشت‌های رنگی داخل برنامه که هر کدام را می‌توانید به‌صورت یادداشت چسبان (sticky note) روی دسکتاپ هم داشته باشید؛ قابل جابه‌جایی، با دو بار کلیک برای ویرایش.
-- **ویجت روی دسکتاپ:** یک تقویم ماه کوچک و شیشه‌ای روی دسکتاپ با امروز و آب‌وهوا؛ قابل جابه‌جایی و با دو بار کلیک برای باز کردن تقویم.
-- **آب‌وهوا:** دمای اکنون و پیش‌بینی دو روز بعد برای شهر شما از [Open-Meteo](https://open-meteo.com)، در کارت روز، کارت شناور و ویجت. فقط مختصات شهر فرستاده می‌شود و می‌توانید آن را خاموش کنید.
-- **ساعت:** ساعت شهر شما کنار نام ماه و تا دو شهر دیگر به انتخاب شما، در تقویم و کارت شناور.
-- **جست‌وجو:** با تایپ کردن، مناسبت‌ها، یادآورها و رویدادهای سرگرمی تا دو سال آینده پیدا می‌شوند.
-- **یادآور آفلاین:** یادآور یک‌باره، ماهانه یا سالانه، با انتخاب تاریخ با چرخ‌های روز و ماه و سال، بدون نیاز به حساب کاربری یا اینترنت. هشدار یک ساعت یا یک روز زودتر، دکمهٔ «۱۰ دقیقهٔ بعد» روی اعلان، و ذخیره و بازیابی یادآورها در یک فایل.
-- **تبدیل تاریخ** بین شمسی، میلادی و قمری، از ۱۳۰۴ تا ۱۴۹۸ شمسی، با چرخ‌های تاریخ. **فاصلهٔ دو تاریخ** به روز، هفته و سال و ماه، و **«من چند سالمه؟!»** که سن را به روش رسمی آمریکا و اروپا حساب می‌کند.
-- **دنیای سرگرمی:** تاریخ انتشار بازی‌ها، فیلم‌ها، سریال‌ها و آلبوم‌های مهم، و رویدادهای فناوری و بازی (WWDC، The Game Awards، Summer Game Fest…)، جشنواره‌ها و مراسم (اسکار، گرمی، کوچلا…) و مسابقات ورزشی بزرگ (فینال لیگ قهرمانان، سوپربول، جام جهانی، المپیک…). فهرست هر روز از TMDB، IGDB، Wikidata و ویکی‌پدیا ساخته می‌شود، تأخیرها و تاریخ‌های تقریبی را نشان می‌دهد و پس از دریافت بدون اینترنت هم دیده می‌شود. پیش‌فرض خاموش است.
-- **راه‌اندازی بار اول:** خوش‌آمدگویی و چند مرحلهٔ کوتاه برای انتخاب تقویم‌ها، رویدادها، شهر، سرگرمی و رفتار برنامه.
-- **کلید میانبر:** تقویم با Ctrl+Alt+R در ویندوز و Control+Option+R در مک از هر جایی باز می‌شود.
-- **تقویم شخصی:** اتصال فقط‌خواندنی به Google Calendar و هر تقویم iCal. اعلان ۱۰ دقیقه پیش از قرار هم قابل فعال شدن است.
-- **تم‌ها:** هشت تم با پس‌زمینه و پنل‌های مخصوص خودشان، هر کدام در حالت روشن و تیره: فصلی (رنگ‌ها با هر فصل عوض می‌شوند)، مینیمال (سفید و مشکی با قرمز تیره)، شیشه‌ای، شب پرستاره (با الهام از ونگوگ)، گیبلی (با الهام از آسمان انیمه‌های استودیو گیبلی)، یورها (با الهام از نیر: اتوماتا)، رترو (غروب نئونی) و وایس‌سیتی (با الهام از GTA VI). همهٔ پس‌زمینه‌ها در خود برنامه نقاشی می‌شوند و بدون اینترنت کار می‌کنند.
-- **ظاهر:** طراحی مشترک نرم‌افزارهای YoRHa Software با زمینهٔ کاغذی گرم، پنل‌های شیشه‌ای مات، تیترهای دوران و نوری که همراه نشانگر روی پنل‌ها حرکت می‌کند. هماهنگ با حالت روشن و تیرهٔ سیستم. رنگ‌های زمینه و رنگ تأکید با هر فصل عوض می‌شوند: سبز و صورتی در بهار، طلایی در تابستان، نارنجی خاکی در پاییز و آبی در زمستان. پنجره با یک حرکت نرم باز و بسته می‌شود.
-- **آسمان:** لحظهٔ تحویل سال و آغاز فصل‌ها، قمر در عقرب، اهلهٔ ماه با شکل دقیقش، برج خورشید و ماه، و حیوان سال؛ همه آفلاین و به وقت محلی.
-- **اوقات شرعی:** اذان صبح، طلوع خورشید، اذان ظهر، غروب خورشید، اذان مغرب و نیمه‌شب شرعی (یا پنج وقت نماز در روش‌های اهل سنت) برای حدود ۲۹۰ شهر ایران و جهان، از جمله همهٔ پایتخت‌ها، به وقت محلی همان شهر. روش مؤسسهٔ ژئوفیزیک دانشگاه تهران پیش‌فرض است و روش‌های قم، رابطهٔ جهان اسلام، ام‌القری، مصر، کراچی و آمریکای شمالی هم هست. اعلان بی‌صدای اذان اختیاری است.
-- **دسترسی‌پذیری:** همهٔ دکمه‌ها با صفحه‌خوان‌ها (Narrator و NVDA در ویندوز، VoiceOver در مک) خوانده و فشرده می‌شوند و با Tab و Space از صفحه‌کلید در دسترس‌اند.
-- **نسخهٔ تازه:** روزی یک بار بررسی می‌شود و اگر نسخهٔ تازه‌ای منتشر شده باشد، یک اعلان بی‌صدا نشان داده می‌شود. فقط نشانی عمومی انتشارهای GitHub خوانده می‌شود و می‌توانید این کار را در تنظیمات خاموش کنید.
-- **دسته‌های رویداد:** رسمی ایران، ایران باستان، بین‌المللی (شامل مناسبت‌های آمریکا مثل روز شکرگزاری، روز استقلال، روز یادبود و روز کارگر، و مناسبت‌های مسیحی مثل عید پاک و کریسمس)، شیعی، اصناف و مشاغل و شخصی. هر دسته جداگانه روشن یا خاموش می‌شود. نام دری ماه‌های شمسی (حمل، ثور…) و نام انگلیسی ماه‌های میلادی هم قابل انتخاب است.
+YoRHa Software apps are free and open source. We don't buy code-signing certificates, so your operating system shows a warning the first time you run an installer. This is expected: every release is built by GitHub Actions straight from this repository.
+
+### Windows
+1. Run `RoozPod-Windows-Setup.exe`.
+2. If **"Windows protected your PC"** appears, click **More info**.
+3. Click **Run anyway**.
+4. When Windows asks **"Do you want to allow this app to make changes to your device?"**, click **Yes**. The installer needs administrator rights to put the app in `C:\Program Files\YoRHa Software`.
+
+### macOS
+1. Open `RoozPod-macOS.pkg`.
+2. If macOS says the installer **"cannot be opened"**, click **Done**.
+3. Open **System Settings → Privacy & Security**.
+4. Scroll down and click **Open Anyway** next to the installer's name.
+5. Confirm with your password and continue the installation.
+
+### Verify your download (optional)
+Each release includes a `SHA256SUMS.txt` file. Compare it with:
+- **Windows (PowerShell):** `Get-FileHash .\RoozPod-Windows-Setup.exe`
+- **macOS / Linux:** `shasum -a 256 -c SHA256SUMS.txt --ignore-missing`
+
+## Features
+
+- **Month calendar:** today in the colour of the season, holidays in red and a dot on days with reminders. The Gregorian or lunar Hijri day can be shown under each Persian date. Move between months with the buttons, the mouse wheel or Page Up / Page Down.
+- **Day card:** the Persian, Gregorian and lunar Hijri dates, whether it's a holiday, and the day's events by category. Copy any date as text or numbers.
+- **Hover card:** a summary of today when you rest the pointer on the icon.
+- **Up next:** release dates of games, films, series and albums, and events such as WWDC, The Game Awards, the Oscars and the World Cup, week by week (off by default).
+- **Notes:** coloured rich-text notes with links, each of which can also live on the desktop as a sticky note. Notes can belong to a day, and search finds them.
+- **Sync:** keep reminders and notes in a folder you choose (for example iCloud Drive or OneDrive) to use them on more than one computer.
+- **More tools:** working days between two dates, a world clock, the Qibla direction, and "on this day" in history from Persian Wikipedia.
+- **Desktop widgets:** a small glass month calendar, a today card and a prayer-times card on the desktop, each with the weather. Drag to move; double-click to open the calendar.
+- **Weather:** the current temperature, the next 24 hours, a 16-day forecast, air quality and a heads-up before rain, snow or a storm, from [Open-Meteo](https://open-meteo.com), in the day card, hover card and widgets. Only your city's coordinates are sent, and you can turn it off.
+- **Week view and countdowns:** see a week at a glance, and count down the days to the reminders you pin.
+- **Clocks and search:** your city's time and up to two more cities; search events, reminders and releases up to two years ahead.
+- **Offline reminders:** once, daily, weekly, monthly or yearly, with years since for birthdays and anniversaries, one-click reminders from Up next, with an early alert and a "10 minutes later" button. No account or internet needed.
+- **Date tools:** convert between the Persian, Gregorian and lunar calendars (1304–1498 SH), count the days between two dates, and work out an age.
+- **Personal calendars:** read-only Google Calendar and iCal subscriptions, with an optional alert 10 minutes before each meeting.
+- **Sky and prayer times:** the moment of Nowruz and each season, moon phases and signs, and prayer times for about 290 cities, all offline.
+- **Themes:** eight themes, each in light and dark, painted by the app itself. The default follows the YoRHa Software look: warm paper, frosted panels and a seasonal accent colour.
+- **Keyboard and accessibility:** open it from anywhere with Ctrl+Alt+R (Windows) or Control+Option+R (Mac); every control works with Tab and Space and with screen readers (Narrator, NVDA, VoiceOver).
+
+<p align="center"><img src="docs/RoozPod-1.2-pages.png" alt="RoozPod pages in light and dark mode" width="900"></p>
+
+## Build from source
+
+The calendar engine is written in C++, and the interface in C (Windows) and Objective-C (macOS). Both share one design (`src/planner.h`, `src/design.h`) and need no other interface library.
+
+```sh
+python -m pip install Pillow uharfbuzz freetype-py
+python tools/build.py          # on macOS (needs Xcode command line tools)
+python tools/build.py windows  # on Windows, Linux or macOS (needs Zig 0.13 and NSIS)
+```
+
+Packages are written to `downloads`. Test the calendar engine with:
+
+```sh
+cc -O2 src/core.cpp tests/core.c -o /tmp/roozpod-test -lstdc++ && /tmp/roozpod-test
+```
+
+## Builds and releases
+
+On every push, GitHub Actions builds RoozPod for Windows and macOS, runs the tests, installs and uninstalls it, and captures every page. A new release is published when `RP_VERSION` in `src/version.h` changes, with the notes in `docs/releases/<tag>.md`; editing a published version's notes file updates its release page. The installers share one layout with every YoRHa Software app:
+
+| | Windows | macOS |
+|---|---|---|
+| Installer | NSIS (`tools/installer.nsi`) | Installer package (`tools/macos-pkg.sh`) |
+| Location | `C:\Program Files\YoRHa Software\RoozPod` (for every user; asks for administrator rights) | `/Applications/YoRHa Software/` |
+| Menu | Start → YoRHa Software | Launchpad |
+
+## Project layout
+
+| Path | Contents |
+|---|---|
+| `src/core.cpp` | Date conversion, events, holidays and search |
+| `src/theme.h` | Colours, type sizes and spacing |
+| `src/version.h` | Version, publisher and copyright |
+| `src/design.h` | Icons, the day card and the hover card |
+| `src/planner.h` | The main window's pages and how they're drawn |
+| `src/windows.c`, `src/mac.m` | Windows and macOS integration |
+| `tools/` | Data, fonts, icons, installers and packages |
+
+## Contributors
+
+<table>
+  <tr>
+    <td align="center" width="140">
+      <a href="https://github.com/da3m0nz"><img src="https://github.com/da3m0nz.png?size=160" width="72" alt=""><br><b>Da3m0nZ</b></a><br>
+      <sub>Design · Product</sub>
+    </td>
+    <td align="center" width="140">
+      <a href="https://github.com/claude"><img src="https://github.com/claude.png?size=160" width="72" alt=""><br><b>Claude</b></a><br>
+      <sub>Engineering</sub>
+    </td>
+  </tr>
+</table>
+
+Ideas, bug reports and pull requests are welcome. See [CONTRIBUTING.md](.github/CONTRIBUTING.md).
+
+## License
+
+© 2026 YoRHa Software. RoozPod's code is released under the [GNU General Public License, version 3](LICENSE) or (at your option) any later version. The data and fonts have their own licenses, in the `assets` folder. Events come from [Persian Calendar](https://github.com/persian-calendar/events); see [SOURCES.md](SOURCES.md) for every source.
+
+## ‏فارسی
+
+<div dir="rtl">
+
+‏**روزپاد** تقویم فارسی برای نوار منوی مک و نوار وظیفهٔ ویندوز است. عدد دو رقمی روی آیکون (مثل ۰۷) همیشه روزِ ماه شمسی است. با یک کلیک تقویم ماه کنار آیکون باز می‌شود و مناسبت‌ها، تعطیلات، یادآورها و رویدادهای Google Calendar شما را نشان می‌دهد.
+
+### ‏دریافت
+
+| ‏سیستم | ‏فایل | ‏محل نصب |
+|---|---|---|
+| ویندوز ۱۰ و ۱۱ (۶۴ بیتی) | [RoozPod-Windows-Setup.exe](https://github.com/da3m0nz/RoozPod/releases/latest/download/RoozPod-Windows-Setup.exe) | `C:\Program Files\YoRHa Software\RoozPod` |
+| macOS ۱۲ به بعد (Apple Silicon و Intel) | [RoozPod-macOS.pkg](https://github.com/da3m0nz/RoozPod/releases/latest/download/RoozPod-macOS.pkg) | `/Applications/YoRHa Software` |
+
+‏همهٔ برنامه‌های YoRHa Software در پوشهٔ **YoRHa Software** نصب می‌شوند. در ویندوز، فایل نصب دسترسی مدیر (Administrator) می‌گیرد و روزپاد را برای همهٔ کاربران نصب می‌کند و به پوشهٔ YoRHa Software در منوی Start اضافه می‌شود؛ حذف از «Settings ← Apps». نسخهٔ بدون نصب هم هست: [ویندوز (zip)](https://github.com/da3m0nz/RoozPod/releases/latest/download/RoozPod-Windows-x64.zip) و [مک (zip)](https://github.com/da3m0nz/RoozPod/releases/latest/download/RoozPod-macOS-Universal.zip). برنامه انتشار نسخهٔ تازه را خودش اطلاع می‌دهد.
+
+### ‏نکتهٔ نصب
+
+‏برنامه‌های YoRHa Software رایگان و متن‌باز هستند. ما گواهی پولی امضای دیجیتال نمی‌خریم؛ برای همین بار اولی که فایل نصب را اجرا می‌کنید، سیستم‌عامل هشدار می‌دهد. این طبیعی است: همهٔ نسخه‌ها را GitHub Actions مستقیماً از همین مخزن می‌سازد.
+
+- ‏**ویندوز:** اگر پیام «Windows protected your PC» آمد، روی **More info** و بعد **Run anyway** بزنید. وقتی ویندوز برای دسترسی مدیر سؤال کرد، **Yes** را بزنید.
+- ‏**مک:** اگر پیام داد که فایل نصب «cannot be opened»، روی **Done** بزنید. به **System Settings ← Privacy & Security** بروید، پایین صفحه کنار نام فایل روی **Open Anyway** بزنید و با رمز عبور تأیید کنید.
+
+‏برای اطمینان از سالم بودن فایل، آن را با `SHA256SUMS.txt` همان نسخه مقایسه کنید.
+
+### ‏امکانات
+
+- ‏**تقویم ماه:** امروز با رنگ فصل، تعطیلات با رنگ قرمز و روزهای دارای یادآور با یک نقطه مشخص‌اند. با انتخاب «میلادی» یا «قمری» در پایین پنجره، روز همان تقویم زیر هر روز شمسی نمایش داده می‌شود. برای جابه‌جایی بین ماه‌ها از دکمه‌ها، چرخ ماوس یا کلیدهای Page Up و Page Down استفاده کنید. کلیدهای جهت روز انتخاب‌شده را جابه‌جا می‌کنند.
+- ‏**کارت روز:** تاریخ شمسی، میلادی و قمری، اعلام تعطیلی و مناسبت‌های روز به تفکیک دسته. تاریخ را می‌توانید به‌صورت متنی یا عددی و با هر سه تقویم کپی کنید.
+- ‏**کارت شناور:** با نگه داشتن نشانگر روی آیکون، خلاصهٔ امروز بدون کلیک نمایش داده می‌شود.
+- ‏**پیش رو:** هفته‌به‌هفته، تاریخ انتشار آثار و رویدادهای دنیای سرگرمی، با فیلتر بازی، فیلم، سریال، موسیقی و رویداد. کارت روز فقط یک خط خلاصه از آن دارد.
+- ‏**یادداشت:** یادداشت‌های رنگی با قالب‌بندی و لینک، که می‌توانند به یک روز تعلق داشته باشند و در جست‌وجو پیدا شوند. هر کدام را می‌توانید به‌صورت یادداشت چسبان (sticky note) روی دسکتاپ هم داشته باشید؛ قابل جابه‌جایی، با دو بار کلیک برای ویرایش.
+- ‏**ویجت روی دسکتاپ:** تقویم ماه کوچک و شیشه‌ای، کارت امروز و کارت اوقات شرعی روی دسکتاپ، هر کدام با آب‌وهوا؛ قابل جابه‌جایی و با دو بار کلیک برای باز کردن تقویم.
+- ‏**آب‌وهوا:** دمای اکنون، ۲۴ ساعت آینده، پیش‌بینی ۱۶ روزه، کیفیت هوا و هشدار پیش از باران، برف یا طوفان از [Open-Meteo](https://open-meteo.com)، در کارت روز، کارت شناور و ویجت‌ها. فقط مختصات شهر فرستاده می‌شود و می‌توانید آن را خاموش کنید.
+- ‏**نمای هفته و شمارش معکوس:** یک هفته در یک نگاه، و شمارش روزهای مانده تا یادآورهایی که سنجاق می‌کنید.
+- ‏**همگام‌سازی:** یادآورها و یادداشت‌ها در پوشه‌ای که انتخاب می‌کنید (مثل iCloud Drive یا OneDrive) نگه داشته می‌شوند تا روی چند رایانه در دسترس باشند.
+- ‏**ابزارهای بیشتر:** روزهای کاری بین دو تاریخ، ساعت جهانی، جهت قبله، و «در چنین روزی» از ویکی‌پدیای فارسی.
+- ‏**ساعت:** ساعت شهر شما کنار نام ماه و تا دو شهر دیگر به انتخاب شما، در تقویم و کارت شناور.
+- ‏**جست‌وجو:** با تایپ کردن، مناسبت‌ها، یادآورها و رویدادهای سرگرمی تا دو سال آینده پیدا می‌شوند.
+- ‏**یادآور آفلاین:** یادآور یک‌باره، روزانه، هفتگی، ماهانه یا سالانه، با شمارش سال برای تولد و سالگرد، و افزودن با یک کلیک از «پیش رو»، با انتخاب تاریخ با چرخ‌های روز و ماه و سال، بدون نیاز به حساب کاربری یا اینترنت. هشدار یک ساعت یا یک روز زودتر، دکمهٔ «۱۰ دقیقهٔ بعد» روی اعلان، و ذخیره و بازیابی یادآورها در یک فایل.
+- ‏**تبدیل تاریخ** بین شمسی، میلادی و قمری، از ۱۳۰۴ تا ۱۴۹۸ شمسی، با چرخ‌های تاریخ. **فاصلهٔ دو تاریخ** به روز، هفته و سال و ماه، و **«من چند سالمه؟!»** که سن را به روش رسمی آمریکا و اروپا حساب می‌کند.
+- ‏**دنیای سرگرمی:** تاریخ انتشار بازی‌ها، فیلم‌ها، سریال‌ها و آلبوم‌های مهم، و رویدادهای فناوری و بازی (WWDC، The Game Awards، Summer Game Fest…)، جشنواره‌ها و مراسم (اسکار، گرمی، کوچلا…) و مسابقات ورزشی بزرگ (فینال لیگ قهرمانان، سوپربول، جام جهانی، المپیک…). فهرست هر روز از TMDB، IGDB، Wikidata و ویکی‌پدیا ساخته می‌شود، تأخیرها و تاریخ‌های تقریبی را نشان می‌دهد و پس از دریافت بدون اینترنت هم دیده می‌شود. پیش‌فرض خاموش است.
+- ‏**راه‌اندازی بار اول:** خوش‌آمدگویی و چند مرحلهٔ کوتاه برای انتخاب تقویم‌ها، رویدادها، شهر، سرگرمی و رفتار برنامه.
+- ‏**کلید میانبر:** تقویم با Ctrl+Alt+R در ویندوز و Control+Option+R در مک از هر جایی باز می‌شود.
+- ‏**تقویم شخصی:** اتصال فقط‌خواندنی به Google Calendar و هر تقویم iCal. اعلان ۱۰ دقیقه پیش از قرار هم قابل فعال شدن است.
+- ‏**تم‌ها:** هشت تم با پس‌زمینه و پنل‌های مخصوص خودشان، هر کدام در حالت روشن و تیره: فصلی (رنگ‌ها با هر فصل عوض می‌شوند)، مینیمال (سفید و مشکی با قرمز تیره)، شیشه‌ای، شب پرستاره (با الهام از ونگوگ)، گیبلی (با الهام از آسمان انیمه‌های استودیو گیبلی)، یورها (با الهام از نیر: اتوماتا)، رترو (غروب نئونی) و وایس‌سیتی (با الهام از GTA VI). همهٔ پس‌زمینه‌ها در خود برنامه نقاشی می‌شوند و بدون اینترنت کار می‌کنند.
+- ‏**ظاهر:** طراحی مشترک نرم‌افزارهای YoRHa Software با زمینهٔ کاغذی گرم، پنل‌های شیشه‌ای مات، تیترهای دوران و نوری که همراه نشانگر روی پنل‌ها حرکت می‌کند. هماهنگ با حالت روشن و تیرهٔ سیستم. رنگ‌های زمینه و رنگ تأکید با هر فصل عوض می‌شوند: سبز و صورتی در بهار، طلایی در تابستان، نارنجی خاکی در پاییز و آبی در زمستان. پنجره با یک حرکت نرم باز و بسته می‌شود.
+- ‏**آسمان:** لحظهٔ تحویل سال و آغاز فصل‌ها، قمر در عقرب، اهلهٔ ماه با شکل دقیقش، برج خورشید و ماه، و حیوان سال؛ همه آفلاین و به وقت محلی.
+- ‏**اوقات شرعی:** اذان صبح، طلوع خورشید، اذان ظهر، غروب خورشید، اذان مغرب و نیمه‌شب شرعی (یا پنج وقت نماز در روش‌های اهل سنت) برای حدود ۲۹۰ شهر ایران و جهان، از جمله همهٔ پایتخت‌ها، به وقت محلی همان شهر. روش مؤسسهٔ ژئوفیزیک دانشگاه تهران پیش‌فرض است و روش‌های قم، رابطهٔ جهان اسلام، ام‌القری، مصر، کراچی و آمریکای شمالی هم هست. اعلان بی‌صدای اذان اختیاری است.
+- ‏**دسترسی‌پذیری:** همهٔ دکمه‌ها با صفحه‌خوان‌ها (Narrator و NVDA در ویندوز، VoiceOver در مک) خوانده و فشرده می‌شوند و با Tab و Space از صفحه‌کلید در دسترس‌اند.
+- ‏**نسخهٔ تازه:** روزی یک بار بررسی می‌شود و اگر نسخهٔ تازه‌ای منتشر شده باشد، یک اعلان بی‌صدا نشان داده می‌شود. فقط نشانی عمومی انتشارهای GitHub خوانده می‌شود و می‌توانید این کار را در تنظیمات خاموش کنید.
+- ‏**دسته‌های رویداد:** رسمی ایران، ایران باستان، بین‌المللی (شامل مناسبت‌های آمریکا مثل روز شکرگزاری، روز استقلال، روز یادبود و روز کارگر، و مناسبت‌های مسیحی مثل عید پاک و کریسمس)، شیعی، اصناف و مشاغل و شخصی. هر دسته جداگانه روشن یا خاموش می‌شود. نام دری ماه‌های شمسی (حمل، ثور…) و نام انگلیسی ماه‌های میلادی هم قابل انتخاب است.
 
 <p align="center">
   <img src="docs/RoozPod-1.2-pages.png" alt="صفحه‌های روزپاد در حالت روشن و تیره" width="900">
 </p>
 
-## استفاده
+### ‏استفاده
 
-| کار | مک | ویندوز |
+| ‏کار | ‏مک | ‏ویندوز |
 |---|---|---|
-| باز کردن تقویم | کلیک روی آیکون نوار منو | کلیک روی آیکون کنار ساعت |
-| منوی میان‌بُر (تبدیل تاریخ، تنظیمات، خروج) | راست‌کلیک یا Control-کلیک | راست‌کلیک |
-| خلاصهٔ امروز | نگه داشتن نشانگر روی آیکون | نگه داشتن نشانگر روی آیکون |
-| بستن | کلیک بیرون از پنجره یا Esc | کلیک بیرون از پنجره یا Esc |
+| ‏باز کردن تقویم | ‏کلیک روی آیکون نوار منو | ‏کلیک روی آیکون کنار ساعت |
+| ‏منوی میان‌بُر (تبدیل تاریخ، تنظیمات، خروج) | ‏راست‌کلیک یا Control-کلیک | ‏راست‌کلیک |
+| ‏خلاصهٔ امروز | ‏نگه داشتن نشانگر روی آیکون | ‏نگه داشتن نشانگر روی آیکون |
+| ‏بستن | ‏کلیک بیرون از پنجره یا Esc | ‏کلیک بیرون از پنجره یا Esc |
 
-در ویندوز اگر آیکون در بخش آیکون‌های پنهان قرار گرفت، آن را به کنار ساعت بکشید تا همیشه دیده شود.
+‏در ویندوز اگر آیکون در بخش آیکون‌های پنهان قرار گرفت، آن را به کنار ساعت بکشید تا همیشه دیده شود.
 
-### اتصال Google Calendar
+#### اتصال Google Calendar
 
-۱. در نسخهٔ وب Google Calendar به **Settings** بروید و تقویم مورد نظر را از **Settings for my calendars** انتخاب کنید.
-۲. در بخش **Integrate calendar**، نشانی **Secret address in iCal format** را کپی کنید.
-۳. در روزپاد مسیر **تنظیمات ← رویدادها و تقویم‌های شخصی ← اتصال Google Calendar یا iCal** را باز کنید. نشانی را وارد کنید و «ذخیره و همگام‌سازی» را بزنید.
+‏۱. در نسخهٔ وب Google Calendar به **Settings** بروید و تقویم مورد نظر را از **Settings for my calendars** انتخاب کنید.
+‏۲. در بخش **Integrate calendar**، نشانی **Secret address in iCal format** را کپی کنید.
+‏۳. در روزپاد مسیر **تنظیمات ← رویدادها و تقویم‌های شخصی ← اتصال Google Calendar یا iCal** را باز کنید. نشانی را وارد کنید و «ذخیره و همگام‌سازی» را بزنید.
 
-تا پنج نشانی HTTPS پذیرفته می‌شود و هر نشانی باید در یک سطر باشد. رویدادهای امروز و قرارهای هفت روز آینده حدود هر ۱۵ دقیقه دریافت می‌شوند. نشانی‌ها در مک در Keychain و در ویندوز با DPAPI رمزگذاری و نگهداری می‌شوند. اگر مدیر حساب Google Workspace امکان نشانی خصوصی را بسته باشد، از یک اشتراک iCal دیگر استفاده کنید.
+‏تا پنج نشانی HTTPS پذیرفته می‌شود و هر نشانی باید در یک سطر باشد. رویدادهای امروز و قرارهای هفت روز آینده حدود هر ۱۵ دقیقه دریافت می‌شوند. نشانی‌ها در مک در Keychain و در ویندوز با DPAPI رمزگذاری و نگهداری می‌شوند. اگر مدیر حساب Google Workspace امکان نشانی خصوصی را بسته باشد، از یک اشتراک iCal دیگر استفاده کنید.
 
-## داده‌ها
+### ‏داده‌ها
 
-- مناسبت‌ها از [Persian Calendar](https://github.com/persian-calendar/events) گرفته شده‌اند. مبنای تقویم رسمی ایران در این نسخه تقویم ۱۴۰۵ مرکز تقویم دانشگاه تهران است و جمعه‌ها تعطیل هفتگی‌اند.
-- تبدیل تاریخ و کبیسه‌ها بر پایهٔ [جدول‌های Persian Calendar](https://github.com/persian-calendar/calendar) است. پس از ۱۴۰۵، تاریخ قمری با برچسب «محاسباتی» و تعطیلات قمری با برچسب «پیش‌بینی‌شده» نمایش داده می‌شوند.
-- مناسبت‌های آمریکا از [فهرست تعطیلات فدرال](https://www.opm.gov/policy-data-oversight/pay-leave/federal-holidays/) و [Time and Date](https://www.timeanddate.com/holidays/us/) گرفته شده‌اند و تاریخ عید پاک با روش محاسبهٔ گریگوری به‌دست می‌آید.
-- متن‌ها با فونت [وزیرمتن](https://github.com/rastikerdar/vazirmatn) (مجوز OFL) و تیترها با فونت دوران ([فونت‌ایران](https://fontiran.com)) نوشته می‌شوند. دوران فونتی تجاری است که با مجوز ناشر همراه روزپاد توزیع می‌شود و مشمول مجوز GPL برنامه نیست؛ برای استفاده از آن در پروژه‌های دیگر باید از فونت‌ایران مجوز بگیرید. مجوز فونت و داده‌ها در پوشهٔ `assets` قرار دارد.
-- تقویم‌های عمومی، آسمان و اوقات شرعی کاملاً آفلاین کار می‌کنند. برنامه هیچ اطلاعات شخصی‌ای ارسال نمی‌کند؛ تنها ارتباط‌ها دریافت تقویم‌های شخصیِ خودتان، بررسی روزانهٔ نسخهٔ تازه در GitHub، فهرست دنیای سرگرمی (اگر روشن باشد) و آب‌وهوا (فقط مختصات شهر انتخاب‌شده، قابل خاموش کردن) است.
-- داده‌ها سالی یک بار با تقویم رسمی تازه به‌روز می‌شوند؛ روش کار در [راهنمای نگهداری](docs/MAINTENANCE.md) آمده است.
+- ‏مناسبت‌ها از [Persian Calendar](https://github.com/persian-calendar/events) گرفته شده‌اند. مبنای تقویم رسمی ایران در این نسخه تقویم ۱۴۰۵ مرکز تقویم دانشگاه تهران است و جمعه‌ها تعطیل هفتگی‌اند.
+- ‏تبدیل تاریخ و کبیسه‌ها بر پایهٔ [جدول‌های Persian Calendar](https://github.com/persian-calendar/calendar) است. پس از ۱۴۰۵، تاریخ قمری با برچسب «محاسباتی» و تعطیلات قمری با برچسب «پیش‌بینی‌شده» نمایش داده می‌شوند.
+- ‏مناسبت‌های آمریکا از [فهرست تعطیلات فدرال](https://www.opm.gov/policy-data-oversight/pay-leave/federal-holidays/) و [Time and Date](https://www.timeanddate.com/holidays/us/) گرفته شده‌اند و تاریخ عید پاک با روش محاسبهٔ گریگوری به‌دست می‌آید.
+- ‏متن‌ها با فونت [وزیرمتن](https://github.com/rastikerdar/vazirmatn) (مجوز OFL) و تیترها با فونت دوران ([فونت‌ایران](https://fontiran.com)) نوشته می‌شوند. دوران فونتی تجاری است که با مجوز ناشر همراه روزپاد توزیع می‌شود و مشمول مجوز GPL برنامه نیست؛ برای استفاده از آن در پروژه‌های دیگر باید از فونت‌ایران مجوز بگیرید. مجوز فونت و داده‌ها در پوشهٔ `assets` قرار دارد.
+- ‏تقویم‌های عمومی، آسمان و اوقات شرعی کاملاً آفلاین کار می‌کنند. برنامه هیچ اطلاعات شخصی‌ای ارسال نمی‌کند؛ تنها ارتباط‌ها دریافت تقویم‌های شخصیِ خودتان، بررسی روزانهٔ نسخهٔ تازه در GitHub، فهرست دنیای سرگرمی (اگر روشن باشد)، آب‌وهوا (فقط مختصات شهر انتخاب‌شده، قابل خاموش کردن) و «در چنین روزی» از ویکی‌پدیا است.
+- ‏داده‌ها سالی یک بار با تقویم رسمی تازه به‌روز می‌شوند؛ روش کار در [راهنمای نگهداری](docs/MAINTENANCE.md) آمده است.
 
-[منابع و روش دسته‌بندی رویدادها](SOURCES.md)
+‏[منابع و روش دسته‌بندی رویدادها](SOURCES.md)
 
-## ساخت از سورس
+### ‏ساخت از سورس
 
-موتور تقویم با C++ و رابط کاربری با C و Objective-C نوشته شده است. هر دو سیستم یک طراحی مشترک دارند (`src/planner.h` و `src/design.h`) و هیچ کتابخانهٔ رابط کاربری دیگری لازم نیست.
+‏موتور تقویم با C++ و رابط کاربری با C و Objective-C نوشته شده است. هر دو سیستم یک طراحی مشترک دارند (`src/planner.h` و `src/design.h`) و هیچ کتابخانهٔ رابط کاربری دیگری لازم نیست.
 
 </div>
 
@@ -95,7 +237,7 @@ python tools/build.py windows  # on Windows, Linux or macOS (needs Zig 0.13; set
 
 <div dir="rtl">
 
-بسته‌ها در پوشهٔ `downloads` ساخته می‌شوند. برای دیدن پیش‌نمایش همهٔ صفحه‌ها روی هر سیستمی (به Pillow با پشتیبانی RAQM نیاز دارد):
+‏بسته‌ها در پوشهٔ `downloads` ساخته می‌شوند. برای دیدن پیش‌نمایش همهٔ صفحه‌ها روی هر سیستمی (به Pillow با پشتیبانی RAQM نیاز دارد):
 
 </div>
 
@@ -105,7 +247,7 @@ python tools/type_atlas.py && python tools/preview.py preview.png
 
 <div dir="rtl">
 
-آزمون موتور تقویم:
+‏آزمون موتور تقویم:
 
 </div>
 
@@ -115,20 +257,32 @@ cc -O2 src/core.cpp tests/core.c -o /tmp/roozpod-test -lstdc++ && /tmp/roozpod-t
 
 <div dir="rtl">
 
-| مسیر | محتوا |
+| ‏مسیر | ‏محتوا |
 |---|---|
-| `src/core.cpp` | تبدیل تاریخ، رویدادها، تعطیلات و جست‌وجو |
-| `src/theme.h` | رنگ‌ها، اندازهٔ متن و فاصله‌ها |
-| `src/version.h` | نسخه، ناشر و متن حق نشر |
-| `src/design.h` | آیکون‌ها، کارت روز و کارت شناور |
-| `src/planner.h` | صفحه‌های پنجرهٔ اصلی و نحوهٔ رسم آن‌ها |
-| `src/windows.c`، `src/mac.m` | اتصال به ویندوز و مک |
-| `tools/` | ساخت داده، فونت، آیکون و بسته‌ها |
+| `src/core.cpp` | ‏تبدیل تاریخ، رویدادها، تعطیلات و جست‌وجو |
+| `src/theme.h` | ‏رنگ‌ها، اندازهٔ متن و فاصله‌ها |
+| `src/version.h` | ‏نسخه، ناشر و متن حق نشر |
+| `src/design.h` | ‏آیکون‌ها، کارت روز و کارت شناور |
+| `src/planner.h` | ‏صفحه‌های پنجرهٔ اصلی و نحوهٔ رسم آن‌ها |
+| `src/windows.c`، `src/mac.m` | ‏اتصال به ویندوز و مک |
+| `tools/` | ‏ساخت داده، فونت، آیکون و بسته‌ها |
 
-با هر push، GitHub Actions نسخهٔ ویندوز و مک را از سورس می‌سازد، آزمون‌ها را اجرا می‌کند و از همهٔ صفحه‌ها اسکرین‌شات می‌گیرد. با ساخت برچسب `v*`، نسخهٔ جدید در صفحهٔ Releases منتشر می‌شود.
+‏با هر push، GitHub Actions نسخهٔ ویندوز و مک را از سورس می‌سازد، آزمون‌ها را اجرا می‌کند و از همهٔ صفحه‌ها اسکرین‌شات می‌گیرد. با ساخت برچسب `v*`، نسخهٔ جدید در صفحهٔ Releases منتشر می‌شود.
 
-## مجوز
+#### ‏مجوز
 
-© ۲۰۲۶ YoRHa Software. کد روزپاد تحت [مجوز GPL نسخهٔ ۲](LICENSE) منتشر شده است. داده‌ها و فونت مجوز خودشان را دارند (پوشهٔ `assets`).
+‏© ۲۰۲۶ YoRHa Software. کد روزپاد تحت [مجوز GPL نسخهٔ ۳](LICENSE) منتشر شده است. داده‌ها و فونت مجوز خودشان را دارند (پوشهٔ `assets`).
 
 </div>
+
+---
+
+<p align="center">
+  <a href="https://github.com/da3m0nz">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset=".github/brand/logo-paper.svg">
+      <img src=".github/brand/logo-ink.svg" alt="YoRHa Software" height="40">
+    </picture>
+  </a>
+</p>
+<p align="center"><sub>Designed by <a href="https://github.com/da3m0nz">Da3m0nZ</a> · Built with <a href="https://github.com/claude">Claude</a> · © 2026 YoRHa Software</sub></p>
