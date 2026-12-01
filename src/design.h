@@ -482,7 +482,9 @@ static void weather_icon(Canvas *c,int cx,int cy,int s,int code,bool day,Palette
  if(kind==6){int b=mix_color(sun,0xffd000,.5f);stroke(c,cx+u,ry-u,cx-u,ry+s/8,b,u>1?u/2+1:1);stroke(c,cx-u,ry+s/8,cx+u*2,ry+s/8,b,u>1?u/2+1:1);stroke(c,cx+u*2,ry+s/8,cx,ry+s/4+u,b,u>1?u/2+1:1);}
 }
 /* Temperature in Persian digits, e.g. "۱۸°" or "−۳°". */
-static void degrees(float t,char *out,size_t n){char raw[16];int v=(int)lroundf(t);snprintf(raw,sizeof(raw),"%s%d°",v<0?"−":"",v<0?-v:v);persian_text(raw,out,n);}
+static void degrees(float t,char *out,size_t n){   /* kept left to right (LRE … PDF), so "°" stays after the number in Persian lines */
+ char raw[16],fa[32];int v=(int)lroundf(t);snprintf(raw,sizeof(raw),"%s%d°",v<0?"−":"",v<0?-v:v);persian_text(raw,fa,sizeof(fa));snprintf(out,n,"\u202a%s\u202c",fa);
+}
 static void divider(Canvas *c,int x,int y,int w,int rgb){fill(c,box(x,y,w,1),0,rgb);}
 
 /* Glyphs drawn with strokes so they look identical on both systems. */
