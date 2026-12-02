@@ -818,8 +818,9 @@ static int memos_page(unsigned mask,int y){
   rule(y);y+=8;
   /* Formatting, as in Windows Sticky Notes: on the selected words, or on what is typed next; shown as it is, without marks. */
   static const char *formats[]={"درشت","زیرخط","خط‌خورده","فهرست","چک‌لیست","لینک"};
-  {int fw=(CONTENT-2*INSET-5*6)/6;for(int k=0;k<6;k++){Part *b=button(MEMO_FORMAT_FIRST+k,box(WIDTH-MARGIN-INSET-(k+1)*fw-k*6,y,fw,30),formats[k],PLAIN);
-    b->bold=k==0;if(k==5&&v->link_open)b->style=TINTED;}}
+  {static const int glyphs[]={ICON_BOLD,ICON_UNDERLINE,ICON_STRIKE,ICON_LIST,ICON_CHECKLIST,ICON_LINK};   /* the label is read by screen readers */
+   int fw=(CONTENT-2*INSET-5*6)/6;for(int k=0;k<6;k++){Part *b=icon_button(MEMO_FORMAT_FIRST+k,box(WIDTH-MARGIN-INSET-(k+1)*fw-k*6,y,fw,30),glyphs[k],formats[k]);
+    b->on=k==5&&v->link_open;}}
   y+=36;
   if(v->link_open){   /* the address for the selected words */
    add(TRACK,0,box(MARGIN+INSET+128,y,CONTENT-2*INSET-128,32));
@@ -974,7 +975,7 @@ static int rich_text(Canvas *c,Box b,const char *s,int size,Palette p,int ink,bo
     if(first==0&&kind){   /* the bullet or the box, on the reading side */
      int mx=ltr?b.x+2:b.x+b.w-16,my=y+line_h/2;
      if(kind==1){if(draw)circle(c,mx+6,my,3,ink);}
-     else{Box cb=box(mx,my-7,14,14);if(draw){rim(c,cb,4,ink);if(kind==3){fill(c,cb,4,p.accent);stroke(c,mx+3,my,mx+6,my+3,p.onAccent,2);stroke(c,mx+6,my+3,mx+11,my-3,p.onAccent,2);}}
+     else{Box cb=box(mx,my-7,14,14);if(draw)icon_sized(c,kind==3?ICON_BOX_ON:ICON_BOX,mx+7,my,18,kind==3?p.accent:ink);
       if(rich_hit_count<MAX_RICH_HITS){rich_hits[rich_hit_count].at=box(cb.x-4,cb.y-4,cb.w+8,cb.h+8);rich_hits[rich_hit_count].kind=1;rich_hits[rich_hit_count].line=line_no;rich_hit_count++;}}
     }
     for(int i=first;i<=last;){
@@ -1793,7 +1794,7 @@ static void paint_part(Canvas *c,Palette p,const Part *a,int hover){
  case GLYPH:fill(c,b,b.h/2,p.tint);type(c,b,a->text,a->size,a->bold,p.accent,CENTER,false);break;
  case DETAILS:details_quiet=a->flags&1;details_block(c,b.x,b.y,b.w,planner.details,p,true,b.h);details_quiet=false;break;
  case TILE:   /* an app-icon tile: accent square with a white glyph, or a glass square with Doran digits */
-  if(a->glyph){fill(c,b,b.w*5/18,p.accent);icon(c,a->glyph,b.x+b.w/2,b.y+b.h/2,p.onAccent,p.accent);}
+  if(a->glyph){fill(c,b,b.w*5/18,p.accent);icon_sized(c,a->glyph,b.x+b.w/2,b.y+b.h/2,b.w*11/20,p.onAccent);}
   else{glass(c,b,b.w*5/18,p);type(c,b,a->text,a->size,SERIF,p.accent,CENTER,false);}
   break;
  case THUMB:{   /* a theme in small: its backdrop, a panel with lines of text, a button */
@@ -1850,9 +1851,9 @@ static void paint_part(Canvas *c,Palette p,const Part *a,int hover){
     if(hover)fill(c,b,b.h/2,p.glassThin);fg=a->role==RED?p.red:a->on?p.accent:p.muted;break;
    default:glass_thin(c,b,RADIUS_CONTROL,p);if(hover)fill(c,b,radius_of(p,RADIUS_CONTROL),p.glassThin);break;
   }
-  if(a->style==ICON_BUTTON){icon(c,a->glyph,b.x+b.w/2,b.y+b.h/2,fg,mix_color(p.paper,0xffffff,p.dark?.08f:.7f));break;}
+  if(a->style==ICON_BUTTON){icon_sized(c,a->glyph,b.x+b.w/2,b.y+b.h/2,b.h<24?16:20,fg);break;}
   if(a->style==NAV_ROW){
-   if(a->glyph){if(a->on){stroke(c,b.x+INSET,b.y+b.h/2,b.x+INSET+4,b.y+b.h/2+4,p.accent,2);stroke(c,b.x+INSET+4,b.y+b.h/2+4,b.x+INSET+12,b.y+b.h/2-5,p.accent,2);}}
+   if(a->glyph){if(a->on)icon_sized(c,ICON_CHECK,b.x+INSET+6,b.y+b.h/2,18,p.accent);}
    else chevron(c,b.x+INSET+4,b.y+b.h/2,-1,p.faint);
    type(c,box(b.x+INSET+20,b.y,b.w-2*INSET-20,b.h),a->text,a->size,REGULAR,p.ink,LEADING,false);break;
   }

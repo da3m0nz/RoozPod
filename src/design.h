@@ -15,6 +15,7 @@
 #include "version.h"
 #include "weather.h"
 #include "weather_icons.h"
+#include "ui_icons.h"
 
 enum { WIDTH=440, CONTENT=WIDTH-2*MARGIN };
 enum { LEADING, CENTER, TRAILING, JUSTIFIED };
@@ -496,53 +497,20 @@ static void degrees(float t,char *out,size_t n){   /* "°" first in the text: in
 static void divider(Canvas *c,int x,int y,int w,int rgb){fill(c,box(x,y,w,1),0,rgb);}
 
 /* Glyphs drawn with strokes so they look identical on both systems. */
-enum { ICON_NONE, ICON_GEAR, ICON_FORWARD, ICON_BACKWARD, ICON_SEARCH, ICON_CLOSE, ICON_TRASH, ICON_CALENDAR, ICON_MOON, ICON_CLOCK, ICON_STAR, ICON_CHECK, ICON_BELL, ICON_BELL_ON };
-static void chevron(Canvas *c,int cx,int cy,int dir,int rgb){
- /* dir>0 points right, dir<0 points left. */
- stroke(c,cx-3*dir,cy-6,cx+3*dir,cy,rgb,2);
- stroke(c,cx+3*dir,cy,cx-3*dir,cy+6,rgb,2);
+/* The interface icons, from Lucide (src/ui_icons.h, in this order). */
+enum { ICON_NONE, ICON_GEAR, ICON_FORWARD, ICON_BACKWARD, ICON_SEARCH, ICON_CLOSE, ICON_TRASH, ICON_CALENDAR, ICON_MOON, ICON_CLOCK, ICON_STAR, ICON_CHECK, ICON_BELL, ICON_BELL_ON,
+       ICON_BOLD, ICON_UNDERLINE, ICON_STRIKE, ICON_LIST, ICON_CHECKLIST, ICON_LINK, ICON_BOX, ICON_BOX_ON };
+/* An icon from Lucide, size points square, centred on (cx, cy), in the colour of the text around it. */
+static void icon_sized(Canvas *c,int kind,int cx,int cy,int size,int rgb){
+ if(kind<=ICON_NONE||kind>UI_ICONS)return;
+ const unsigned char *m=ui_icon_masks[kind-1];static uint32_t px[UI_ICON_SIZE*UI_ICON_SIZE];
+ unsigned r=(rgb>>16)&255,g=(rgb>>8)&255,b=rgb&255;
+ for(int i=0;i<UI_ICON_SIZE*UI_ICON_SIZE;i++){unsigned a=m[i];px[i]=a?(a<<24)|((r*a+127)/255<<16)|((g*a+127)/255<<8)|((b*a+127)/255):0;}
+ image_pixels(c,box(cx-size/2,cy-size/2,size,size),px,UI_ICON_SIZE,UI_ICON_SIZE);
 }
-/* A ring of the given thickness; its middle stays transparent over glass. */
-static void ring(Canvas *c,int cx,int cy,int r,int thickness,int rgb){
- for(int k=0;k<thickness;k++)rim(c,box(cx-r+k,cy-r+k,2*(r-k),2*(r-k)),r-k,rgb);
-}
-static void icon(Canvas *c,int kind,int cx,int cy,int rgb,int background){
- (void)background;
- if(kind==ICON_GEAR){
-  static const int dx[]={0,6,9,6,0,-6,-9,-6},dy[]={-9,-6,0,6,9,6,0,-6};
-  for(int k=0;k<8;k++)stroke(c,cx+dx[k]*2/3,cy+dy[k]*2/3,cx+dx[k],cy+dy[k],rgb,3);
-  ring(c,cx,cy,7,4,rgb);
- }else if(kind==ICON_FORWARD||kind==ICON_BACKWARD){
-  /* In a right-to-left interface "forward" in time points left. */
-  chevron(c,cx,cy,kind==ICON_FORWARD?-1:1,rgb);
- }else if(kind==ICON_SEARCH){
-  ring(c,cx+1,cy-1,7,2,rgb);stroke(c,cx-4,cy+4,cx-8,cy+8,rgb,2);
- }else if(kind==ICON_CLOSE){
-  stroke(c,cx-4,cy-4,cx+4,cy+4,rgb,2);stroke(c,cx+4,cy-4,cx-4,cy+4,rgb,2);
- }else if(kind==ICON_TRASH){
-  fill(c,box(cx-6,cy-6,12,2),1,rgb);fill(c,box(cx-2,cy-8,4,2),1,rgb);
-  for(int k=0;k<2;k++)rim(c,box(cx-5+k,cy-3+k,10-2*k,11-2*k),2,rgb);
-  fill(c,box(cx-1,cy-1,2,6),1,rgb);
- }else if(kind==ICON_CALENDAR){
-  for(int k=0;k<2;k++)rim(c,box(cx-10+k,cy-9+k,20-2*k,19-2*k),4-k,rgb);
-  fill(c,box(cx-10,cy-9,20,6),3,rgb);fill(c,box(cx-6,cy-12,2,5),1,rgb);fill(c,box(cx+4,cy-12,2,5),1,rgb);
-  for(int r=0;r<2;r++)for(int k=0;k<3;k++)fill(c,box(cx-6+k*5,cy+r*5,3,3),1,rgb);
- }else if(kind==ICON_MOON){
-  circle(c,cx,cy,10,rgb);circle(c,cx+5,cy-4,9,background);
- }else if(kind==ICON_CLOCK){
-  ring(c,cx,cy,10,2,rgb);stroke(c,cx,cy,cx,cy-6,rgb,2);stroke(c,cx,cy,cx+5,cy+2,rgb,2);
- }else if(kind==ICON_STAR){
-  /* A four-pointed sparkle with curved sides. */
-  for(int dy=-11;dy<=11;dy++){float t=1-fabsf((float)dy)/11;int w=(int)(11*t*t*t+.5f);if(w<1)w=1;fill(c,box(cx-w,cy+dy,2*w,1),0,rgb);}
- }else if(kind==ICON_BELL||kind==ICON_BELL_ON){   /* a bell: outlined, or filled when a reminder is set */
-  int top=cy-5,bottom=cy+3;   /* small, about the height of the text beside it */
-  if(kind==ICON_BELL_ON){fill(c,box(cx-4,top,8,bottom-top),4,rgb);fill(c,box(cx-5,bottom-2,10,2),1,rgb);}
-  else{rim(c,box(cx-4,top,8,bottom-top+2),4,rgb);fill(c,box(cx-5,bottom,10,1),0,rgb);}
-  fill(c,box(cx-1,bottom+2,3,2),1,rgb);fill(c,box(cx-1,top-2,2,2),1,rgb);
- }else if(kind==ICON_CHECK){
-  stroke(c,cx-8,cy,cx-2,cy+6,rgb,3);stroke(c,cx-2,cy+6,cx+9,cy-6,rgb,3);
- }
-}
+static void icon(Canvas *c,int kind,int cx,int cy,int rgb,int background){(void)background;icon_sized(c,kind,cx,cy,20,rgb);}
+/* A small chevron: dir>0 points right, dir<0 left. */
+static void chevron(Canvas *c,int cx,int cy,int dir,int rgb){icon_sized(c,dir>0?ICON_BACKWARD:ICON_FORWARD,cx,cy,16,rgb);}
 
 static const char *setting_names[]={"شمسی","میلادی","قمری","نمایش رویدادها","رویدادهای تقویم رسمی ایران",
  "رویدادهای ایران باستان","رویدادهای بین‌المللی","نشان دادن تعطیلات رسمی","رویدادهای شخصی","رویدادهای شیعی",
