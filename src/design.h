@@ -497,17 +497,19 @@ static void degrees(float t,char *out,size_t n){   /* "°" first in the text: in
 static void divider(Canvas *c,int x,int y,int w,int rgb){fill(c,box(x,y,w,1),0,rgb);}
 
 /* Glyphs drawn with strokes so they look identical on both systems. */
-/* The interface icons, from Lucide (src/ui_icons.h, in this order). */
+/* The interface icons, from Fluent UI System Icons (src/ui_icons.h, in this order). */
 enum { ICON_NONE, ICON_GEAR, ICON_FORWARD, ICON_BACKWARD, ICON_SEARCH, ICON_CLOSE, ICON_TRASH, ICON_CALENDAR, ICON_MOON, ICON_CLOCK, ICON_STAR, ICON_CHECK, ICON_BELL, ICON_BELL_ON,
        ICON_BOLD, ICON_UNDERLINE, ICON_STRIKE, ICON_LIST, ICON_CHECKLIST, ICON_LINK, ICON_BOX, ICON_BOX_ON };
-/* An icon from Lucide, size points square, centred on (cx, cy), in the colour of the text around it. */
-static void icon_sized(Canvas *c,int kind,int cx,int cy,int size,int rgb){
+/* An icon from Fluent UI, size points square, centred on (cx, cy), in the colour of the text around it:
+   the outline, or the filled one for something switched on. */
+static void icon_drawn(Canvas *c,int kind,int cx,int cy,int size,int rgb,bool filled){
  if(kind<=ICON_NONE||kind>UI_ICONS)return;
- const unsigned char *m=ui_icon_masks[kind-1];static uint32_t px[UI_ICON_SIZE*UI_ICON_SIZE];
+ const unsigned char *m=ui_icon_masks[kind-1][filled?1:0];static uint32_t px[UI_ICON_SIZE*UI_ICON_SIZE];
  unsigned r=(rgb>>16)&255,g=(rgb>>8)&255,b=rgb&255;
  for(int i=0;i<UI_ICON_SIZE*UI_ICON_SIZE;i++){unsigned a=m[i];px[i]=a?(a<<24)|((r*a+127)/255<<16)|((g*a+127)/255<<8)|((b*a+127)/255):0;}
  image_pixels(c,box(cx-size/2,cy-size/2,size,size),px,UI_ICON_SIZE,UI_ICON_SIZE);
 }
+static void icon_sized(Canvas *c,int kind,int cx,int cy,int size,int rgb){icon_drawn(c,kind,cx,cy,size,rgb,false);}
 static void icon(Canvas *c,int kind,int cx,int cy,int rgb,int background){(void)background;icon_sized(c,kind,cx,cy,20,rgb);}
 /* A small chevron: dir>0 points right, dir<0 left. */
 static void chevron(Canvas *c,int cx,int cy,int dir,int rgb){icon_sized(c,dir>0?ICON_BACKWARD:ICON_FORWARD,cx,cy,16,rgb);}

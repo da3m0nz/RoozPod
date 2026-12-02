@@ -1794,7 +1794,7 @@ static void paint_part(Canvas *c,Palette p,const Part *a,int hover){
  case GLYPH:fill(c,b,b.h/2,p.tint);type(c,b,a->text,a->size,a->bold,p.accent,CENTER,false);break;
  case DETAILS:details_quiet=a->flags&1;details_block(c,b.x,b.y,b.w,planner.details,p,true,b.h);details_quiet=false;break;
  case TILE:   /* an app-icon tile: accent square with a white glyph, or a glass square with Doran digits */
-  if(a->glyph){fill(c,b,b.w*5/18,p.accent);icon_sized(c,a->glyph,b.x+b.w/2,b.y+b.h/2,b.w*11/20,p.onAccent);}
+  if(a->glyph){fill(c,b,b.w*5/18,p.accent);icon_drawn(c,a->glyph,b.x+b.w/2,b.y+b.h/2,b.w*11/20,p.onAccent,true);}
   else{glass(c,b,b.w*5/18,p);type(c,b,a->text,a->size,SERIF,p.accent,CENTER,false);}
   break;
  case THUMB:{   /* a theme in small: its backdrop, a panel with lines of text, a button */
@@ -1851,7 +1851,7 @@ static void paint_part(Canvas *c,Palette p,const Part *a,int hover){
     if(hover)fill(c,b,b.h/2,p.glassThin);fg=a->role==RED?p.red:a->on?p.accent:p.muted;break;
    default:glass_thin(c,b,RADIUS_CONTROL,p);if(hover)fill(c,b,radius_of(p,RADIUS_CONTROL),p.glassThin);break;
   }
-  if(a->style==ICON_BUTTON){icon_sized(c,a->glyph,b.x+b.w/2,b.y+b.h/2,b.h<24?16:20,fg);break;}
+  if(a->style==ICON_BUTTON){icon_drawn(c,a->glyph,b.x+b.w/2,b.y+b.h/2,b.h<24?18:20,fg,a->on);break;}   /* filled when on */
   if(a->style==NAV_ROW){
    if(a->glyph){if(a->on)icon_sized(c,ICON_CHECK,b.x+INSET+6,b.y+b.h/2,18,p.accent);}
    else chevron(c,b.x+INSET+4,b.y+b.h/2,-1,p.faint);

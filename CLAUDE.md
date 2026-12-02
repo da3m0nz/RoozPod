@@ -6,7 +6,7 @@ A Persian (Solar Hijri) calendar for the macOS menu bar and the Windows taskbar.
 - Skills: `.claude/skills/ui-design` (from ckorhonen/claude-skills, MIT), used for all interface work.
 - Build: `python tools/build.py` (macOS) or `python tools/build.py windows` (needs Zig 0.13 and NSIS). Packages are written to `downloads/`.
 - Test the engine: `cc -O2 src/core.cpp tests/core.c -o /tmp/roozpod-test -lstdc++ && /tmp/roozpod-test`. Preview every page with `python tools/type_atlas.py && python tools/preview.py preview.png`.
-- Icons: interface icons are [Lucide](https://github.com/lucide-icons/lucide) (ISC, `assets/lucide`), weather icons are Meteocons (MIT, `assets/meteocons`). Don't draw icons by hand: add the SVG to `assets/lucide`, list it in `tools/ui_icons.py` and run it to regenerate `src/ui_icons.h`.
+- Icons: interface icons are [Fluent UI System Icons](https://github.com/microsoft/fluentui-system-icons) (MIT, `assets/fluent`): the regular (outline) icon normally, the filled one for something switched on. Weather icons are Meteocons (MIT, `assets/meteocons`). Don't draw icons by hand: add the `_20_regular` and `_20_filled` SVGs to `assets/fluent`, list the icon in `tools/ui_icons.py` and run it to regenerate `src/ui_icons.h`. Use Fluent's `_rtl` version where there is one.
 - The interface is Persian first. Text is drawn by the app itself with Vazirmatn (body) and Doran (headings); keep both.
 - Installers:
   - Windows: `tools/installer.nsi`, for all users in `C:\Program Files\YoRHa Software\RoozPod` (asks for administrator rights). It removes per-user copies from earlier versions (`%LOCALAPPDATA%\Programs\RoozPod`, `C:\YoRHa Software\RoozPod`) and points "open at sign-in" at the new copy.

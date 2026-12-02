@@ -135,7 +135,7 @@ Ideas, bug reports and pull requests are welcome. See [CONTRIBUTING.md](.github/
 
 ## License
 
-© 2026 YoRHa Software. RoozPod's code is released under the [GNU General Public License, version 3](LICENSE) or (at your option) any later version. The data, fonts and icons have their own licenses, in the `assets` folder: interface icons from [Lucide](https://github.com/lucide-icons/lucide) (ISC) and weather icons from [Meteocons](https://github.com/basmilius/weather-icons) (MIT). Events come from [Persian Calendar](https://github.com/persian-calendar/events); see [SOURCES.md](SOURCES.md) for every source.
+© 2026 YoRHa Software. RoozPod's code is released under the [GNU General Public License, version 3](LICENSE) or (at your option) any later version. The data, fonts and icons have their own licenses, in the `assets` folder: interface icons from [Fluent UI System Icons](https://github.com/microsoft/fluentui-system-icons) (MIT) and weather icons from [Meteocons](https://github.com/basmilius/weather-icons) (MIT). Events come from [Persian Calendar](https://github.com/persian-calendar/events); see [SOURCES.md](SOURCES.md) for every source.
 
 ## ‏فارسی
 
@@ -271,7 +271,7 @@ cc -O2 src/core.cpp tests/core.c -o /tmp/roozpod-test -lstdc++ && /tmp/roozpod-t
 
 #### ‏مجوز
 
-‏© ۲۰۲۶ YoRHa Software. کد روزپاد تحت [مجوز GPL نسخهٔ ۳](LICENSE) منتشر شده است. داده‌ها، فونت‌ها و آیکون‌ها مجوز خودشان را دارند (پوشهٔ `assets`): آیکون‌های برنامه از [Lucide](https://github.com/lucide-icons/lucide) (مجوز ISC) و آیکون‌های آب‌وهوا از [Meteocons](https://github.com/basmilius/weather-icons) (مجوز MIT).
+‏© ۲۰۲۶ YoRHa Software. کد روزپاد تحت [مجوز GPL نسخهٔ ۳](LICENSE) منتشر شده است. داده‌ها، فونت‌ها و آیکون‌ها مجوز خودشان را دارند (پوشهٔ `assets`): آیکون‌های برنامه از [Fluent UI System Icons](https://github.com/microsoft/fluentui-system-icons) (مجوز MIT) و آیکون‌های آب‌وهوا از [Meteocons](https://github.com/basmilius/weather-icons) (مجوز MIT).
 
 </div>
 
