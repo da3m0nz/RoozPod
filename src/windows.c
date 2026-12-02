@@ -541,10 +541,17 @@ static void update_caret(void){
  planner.caret_byte=b?WideCharToMultiByte(CP_UTF8,0,text,(int)b,NULL,0,NULL,NULL):0;
  planner.caret_on=true;SetTimer(board,3,CARET_BLINK_MS,NULL);InvalidateRect(board,NULL,FALSE);
 }
+static bool memo_newline(HWND f);static bool memo_click(HWND f,LPARAM lp);
+static bool skip_return;   /* the Return a list item already handled */
 static LRESULT CALLBACK field_proc(HWND w,UINT msg,WPARAM wp,LPARAM lp){
+ if(msg==WM_LBUTTONDOWN){int slot=-1;for(int i=0;i<FIELD_COUNT;i++)if(fields[i]==w)slot=i;
+  if(slot>=0&&field_ids[slot]==MEMO_FIELD&&GetPropW(w,L"RoozPodRich")&&memo_click(w,lp)){read_field(slot);return 0;}}   /* a checklist's box, ticked */
+ if(msg==WM_CHAR&&wp==L'\r'&&skip_return){skip_return=false;return 0;}
  if(msg==WM_KEYDOWN){
   int slot=-1;for(int i=0;i<FIELD_COUNT;i++)if(fields[i]==w)slot=i;
+  if(wp==VK_RETURN&&slot>=0&&field_ids[slot]==MEMO_FIELD&&GetPropW(w,L"RoozPodRich")&&GetKeyState(VK_SHIFT)>=0&&memo_newline(w)){skip_return=true;read_field(slot);return 0;}
   if(wp==VK_ESCAPE){ShowWindow(board,SW_HIDE);return 0;}
+  if(wp=='A'&&GetKeyState(VK_CONTROL)<0&&GetKeyState(VK_MENU)>=0){SendMessageW(w,EM_SETSEL,0,-1);update_caret();return 0;}   /* Ctrl+A selects everything */
   if(wp==VK_RETURN&&slot>=0&&!multi_line(field_ids[slot])){int id=planner_default_action();if(id)perform(id);return 0;}
   if(wp==VK_TAB){for(int k=1;k<=FIELD_COUNT;k++){int n=(slot+(GetKeyState(VK_SHIFT)<0?FIELD_COUNT-k:k))%FIELD_COUNT;if(fields[n]){SetFocus(fields[n]);SendMessageW(fields[n],EM_SETSEL,0,-1);break;}}return 0;}
  }
@@ -643,7 +650,7 @@ static void rich_direction(HWND f,bool force){
 }
 static void rich_load(HWND f,const char *markup){
  static char plain[MEMO_TEXT];static NoteRun runs[MAX_NOTE_RUNS];int n=note_runs(markup,plain,sizeof(plain),runs,MAX_NOTE_RUNS);
- static wchar_t w[MEMO_TEXT*2];wide(plain,w,MEMO_TEXT*2);for(wchar_t *q=w;*q;q++)if(*q==L'\n')*q=L'\r';
+ boxes_shown(plain);static wchar_t w[MEMO_TEXT*2];wide(plain,w,MEMO_TEXT*2);for(wchar_t *q=w;*q;q++)if(*q==L'\n')*q=L'\r';
  bool was=syncing;syncing=true;
  SETTEXTEX st={ST_DEFAULT,1200};SendMessageW(f,EM_SETTEXTEX,(WPARAM)&st,(LPARAM)w);
  rich_select(f,0,-1);rich_effects(f,CFM_BOLD|CFM_UNDERLINE|CFM_STRIKEOUT|CFM_LINK,0);
@@ -686,7 +693,7 @@ static void rich_store(HWND f,char *out,size_t cap){
  rich_runs(f,w,off,0,len,runs,&n);
  SendMessageW(f,EM_EXSETSEL,0,(LPARAM)&keep);SendMessageW(f,EM_SETSCROLLPOS,0,(LPARAM)&scroll);
  SendMessageW(f,WM_SETREDRAW,TRUE,0);syncing=was;
- note_markup(plain,runs,n,out,cap);
+ boxes_stored(plain);note_markup(plain,runs,n,out,cap);
 }
 static CHARRANGE link_words;   /* the words a link is being added to */
 /* Bold, underline, strike (on the selection, or on what is typed next), a list or checklist on the
@@ -700,13 +707,13 @@ static void format_memo(int kind){
   bool on=(cf.dwMask&masks[kind])&&(cf.dwEffects&effects[kind]);rich_effects(f,masks[kind],on?0:effects[kind]);}
  else if(kind<5){   /* "- " or "[ ] " at the start of each selected line, or taken away */
   static wchar_t w[MEMO_TEXT*2];int len=rich_text_of(f,w,MEMO_TEXT*2);
-  const wchar_t *prefix=kind==3?L"- ":L"[ ] ";int pl=(int)wcslen(prefix);
+  const wchar_t *prefix=kind==3?L"- ":L"\x2610 ";int pl=(int)wcslen(prefix);
   int starts[400],ns=0;for(int i=0;i<=len&&ns<400;i++)if((i==0||w[i-1]==L'\r')&&i<=len)starts[ns++]=i;
   int shift=0;bool was=syncing;syncing=true;
   for(int k=ns-1;k>=0;k--){int s=starts[k],e=k+1<ns?starts[k+1]-1:len;   /* the lines the selection touches */
    if(e<sel.cpMin||s>sel.cpMax||(s==sel.cpMax&&sel.cpMax>sel.cpMin))continue;
-   bool has=!wcsncmp(w+s,prefix,pl)||(kind==4&&(!wcsncmp(w+s,L"[x] ",4)||!wcsncmp(w+s,L"[X] ",4)));
-   if(has){rich_select(f,s,s+(kind==4?4:pl));SendMessageW(f,EM_REPLACESEL,TRUE,(LPARAM)L"");shift-=kind==4?4:pl;}
+   bool has=!wcsncmp(w+s,prefix,pl)||(kind==4&&!wcsncmp(w+s,L"\x2611 ",2));
+   if(has){rich_select(f,s,s+pl);SendMessageW(f,EM_REPLACESEL,TRUE,(LPARAM)L"");shift-=pl;}
    else{rich_select(f,s,s);rich_effects(f,CFM_BOLD|CFM_UNDERLINE|CFM_STRIKEOUT|CFM_LINK,0);SendMessageW(f,EM_REPLACESEL,TRUE,(LPARAM)prefix);shift+=pl;}}
   syncing=was;rich_select(f,sel.cpMin,sel.cpMax+shift>sel.cpMin?sel.cpMax+shift:sel.cpMin);
  }
@@ -719,6 +726,27 @@ static void format_memo(int kind){
   rich_select(f,link_words.cpMax,link_words.cpMax);rich_effects(f,CFM_LINK,0);   /* what is typed next is not part of the link */
  }
  read_field(slot);SetFocus(f);
+}
+/* Return in a list or checklist item starts the next item; on an empty item it ends the list. */
+static bool memo_newline(HWND f){
+ static wchar_t w[MEMO_TEXT*2];int len=rich_text_of(f,w,MEMO_TEXT*2);CHARRANGE sel;SendMessageW(f,EM_EXGETSEL,0,(LPARAM)&sel);
+ int s=sel.cpMin<len?sel.cpMin:len;while(s>0&&w[s-1]!=L'\r')s--;int e=s;while(e<len&&w[e]!=L'\r')e++;
+ const wchar_t *prefix=!wcsncmp(w+s,L"- ",2)?L"- ":(!wcsncmp(w+s,L"\x2610 ",2)||!wcsncmp(w+s,L"\x2611 ",2))?L"\x2610 ":NULL;
+ if(!prefix||sel.cpMin<s+2)return false;
+ bool was=syncing;syncing=true;
+ if(e-s<=2){rich_select(f,s,e);SendMessageW(f,EM_REPLACESEL,TRUE,(LPARAM)L"");}
+ else{wchar_t next[4]={L'\r',prefix[0],L' ',0};SendMessageW(f,EM_REPLACESEL,TRUE,(LPARAM)next);}
+ syncing=was;return true;
+}
+/* A click on a checklist's box ticks or unticks it. */
+static bool memo_click(HWND f,LPARAM lp){
+ static wchar_t w[MEMO_TEXT*2];int len=rich_text_of(f,w,MEMO_TEXT*2);
+ POINTL pt={(short)LOWORD(lp),(short)HIWORD(lp)};int i=(int)SendMessageW(f,EM_CHARFROMPOS,0,(LPARAM)&pt);
+ for(int k=i;k>=i-1&&k>=0;k--)if(k<len&&(w[k]==0x2610||w[k]==0x2611)&&(k==0||w[k-1]==L'\r')){
+  bool was=syncing;syncing=true;CHARRANGE keep;SendMessageW(f,EM_EXGETSEL,0,(LPARAM)&keep);
+  rich_select(f,k,k+1);SendMessageW(f,EM_REPLACESEL,TRUE,(LPARAM)(w[k]==0x2610?L"\x2611":L"\x2610"));
+  SendMessageW(f,EM_EXSETSEL,0,(LPARAM)&keep);syncing=was;return true;}
+ return false;
 }
 /* Edit controls cannot be translucent; paint them with the colour the glass
    has over the paper so they blend into the panel behind them. */
@@ -938,7 +966,7 @@ static LRESULT CALLBACK board_proc(HWND w,UINT msg,WPARAM wp,LPARAM lp){
   if(wp==9){if(!planner.marquee||!IsWindowVisible(board)||trans_bits){if(!planner.marquee)KillTimer(w,9);}else InvalidateRect(w,NULL,FALSE);return 0;}
   if(wp==7){planner.now_ms=GetTickCount();InvalidateRect(w,NULL,FALSE);if(!wheel_animating())KillTimer(w,7);return 0;}
   if(wp==3){planner.caret_on=!planner.caret_on;InvalidateRect(w,NULL,FALSE);return 0;}
-  if(wp==12){KillTimer(w,12);if(GetForegroundWindow()!=w)hide_board();return 0;}
+  if(wp==12){KillTimer(w,12);if(GetForegroundWindow()!=w){hide_board();idle_reset();}return 0;}
   if(wp==11){if(!IsWindowVisible(w)||!backdrop_moves())KillTimer(w,11);else if(!trans_bits)InvalidateRect(w,NULL,FALSE);return 0;}
   if(wp==2){
    place_board();InvalidateRect(w,NULL,FALSE);

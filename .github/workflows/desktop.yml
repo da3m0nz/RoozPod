@@ -134,6 +134,12 @@ jobs:
           hdiutil verify downloads/RoozPod-macOS.dmg
           sudo installer -pkg downloads/RoozPod-macOS.pkg -target /
           codesign --verify --deep --strict "/Applications/YoRHa Software/RoozPod.app"
+          # The widgets for the widget gallery: built for both chips, sandboxed, and known to macOS once installed.
+          ext="/Applications/YoRHa Software/RoozPod.app/Contents/PlugIns/RoozPodWidgets.appex"
+          lipo "$ext/Contents/MacOS/RoozPodWidgets" -verify_arch arm64 x86_64
+          codesign -d --entitlements - "$ext" 2>/dev/null | grep -q app-sandbox
+          /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "/Applications/YoRHa Software/RoozPod.app"
+          pluginkit -m -v -i io.github.da3m0nz.RoozPod.Widgets || true
           sudo rm -rf "/Applications/YoRHa Software"
           lipo RoozPod.app/Contents/MacOS/RoozPod -verify_arch arm64 x86_64
           clang -fobjc-arc -dynamiclib -framework Cocoa tools/ci/capture_mac.m -o capture.dylib

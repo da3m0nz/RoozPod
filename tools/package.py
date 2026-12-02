@@ -47,6 +47,7 @@ if 'mac' in sys.argv:
     include(resources)
     Image.open(build/'icons/launcher.png').save(resources/'RoozPod.icns')
     version=define('RP_VERSION')
+    copyright=f"{define('RP_PUBLISHER')} © {define('RP_YEAR')}"   # read now: `header` is reused for the binary below
     with (app/'Contents/Info.plist').open('wb') as f:
         plistlib.dump(dict(CFBundleExecutable='RoozPod',CFBundleName='RoozPod',CFBundleDisplayName='روزپاد',CFBundleIdentifier='io.github.da3m0nz.RoozPod',CFBundleIconFile='RoozPod.icns',CFBundlePackageType='APPL',CFBundleVersion=version,CFBundleShortVersionString=version,NSHumanReadableCopyright=f"{define('RP_PUBLISHER')} © {define('RP_YEAR')}",LSMinimumSystemVersion='12.0',LSUIElement=True,NSHighResolutionCapable=True),f)
     binary=app/'Contents/MacOS/RoozPod'
@@ -62,6 +63,17 @@ if 'mac' in sys.argv:
         padding=(-len(data))%16384 if i==0 else 0
         contents.extend(bytes(padding));offset+=len(data)+padding
     binary.write_bytes(header.ljust(16384,b'\0')+contents);binary.chmod(0o755)
+    # The widgets (mac/widgets): an app extension in Contents/PlugIns, sandboxed as WidgetKit requires, signed before the app.
+    appex=app/'Contents/PlugIns/RoozPodWidgets.appex'
+    (appex/'Contents/MacOS').mkdir(parents=True);(appex/'Contents/Resources').mkdir()
+    subprocess.run(['xcrun','lipo','-create',str(build/'RoozPodWidgets-x86_64'),str(build/'RoozPodWidgets-aarch64'),'-output',str(appex/'Contents/MacOS/RoozPodWidgets')],check=True)
+    for file in ('Vazirmatn-Regular.ttf','Vazirmatn-Bold.ttf','Doran-Bold.ttf','OFL.txt'):shutil.copy2(root/'assets'/file,appex/'Contents/Resources'/file)
+    with (appex/'Contents/Info.plist').open('wb') as f:
+        plistlib.dump(dict(CFBundleExecutable='RoozPodWidgets',CFBundleName='RoozPodWidgets',CFBundleDisplayName='روزپاد',CFBundleIdentifier='io.github.da3m0nz.RoozPod.Widgets',
+            CFBundlePackageType='XPC!',CFBundleInfoDictionaryVersion='6.0',CFBundleVersion=version,CFBundleShortVersionString=version,CFBundleSupportedPlatforms=['MacOSX'],
+            LSMinimumSystemVersion='12.0',NSHumanReadableCopyright=copyright,
+            NSExtension=dict(NSExtensionPointIdentifier='com.apple.widgetkit-extension')),f)
+    subprocess.run(['codesign','--force','--sign','-','--entitlements',str(root/'mac/widgets/RoozPodWidgets.entitlements'),str(appex)],check=True)
     if 'RCODESIGN' in os.environ:subprocess.run([os.environ['RCODESIGN'],'sign',str(app)],check=True)
     else:subprocess.run(['codesign','--force','--sign','-',str(app)],check=True)
     archive('RoozPod-macOS-Universal.zip',app)

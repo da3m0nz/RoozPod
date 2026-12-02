@@ -82,6 +82,7 @@ int main(int argc,char **argv){
  /* RP_WEATHER=<file>: an Open-Meteo answer to show. */
  if(getenv("RP_WEATHER")){FILE *f=fopen(getenv("RP_WEATHER"),"rb");static char json[1<<16];size_t n=f?fread(json,1,sizeof(json)-1,f):0;if(f)fclose(f);json[n]=0;weather_arrived(json);}
  if(getenv("RP_AIR")){char json[64];snprintf(json,sizeof(json),"{\"current\":{\"us_aqi\":%s}}",getenv("RP_AIR"));air_arrived(json);}   /* an air quality to show */
+ if(!strcmp(page,"json")){static char j[1<<17];widget_json(mask,j,sizeof(j));puts(j);return 0;}   /* what the macOS widgets are given */
  if(!strcmp(page,"notice")||!strcmp(page,"notice2")){
   const char *kind=page[6]?"۱۰ دقیقه تا قرار بعدی":"یادآور",*title=page[6]?"جلسهٔ هفتگی تیم طراحی":"تمدید بیمهٔ خودرو";
   const char *detail=page[6]?"ساعت ۱۴:۳۰":"۷ آذر ۱۴۰۵ ـ ساعت ۰۹:۰۰ ـ هر سال";

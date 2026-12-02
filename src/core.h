@@ -23,6 +23,9 @@ int today(void);
 void day_number(int j,char out[32]);
 /* 260 bytes, as in 1.2: lead and lead_last took the last 8 bytes of the title. */
 typedef struct {int day,repeat,minute,last;char title[236];int lead,lead_last;} Reminder;
+/* lead: the early alert in its low two bits (0 none, 1 an hour, 2 a day); REMINDER_COUNTDOWN marks a reminder for «شمارش معکوس». */
+enum { REMINDER_COUNTDOWN=4 };
+static inline int reminder_lead(const Reminder *r){int l=r->lead&3;return r->lead>=0&&l<=2?l:0;}
 void reminders_loaded(void);   /* call after reading saved reminders */
 /* Entertainment calendar (tools/entertainment.py): returns the number of releases, or -1 if the text is not one. */
 int entertainment_load(const char *text,size_t n);

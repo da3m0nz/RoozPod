@@ -72,15 +72,23 @@ for size,bold in SIZES:
             run.append((glyph(info.codepoint),round((x+pos.x_offset)/64),round(-pos.y_offset/64)));x+=pos.x_advance
         return run,round(x/64)
     def groups(words):
+        # (text, left-to-right, joined to the previous piece without a space). Brackets
+        # around a number or Latin word stay with the right-to-left line, so they mirror:
+        # «(۱۳۰۰ ه‍.ش)» keeps its parentheses on the outside.
         out=[]
         for word in words:
-            ltr=not re.search(r'[\u0620-\u064a\u0671-\u06d3]',word) and re.search(r'[A-Za-z0-9۰-۹]',word)
-            if ltr and out and out[-1][1]:out[-1]=(out[-1][0]+' '+word,True)
-            else:out.append((word,bool(ltr)))
+            m=re.fullmatch(r'([(\[«]*)(.*?)([)\]»]*)',word);lead,core,trail=m.groups()
+            ltr=not re.search(r'[\u0620-\u064a\u0671-\u06d3]',core) and re.search(r'[A-Za-z0-9۰-۹]',core)
+            if not ltr:core,lead,trail=word,'',''
+            joined=False
+            if lead:out.append((lead,False,False));joined=True
+            if ltr and not joined and out and out[-1][1]:out[-1]=(out[-1][0]+' '+core,True,out[-1][2])
+            else:out.append((core,bool(ltr),joined))
+            if trail:out.append((trail,False,True))
         return out
     space=shaped(' ',True)[1]
     def line_width(words):
-        parts=groups(words);return sum(shaped(t,not l)[1] for t,l in parts)+space*(len(parts)-1)
+        parts=groups(words);return sum(shaped(t,not l)[1] for t,l,j in parts)+space*sum(1 for t,l,j in parts[1:] if not j)
     lineheight=round(size*2*1.55)
     for t in sorted(set(titles)):
         lines=[];line=[]
@@ -91,9 +99,10 @@ for size,bold in SIZES:
         widths=[line_width(v) for v in lines];w=max(1,max(widths)+2);runs=[]
         for i,v in enumerate(lines):
             x=w-1
-            for text,ltr in groups(v):
+            for k,(text,ltr,joined) in enumerate(groups(v)):
+                if k and not joined:x-=space
                 run,width=shaped(text,not ltr);x-=width
-                runs.extend((g,x+gx,gy+i*lineheight) for g,gx,gy in run);x-=space
+                runs.extend((g,x+gx,gy+i*lineheight) for g,gx,gy in run)
         record(t,runs,w,len(lines)*lineheight)
 entries.sort()
 out=ROOT/'build/type.bin';out.parent.mkdir(exist_ok=True)

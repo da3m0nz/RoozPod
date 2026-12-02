@@ -19,4 +19,7 @@ if target=='windows':
 else:
     for arch,file_arch in [('arm64','aarch64'),('x86_64','x86_64')]:
         run('xcrun','clang','-arch',arch,'-mmacosx-version-min=12.0','-Os','-fobjc-arc','src/mac.m','src/core.cpp','src/feed.c','build/ical/duktape.c','-framework','Security','-framework','Cocoa','-framework','QuartzCore','-framework','Carbon','-framework','CoreText','-o',f'build/RoozPod-{file_arch}')
+        # The widgets for the macOS widget gallery: a WidgetKit extension in Swift (mac/widgets).
+        run('xcrun','swiftc','-target',f'{arch}-apple-macos12.0','-parse-as-library','-application-extension','-O','-module-name','RoozPodWidgets',
+            'mac/widgets/RoozPodWidgets.swift','-framework','WidgetKit','-framework','SwiftUI','-o',f'build/RoozPodWidgets-{file_arch}')
 run(sys.executable,'tools/package.py',target)
