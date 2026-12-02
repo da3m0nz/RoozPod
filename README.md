@@ -65,7 +65,7 @@ Each release includes a `SHA256SUMS.txt` file. Compare it with:
 - **Notes:** coloured rich-text notes with links, each of which can also live on the desktop as a sticky note. Notes can belong to a day, and search finds them.
 - **Sync:** keep reminders and notes in a folder you choose (for example iCloud Drive or OneDrive) to use them on more than one computer.
 - **More tools:** working days between two dates, a world clock, the Qibla direction, and "on this day" in history from Persian Wikipedia.
-- **Desktop widgets:** a small glass month calendar, a today card and a prayer-times card on the desktop, each with the weather. Drag to move; double-click to open the calendar.
+- **Widgets:** on the Mac, «Today», «Month» and «Prayer times» widgets in the widget gallery (right-click the desktop → Edit Widgets). On both systems, a small glass month calendar, a today card and a prayer-times card on the desktop, each with the weather. Drag to move; double-click to open the calendar.
 - **Weather:** the current temperature, the next 24 hours, a 16-day forecast, air quality and a heads-up before rain, snow or a storm, from [Open-Meteo](https://open-meteo.com), in the day card, hover card and widgets. Only your city's coordinates are sent, and you can turn it off.
 - **Week view and countdowns:** see a week at a glance, and count down the days to the reminders you pin.
 - **Clocks and search:** your city's time and up to two more cities; search events, reminders and releases up to two years ahead.
@@ -168,7 +168,7 @@ Ideas, bug reports and pull requests are welcome. See [CONTRIBUTING.md](.github/
 - ‏**کارت شناور:** با نگه داشتن نشانگر روی آیکون، خلاصهٔ امروز بدون کلیک نمایش داده می‌شود.
 - ‏**پیش رو:** هفته‌به‌هفته، تاریخ انتشار آثار و رویدادهای دنیای سرگرمی، با فیلتر بازی، فیلم، سریال، موسیقی و رویداد. کارت روز فقط یک خط خلاصه از آن دارد.
 - ‏**یادداشت:** یادداشت‌های رنگی با قالب‌بندی و لینک، که می‌توانند به یک روز تعلق داشته باشند و در جست‌وجو پیدا شوند. هر کدام را می‌توانید به‌صورت یادداشت چسبان (sticky note) روی دسکتاپ هم داشته باشید؛ قابل جابه‌جایی، با دو بار کلیک برای ویرایش.
-- ‏**ویجت روی دسکتاپ:** تقویم ماه کوچک و شیشه‌ای، کارت امروز و کارت اوقات شرعی روی دسکتاپ، هر کدام با آب‌وهوا؛ قابل جابه‌جایی و با دو بار کلیک برای باز کردن تقویم.
+- ‏**ویجت:** در مک، ویجت‌های «امروز»، «تقویم ماه» و «اوقات شرعی» در بخش ویجت‌های مک (روی دسکتاپ راست‌کلیک ← ویرایش ویجت‌ها). در هر دو سیستم، تقویم ماه کوچک و شیشه‌ای، کارت امروز و کارت اوقات شرعی روی دسکتاپ، هر کدام با آب‌وهوا؛ قابل جابه‌جایی و با دو بار کلیک برای باز کردن تقویم.
 - ‏**آب‌وهوا:** دمای اکنون، ۲۴ ساعت آینده، پیش‌بینی ۱۶ روزه، کیفیت هوا و هشدار پیش از باران، برف یا طوفان از [Open-Meteo](https://open-meteo.com)، در کارت روز، کارت شناور و ویجت‌ها. فقط مختصات شهر فرستاده می‌شود و می‌توانید آن را خاموش کنید.
 - ‏**نمای هفته و شمارش معکوس:** یک هفته در یک نگاه، و شمارش روزهای مانده تا یادآورهایی که سنجاق می‌کنید.
 - ‏**همگام‌سازی:** یادآورها و یادداشت‌ها در پوشه‌ای که انتخاب می‌کنید (مثل iCloud Drive یا OneDrive) نگه داشته می‌شوند تا روی چند رایانه در دسترس باشند.
