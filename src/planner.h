@@ -1402,6 +1402,9 @@ static int general_page(unsigned mask,int y){
   else snprintf(note,sizeof(note),"در حال دریافت از Open-Meteo.com؛ فقط مختصات شهر فرستاده می‌شود.");
   Part *w=wrapped(MARGIN+INSET,y+4,CONTENT-2*INSET,note,CAPTION,MUTED);y+=w->bounds.h+8;}
  y+=8;
+#ifdef __APPLE__
+ {Part *w=wrapped(MARGIN+INSET,y,CONTENT-2*INSET,"ویجت‌های مک: روی دسکتاپ راست‌کلیک کنید، «ویرایش ویجت‌ها» را بزنید و «روزپاد» را پیدا کنید.",CAPTION,MUTED);y+=w->bounds.h+12;}   /* the widget gallery's widgets (mac/widgets) */
+#endif
  section(&y,"همگام‌سازی");
  card(box(MARGIN,y,CONTENT,ROW));
  switch_row(&y,SYNC_SWITCH,"یادآورها و یادداشت‌ها در فضای ابری",v->sync_on,true);
@@ -2215,5 +2218,54 @@ static void next_caption(unsigned mask,time_t now,char *out,size_t size){
  struct tm t=*localtime(&next_start);char buf[1340];long minutes=(long)((next_start-now+59)/60);
  snprintf(buf,sizeof(buf),"قرار بعدی ـ %s ـ %02d:%02d ـ %ld دقیقه دیگر",next_title,t.tm_hour,t.tm_min,minutes);
  persian_text(buf,out,size);
+}
+
+/* ---------- the macOS widgets ---------- */
+/* What the widgets in the macOS widget gallery show (mac/widgets), as JSON: three days from today
+   (dates, events, prayer times, weather) and the month of today and the next. The app writes it
+   into the widget extension's own folder; the widgets read it, and work out the plain dates
+   themselves when it is missing. */
+typedef struct {char *s;size_t n,w;} Json;
+static void jraw(Json *o,const char *t){size_t k=strlen(t);if(o->w+k<o->n){memcpy(o->s+o->w,t,k);o->w+=k;o->s[o->w]=0;}}
+static void jstr(Json *o,const char *t){   /* a quoted, escaped string */
+ jraw(o,"\"");for(const unsigned char *q=(const unsigned char*)t;*q;q++){char e[8];
+  if(*q=='"'||*q=='\\'){e[0]='\\';e[1]=(char)*q;e[2]=0;}else if(*q<0x20)snprintf(e,sizeof(e),"\\u%04x",*q);else{e[0]=(char)*q;e[1]=0;}jraw(o,e);}
+ jraw(o,"\"");}
+static void jkey(Json *o,const char *k,const char *v){jstr(o,k);jraw(o,":");jstr(o,v);}
+static void jnum(Json *o,const char *k,long long v){char b[48];jstr(o,k);snprintf(b,sizeof(b),":%lld",v);jraw(o,b);}
+static void jcolor(Json *o,const char *k,int light,int dark){char b[64];jstr(o,k);snprintf(b,sizeof(b),":[\"#%06x\",\"#%06x\"]",light&0xffffff,dark&0xffffff);jraw(o,b);}
+static long long day_start(int j){Date g=from_day(GREGORIAN,j);struct tm t={0};t.tm_year=g.y-1900;t.tm_mon=g.m-1;t.tm_mday=g.d;t.tm_isdst=-1;return (long long)mktime(&t);}
+static size_t widget_json(unsigned mask,char *out,size_t n){
+ Json o={out,n,0};out[0]=0;int now=today();Palette l=palette(false),d=palette(true);
+ jraw(&o,"{\"v\":1,");
+ jcolor(&o,"accent",l.accent,d.accent);jraw(&o,",");jcolor(&o,"red",l.red,d.red);jraw(&o,",");
+ jkey(&o,"city",current_city()->fa);jraw(&o,",\"days\":[");
+ for(int k=0;k<3;k++){int j=now+k;char buf[RP_TEXT],v[160],num[32];
+  if(k)jraw(&o,",");jraw(&o,"{");jnum(&o,"start",day_start(j));jraw(&o,",");
+  summary(j,mask&~(unsigned)FUN_ALL,buf);char weekday[64]="";sscanf(buf,"%63[^\n]",weekday);jkey(&o,"weekday",weekday);jraw(&o,",");
+  {char *sky=strstr(buf,"\n# آسمان");if(sky)*sky=0;}   /* events only, not the sky */
+  day_number(j,num);jkey(&o,"day",num);jraw(&o,",");
+  date_label(PERSIAN,j,0,v,sizeof(v));jkey(&o,"date",v);jraw(&o,",");
+  {const char *sp=strchr(v,' ');jkey(&o,"month",sp?sp+1:v);jraw(&o,",");}   /* "آذر ۱۴۰۵" */
+  date_label(GREGORIAN,j,0,v,sizeof(v));jkey(&o,"greg",v);jraw(&o,",");
+  date_label(HIJRI,j,0,v,sizeof(v));jkey(&o,"hijri",v);jraw(&o,",");
+  jnum(&o,"holiday",(mask&128)&&day_holiday(j)==1?1:(j+2)%7==6);jraw(&o,",\"events\":[");
+  {int e=0;for(char *line=strtok(buf,"\n");line;line=strtok(NULL,"\n"))if(!strncmp(line,"• ",strlen("• "))&&e<6){if(e++)jraw(&o,",");jstr(&o,line+strlen("• "));}}
+  jraw(&o,"],\"prayers\":[");
+  if(!planner.prayer_off){const int *ids;const char *const *names;prayer_rows(&ids,&names);time_t t[PRAYER_TIMES];day_prayers(j,t);
+   for(int q=0;q<6;q++){char a[32];city_clock_fa(t[ids[q]],a,sizeof(a));if(q)jraw(&o,",");jraw(&o,"{");jkey(&o,"name",names[q]);jraw(&o,",");jkey(&o,"time",a);jraw(&o,",");jnum(&o,"at",(long long)t[ids[q]]);jraw(&o,"}");}}
+  jraw(&o,"]");
+  {char temp[32],words[160];int code,day;if(weather_for(j,temp,sizeof(temp),words,sizeof(words),&code,&day)){
+    jraw(&o,",\"weather\":{");jkey(&o,"temp",temp);jraw(&o,",");jkey(&o,"words",words);jraw(&o,",");jnum(&o,"code",code);jraw(&o,",");jnum(&o,"day",day);jraw(&o,"}");}}
+  jraw(&o,"}");}
+ jraw(&o,"],\"months\":[");
+ for(int m=0;m<2;m++){Date t=from_day(PERSIAN,now);int y=t.y,mo=t.m+m;if(mo>12){mo=1;y++;}
+  int first=to_day(PERSIAN,(Date){y,mo,1});if(!first)break;int last=first;while(from_day(PERSIAN,last+1).m==mo)last++;
+  char title[160];date_label(PERSIAN,first,0,title,sizeof(title));const char *sp=strchr(title,' ');
+  if(m)jraw(&o,",");jraw(&o,"{");jkey(&o,"title",sp?sp+1:title);jraw(&o,",");jnum(&o,"offset",(first+2)%7);jraw(&o,",");jnum(&o,"start",day_start(first));jraw(&o,",\"days\":[");
+  for(int j=first;j<=last;j++){char num[32];day_number(j,num);if(j>first)jraw(&o,",");jraw(&o,"{");jkey(&o,"n",num);jraw(&o,",");
+   jnum(&o,"h",(mask&128)&&day_holiday(j)==1?1:(j+2)%7==6);jraw(&o,",");jnum(&o,"r",day_has_reminder(j)?1:0);jraw(&o,"}");}
+  jraw(&o,"]}");}
+ jraw(&o,"]}");return o.w;
 }
 #endif

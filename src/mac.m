@@ -444,6 +444,16 @@ static void sync_widget(void){
   for(NSView *v in widget_panels[k].contentView.subviews)v.needsDisplay=YES;
   [widget_panels[k] orderFront:nil];}
 }
+/* ---------- the widgets of the macOS widget gallery (mac/widgets) ---------- */
+/* What they show, written into the widget extension's own folder (it has no App Group, being signed
+   ad hoc). The folder is there once a widget has run; until then there is nothing to write. */
+static void write_widget_data(unsigned mask){
+ NSString *dir=[NSHomeDirectory() stringByAppendingPathComponent:@"Library/Containers/io.github.da3m0nz.RoozPod.Widgets/Data"];
+ BOOL folder=NO;if(![NSFileManager.defaultManager fileExistsAtPath:dir isDirectory:&folder]||!folder)return;
+ static char json[1<<17];size_t n=widget_json(mask,json,sizeof(json));
+ static NSData *written;NSData *data=[NSData dataWithBytes:json length:n];if([data isEqualToData:written])return;
+ if([data writeToFile:[dir stringByAppendingPathComponent:@"widget.json"] atomically:YES])written=data;
+}
 /* ---------- weather ---------- */
 /* The forecast from Open-Meteo; the answer is read on the main thread. */
 static BOOL weather_busy;
@@ -899,7 +909,7 @@ static void set_mask(unsigned value){
  {char text[160];bar_text(text,sizeof(text));   /* beside the icon: the second clock or the next prayer time */
   item.length=*text?NSVariableStatusItemLength:NSSquareStatusItemLength;item.button.title=*text?string(text):@"";item.button.imagePosition=*text?NSImageLeading:NSImageOnly;
   item.button.font=[NSFont monospacedDigitSystemFontOfSize:13 weight:NSFontWeightRegular];}
- display_preferences(mask);day_snapshot(mask,snapshot);
+ display_preferences(mask);day_snapshot(mask,snapshot);write_widget_data(mask);
  if(popover.shown)[self layoutBoard];
  hover.contentView.needsDisplay=YES;if(hover.visible)[self showHover];
 }
