@@ -47,6 +47,7 @@ if 'mac' in sys.argv:
     include(resources)
     Image.open(build/'icons/launcher.png').save(resources/'RoozPod.icns')
     version=define('RP_VERSION')
+    copyright=f"{define('RP_PUBLISHER')} © {define('RP_YEAR')}"   # read now: `header` is reused for the binary below
     with (app/'Contents/Info.plist').open('wb') as f:
         plistlib.dump(dict(CFBundleExecutable='RoozPod',CFBundleName='RoozPod',CFBundleDisplayName='روزپاد',CFBundleIdentifier='io.github.da3m0nz.RoozPod',CFBundleIconFile='RoozPod.icns',CFBundlePackageType='APPL',CFBundleVersion=version,CFBundleShortVersionString=version,NSHumanReadableCopyright=f"{define('RP_PUBLISHER')} © {define('RP_YEAR')}",LSMinimumSystemVersion='12.0',LSUIElement=True,NSHighResolutionCapable=True),f)
     binary=app/'Contents/MacOS/RoozPod'
@@ -70,7 +71,7 @@ if 'mac' in sys.argv:
     with (appex/'Contents/Info.plist').open('wb') as f:
         plistlib.dump(dict(CFBundleExecutable='RoozPodWidgets',CFBundleName='RoozPodWidgets',CFBundleDisplayName='روزپاد',CFBundleIdentifier='io.github.da3m0nz.RoozPod.Widgets',
             CFBundlePackageType='XPC!',CFBundleInfoDictionaryVersion='6.0',CFBundleVersion=version,CFBundleShortVersionString=version,CFBundleSupportedPlatforms=['MacOSX'],
-            LSMinimumSystemVersion='12.0',NSHumanReadableCopyright=f"{define('RP_PUBLISHER')} © {define('RP_YEAR')}",
+            LSMinimumSystemVersion='12.0',NSHumanReadableCopyright=copyright,
             NSExtension=dict(NSExtensionPointIdentifier='com.apple.widgetkit-extension')),f)
     subprocess.run(['codesign','--force','--sign','-','--entitlements',str(root/'mac/widgets/RoozPodWidgets.entitlements'),str(appex)],check=True)
     if 'RCODESIGN' in os.environ:subprocess.run([os.environ['RCODESIGN'],'sign',str(app)],check=True)
