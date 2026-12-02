@@ -4,7 +4,7 @@ rasterised once into src/ui_icons.h so the app draws them without an SVG library
     python3 tools/ui_icons.py        (needs Node with Playwright's Chromium, and Pillow)
 
 Each icon is kept as a 48 x 48 coverage mask (the 24-unit grid at twice its size) with
-a 1.75 stroke; the app tints it with the colour of the text around it."""
+a 2.5 stroke (a semibold weight); the app tints it with the colour of the text around it."""
 import json, os, re, subprocess, tempfile
 from pathlib import Path
 from PIL import Image
@@ -16,7 +16,7 @@ ICONS = [('GEAR', 'settings', 0), ('FORWARD', 'chevron-left', 0), ('BACKWARD', '
          ('STAR', 'sparkles', 0), ('CHECK', 'check', 0), ('BELL', 'bell', 0), ('BELL_ON', 'bell', 1),
          ('BOLD', 'bold', 0), ('UNDERLINE', 'underline', 0), ('STRIKE', 'strikethrough', 0), ('LIST', 'list', 2),
          ('CHECKLIST', 'list-checks', 2), ('LINK', 'link', 0), ('BOX', 'square', 0), ('BOX_ON', 'square-check', 0)]
-SIZE, STROKE = 48, 1.75
+SIZE, STROKE = 48, 2.5
 
 RENDER = r"""
 const {chromium} = require('playwright');
