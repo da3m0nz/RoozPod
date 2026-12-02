@@ -59,7 +59,7 @@ static void reminders_to_text(char *out,size_t n){
  size_t len=(size_t)snprintf(out,n,"%s\n",backup_header);
  for(int i=0;i<MAX_REMINDERS&&len<n;i++){const Reminder *r=&reminders[i];if(!r->title[0])continue;
   Date d=from_day(PERSIAN,r->day);
-  len+=(size_t)snprintf(out+len,n-len,"%04d/%02d/%02d\t%02d:%02d\t%d\t%d\t%s\n",d.y,d.m,d.d,r->minute/60,r->minute%60,r->repeat,r->lead>=0&&r->lead<=2?r->lead:0,r->title);}
+  len+=(size_t)snprintf(out+len,n-len,"%04d/%02d/%02d\t%02d:%02d\t%d\t%d\t%s\n",d.y,d.m,d.d,r->minute/60,r->minute%60,r->repeat,reminder_lead(r)|(r->lead&REMINDER_COUNTDOWN),r->title);}
 }
 /* Adds the reminders of a backup that are not already here; returns how many, or -1. */
 static int reminders_from_text(const char *text){
@@ -72,7 +72,7 @@ static int reminders_from_text(const char *text){
    if(sscanf(row,"%d/%d/%d\t%d:%d\t%d\t%d\t%n",&d.y,&d.m,&d.d,&h,&m,&repeat,&lead,&at)==7&&at&&row[at]){
     int day=to_day(PERSIAN,d);const char *title=row+at;
     bool known=false;for(int i=0;i<MAX_REMINDERS;i++)if(reminders[i].title[0]&&reminders[i].day==day&&reminders[i].minute==h*60+m&&!strcmp(reminders[i].title,title))known=true;
-    if(day&&h>=0&&h<24&&m>=0&&m<60&&repeat>=0&&repeat<5&&lead>=0&&lead<3&&strlen(title)<sizeof(reminders[0].title)&&!known)
+    if(day&&h>=0&&h<24&&m>=0&&m<60&&repeat>=0&&repeat<5&&lead>=0&&lead<=(2|REMINDER_COUNTDOWN)&&(lead&3)<3&&strlen(title)<sizeof(reminders[0].title)&&!known)
      for(int i=0;i<MAX_REMINDERS;i++)if(!reminders[i].title[0]){Reminder *r=&reminders[i];memset(r,0,sizeof(*r));
       r->day=day;r->minute=h*60+m;r->repeat=repeat;r->lead=lead;memcpy(r->title,title,strlen(title)+1);added++;break;}
    }}
@@ -88,7 +88,7 @@ static const char sync_header[]="RoozPod sync 1";
 static void sync_to_text(char *out,size_t n){
  size_t w=(size_t)snprintf(out,n,"%s\n",sync_header);
  for(int i=0;i<MAX_REMINDERS&&w<n;i++){const Reminder *r=&reminders[i];if(!r->title[0])continue;Date d=from_day(PERSIAN,r->day);
-  w+=(size_t)snprintf(out+w,n-w,"R\t%04d/%02d/%02d\t%02d:%02d\t%d\t%d\t%s\n",d.y,d.m,d.d,r->minute/60,r->minute%60,r->repeat,r->lead>=0&&r->lead<=2?r->lead:0,r->title);}
+  w+=(size_t)snprintf(out+w,n-w,"R\t%04d/%02d/%02d\t%02d:%02d\t%d\t%d\t%s\n",d.y,d.m,d.d,r->minute/60,r->minute%60,r->repeat,reminder_lead(r)|(r->lead&REMINDER_COUNTDOWN),r->title);}
  for(int i=0;i<MAX_MEMOS&&w<n;i++){const Memo *m=&memos[i];if(!m->text[0])continue;
   Date d=memo_day[i]?from_day(PERSIAN,memo_day[i]):(Date){0,0,0};
   w+=(size_t)snprintf(out+w,n-w,"N\t%d\t%d\t%04d/%02d/%02d\t",m->color,m->pinned,d.y,d.m,d.d);
@@ -105,7 +105,7 @@ static bool sync_from_text(const char *text){
   const char *end=strchr(line,'\n');size_t len=end?(size_t)(end-line):strlen(line);static char row[MEMO_TEXT*2+64];if(len>=sizeof(row))continue;memcpy(row,line,len);row[len]=0;if(len&&row[len-1]=='\r')row[len-1]=0;
   Date d;int a,b,c,e,at=0;
   if(row[0]=='R'&&nr<MAX_REMINDERS&&sscanf(row,"R\t%d/%d/%d\t%d:%d\t%d\t%d\t%n",&d.y,&d.m,&d.d,&a,&b,&c,&e,&at)==7&&at&&row[at]&&strlen(row+at)<sizeof(rs[0].title)){
-   Reminder *r=&rs[nr];r->day=to_day(PERSIAN,d);r->minute=a*60+b;r->repeat=c>=0&&c<5?c:0;r->lead=e>=0&&e<3?e:0;snprintf(r->title,sizeof(r->title),"%s",row+at);if(r->day)nr++;}
+   Reminder *r=&rs[nr];r->day=to_day(PERSIAN,d);r->minute=a*60+b;r->repeat=c>=0&&c<5?c:0;r->lead=e>=0&&e<=(2|REMINDER_COUNTDOWN)&&(e&3)<3?e:0;snprintf(r->title,sizeof(r->title),"%s",row+at);if(r->day)nr++;}
   else if(row[0]=='N'&&nm<MAX_MEMOS&&sscanf(row,"N\t%d\t%d\t%d/%d/%d\t%n",&a,&b,&d.y,&d.m,&d.d,&at)==5&&at){
    Memo *m=&ms[nm];m->color=a&3;m->pinned=b?1:0;size_t w=0;
    for(const char *q=row+at;*q&&w+1<sizeof(m->text);q++){if(*q=='\\'&&q[1]){q++;m->text[w++]=*q=='n'?'\n':*q=='t'?'\t':*q;}else m->text[w++]=*q;}
@@ -320,6 +320,10 @@ static void planner_action(Platform p,int id,unsigned mask){
  else if(id>=MODE_FIRST&&id<MODE_FIRST+3){v->diff_mode=id-MODE_FIRST;if(v->diff_mode&&!v->conv_day2)v->conv_day2=today();}
  else if(id>=MODE2_FIRST&&id<MODE2_FIRST+4){v->diff_mode=id-MODE2_FIRST;if(v->diff_mode&&!v->conv_day2)v->conv_day2=today();}
  else if(id>=LEAD_FIRST&&id<LEAD_FIRST+3)v->lead=id-LEAD_FIRST;
+ else if(id>=COUNTDOWN_FIRST&&id<COUNTDOWN_FIRST+MAX_REMINDERS&&reminders[id-COUNTDOWN_FIRST].title[0]){   /* a reminder in «شمارش معکوس» or not */
+  Reminder *r=&reminders[id-COUNTDOWN_FIRST];r->lead^=REMINDER_COUNTDOWN;
+  if(!p.save()){r->lead^=REMINDER_COUNTDOWN;feedback("ذخیره انجام نشد.");}
+  else feedback(r->lead&REMINDER_COUNTDOWN?"به شمارش معکوس در «پیش رو» اضافه شد.":"از شمارش معکوس برداشته شد.");}
  else if(id==HOTKEY_SWITCH){v->no_hotkey=!v->no_hotkey;p.save();p.hotkey();}
  else if(id==EXPORT_NOTES){
   static char text[MAX_REMINDERS*400];reminders_to_text(text,sizeof(text));int r=p.export_text(text);
@@ -364,7 +368,7 @@ static void planner_tick(Platform p,unsigned mask,time_t now){
  {char title[160],detail[300];if(t.tm_hour>=7&&weather_alert(title,sizeof(title),detail,sizeof(detail)))p.notify("آب‌وهوا",title,detail,0);}   /* from 7 a.m., once a day */
  if(snoozed.at&&now>=snoozed.at){snoozed.at=0;p.notify("یادآور",snoozed.title,snoozed.detail,1);}
  /* Early alerts: an hour or a day before; within the first half hour of that moment. */
- for(int i=0;i<MAX_REMINDERS;i++){Reminder *r=&reminders[i];int lead=r->lead>=0&&r->lead<=2?r->lead:0;if(!lead)continue;
+ for(int i=0;i<MAX_REMINDERS;i++){Reminder *r=&reminders[i];int lead=reminder_lead(r);if(!lead)continue;
   int before=lead==1?60:1440;long now_m=(long)j*1440+minute;
   for(int o=j;o<=j+1;o++){long at=(long)o*1440+r->minute;
    if(reminder_matches(r,o)&&r->lead_last!=o&&now_m>=at-before&&now_m<at-before+30&&now_m<at){

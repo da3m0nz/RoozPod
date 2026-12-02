@@ -535,10 +535,10 @@ static void icon(Canvas *c,int kind,int cx,int cy,int rgb,int background){
   /* A four-pointed sparkle with curved sides. */
   for(int dy=-11;dy<=11;dy++){float t=1-fabsf((float)dy)/11;int w=(int)(11*t*t*t+.5f);if(w<1)w=1;fill(c,box(cx-w,cy+dy,2*w,1),0,rgb);}
  }else if(kind==ICON_BELL||kind==ICON_BELL_ON){   /* a bell: outlined, or filled when a reminder is set */
-  int top=cy-7,bottom=cy+4;
-  if(kind==ICON_BELL_ON){fill(c,box(cx-5,top,10,bottom-top),5,rgb);fill(c,box(cx-7,bottom-3,14,3),1,rgb);}
-  else{for(int k=0;k<2;k++)rim(c,box(cx-5+k,top+k,10-2*k,bottom-top+2-2*k),5-k,rgb);fill(c,box(cx-7,bottom,14,2),1,rgb);}
-  circle(c,cx,bottom+4,2,rgb);fill(c,box(cx-1,top-3,2,3),1,rgb);
+  int top=cy-5,bottom=cy+3;   /* small, about the height of the text beside it */
+  if(kind==ICON_BELL_ON){fill(c,box(cx-4,top,8,bottom-top),4,rgb);fill(c,box(cx-5,bottom-2,10,2),1,rgb);}
+  else{rim(c,box(cx-4,top,8,bottom-top+2),4,rgb);fill(c,box(cx-5,bottom,10,1),0,rgb);}
+  fill(c,box(cx-1,bottom+2,3,2),1,rgb);fill(c,box(cx-1,top-2,2,2),1,rgb);
  }else if(kind==ICON_CHECK){
   stroke(c,cx-8,cy,cx-2,cy+6,rgb,3);stroke(c,cx-2,cy+6,cx+9,cy-6,rgb,3);
  }

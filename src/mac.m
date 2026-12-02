@@ -296,19 +296,19 @@ static NSParagraphStyle *note_paragraph(const char *text){
  ps.alignment=ltr?NSTextAlignmentLeft:NSTextAlignmentRight;ps.baseWritingDirection=ltr?NSWritingDirectionLeftToRight:NSWritingDirectionRightToLeft;return ps;
 }
 static NSAttributedString *note_attributed(const char *markup,int ink){
- static char plain[MEMO_TEXT];static NoteRun runs[MAX_NOTE_RUNS];int n=note_runs(markup,plain,sizeof(plain),runs,MAX_NOTE_RUNS);
+ static char plain[MEMO_TEXT];static NoteRun runs[MAX_NOTE_RUNS];int n=note_runs(markup,plain,sizeof(plain),runs,MAX_NOTE_RUNS);boxes_shown(plain);
  NSMutableAttributedString *a=[[NSMutableAttributedString alloc] initWithString:string(plain) attributes:@{NSFontAttributeName:face(memo_size,NO),NSForegroundColorAttributeName:color(ink),NSParagraphStyleAttributeName:note_paragraph(plain)}];
  for(int k=0;k<n;k++){NSUInteger from=utf16_at(plain,runs[k].a),to=utf16_at(plain,runs[k].b);if(to<=from||to>a.length)continue;NSRange r=NSMakeRange(from,to-from);
   if(runs[k].style&RICH_BOLD)[a addAttribute:NSFontAttributeName value:face(memo_size,YES) range:r];
   if(runs[k].style&RICH_UNDER)[a addAttribute:NSUnderlineStyleAttributeName value:@(NSUnderlineStyleSingle) range:r];
   if(runs[k].style&RICH_STRIKE)[a addAttribute:NSStrikethroughStyleAttributeName value:@(NSUnderlineStyleSingle) range:r];
-  if(runs[k].style&RICH_LINK){NSURL *u=[NSURL URLWithString:string(strncmp(runs[k].url,"www.",4)?runs[k].url:[NSString stringWithFormat:@"https://%s",runs[k].url].UTF8String)];if(u)[a addAttribute:NSLinkAttributeName value:u range:r];}}
+  if(runs[k].style&RICH_LINK){NSURL *u=[NSURL URLWithString:string(strncmp(runs[k].url,"www.",4)?runs[k].url:[NSString stringWithFormat:@"https://%s",runs[k].url].UTF8String)];if(u){[a addAttribute:NSLinkAttributeName value:u range:r];[a addAttribute:NSForegroundColorAttributeName value:NSColor.linkColor range:r];}}}
  return a;
 }
 static BOOL bold_font(NSFont *f){return f&&([f.fontName isEqualToString:face(memo_size,YES).fontName]||([NSFontManager.sharedFontManager traitsOfFont:f]&NSBoldFontMask));}
 /* The editor read back as a note with marks. */
 static void note_store(NSTextView *t,char *out,size_t cap){
- NSAttributedString *a=t.attributedString;NSString *s=a.string;const char *plain=s.UTF8String?:"";
+ NSAttributedString *a=t.attributedString;NSString *s=a.string;static char plain[MEMO_TEXT*2];snprintf(plain,sizeof(plain),"%s",s.UTF8String?:"");
  static NoteRun runs[MAX_NOTE_RUNS];__block int n=0;
  [a enumerateAttributesInRange:NSMakeRange(0,s.length) options:0 usingBlock:^(NSDictionary *at,NSRange r,BOOL *stop){
   int style=(bold_font(at[NSFontAttributeName])?RICH_BOLD:0)|([at[NSUnderlineStyleAttributeName] integerValue]?RICH_UNDER:0)|([at[NSStrikethroughStyleAttributeName] integerValue]?RICH_STRIKE:0);
@@ -319,7 +319,7 @@ static void note_store(NSTextView *t,char *out,size_t cap){
   NoteRun *last=n?&runs[n-1]:NULL;
   if(last&&last->b==from&&last->style==style&&(!url||!strcmp(last->url,url.UTF8String?:""))){last->b=to;return;}
   runs[n].a=from;runs[n].b=to;runs[n].style=style;snprintf(runs[n].url,sizeof(runs[0].url),"%s",url?url.UTF8String?:"":"");n++;}];
- note_markup(plain,runs,n,out,cap);
+ boxes_stored(plain);note_markup(plain,runs,n,out,cap);
 }
 /* Sets the note's direction when its first letter changes script. */
 static void note_direction(NSTextView *t){
@@ -342,12 +342,12 @@ static void format_memo(int kind){
   else{NSMutableDictionary *typing=t.typingAttributes.mutableCopy;typing[key]=value;t.typingAttributes=typing;}
  }
  else if(kind<5){   /* "- " or "[ ] " at the start of each selected line, or taken away */
-  NSString *prefix=kind==3?@"- ":@"[ ] ";NSRange lines=[s paragraphRangeForRange:r];
+  NSString *prefix=kind==3?@"- ":@"\u2610 ";NSRange lines=[s paragraphRangeForRange:r];
   NSMutableArray *starts=[NSMutableArray array];
   for(NSUInteger i=lines.location;i<NSMaxRange(lines)||i==lines.location;){[starts addObject:@(i)];NSRange p=[s paragraphRangeForRange:NSMakeRange(i,0)];if(NSMaxRange(p)<=i)break;i=NSMaxRange(p);if(i>=s.length)break;}
   [ts beginEditing];NSInteger shift=0;
   for(NSNumber *k in starts.reverseObjectEnumerator){NSUInteger at=k.unsignedIntegerValue;NSString *rest=[ts.string substringFromIndex:at];
-   NSString *had=[rest hasPrefix:prefix]?prefix:(kind==4&&([rest hasPrefix:@"[x] "]||[rest hasPrefix:@"[X] "]))?@"[x] ":nil;
+   NSString *had=[rest hasPrefix:prefix]?prefix:(kind==4&&[rest hasPrefix:@"\u2611 "])?@"\u2611 ":nil;
    if(had){[ts replaceCharactersInRange:NSMakeRange(at,had.length) withString:@""];shift-=(NSInteger)had.length;}
    else{[ts replaceCharactersInRange:NSMakeRange(at,0) withAttributedString:[[NSAttributedString alloc] initWithString:prefix attributes:@{NSFontAttributeName:face(memo_size,NO),NSForegroundColorAttributeName:t.textColor?:NSColor.textColor}]];shift+=(NSInteger)prefix.length;}}
   [ts endEditing];
@@ -356,12 +356,37 @@ static void format_memo(int kind){
  else if(kind==5)link_words=r;
  else if(kind==6&&link_words.length&&NSMaxRange(link_words)<=ts.length){
   NSString *u=string(draft_link);if(!strncmp(draft_link,"www.",4))u=[@"https://" stringByAppendingString:u];
-  NSURL *url=[NSURL URLWithString:u];if(url){[ts beginEditing];[ts addAttribute:NSLinkAttributeName value:url range:link_words];[ts endEditing];}
-  NSMutableDictionary *typing=t.typingAttributes.mutableCopy;[typing removeObjectForKey:NSLinkAttributeName];t.typingAttributes=typing;
+  NSURL *url=[NSURL URLWithString:u];if(url){[ts beginEditing];[ts addAttribute:NSLinkAttributeName value:url range:link_words];[ts addAttribute:NSForegroundColorAttributeName value:NSColor.linkColor range:link_words];[ts endEditing];}
+  NSMutableDictionary *typing=t.typingAttributes.mutableCopy;[typing removeObjectForKey:NSLinkAttributeName];typing[NSForegroundColorAttributeName]=t.textColor?:NSColor.textColor;t.typingAttributes=typing;
   t.selectedRange=NSMakeRange(NSMaxRange(link_words),0);
  }
  note_store(t,draft_memo,sizeof(draft_memo));[t.window makeFirstResponder:t];
 }
+/* The note editor: a click on a checklist's box ticks it; Return continues a list or checklist,
+   and Return on an empty item ends it. */
+@interface MemoTextView:NSTextView
+@end
+@implementation MemoTextView
+-(void)replace:(NSRange)r with:(NSString*)x{if([self shouldChangeTextInRange:r replacementString:x]){[self.textStorage replaceCharactersInRange:r withString:x];[self didChangeText];}}
+-(void)mouseDown:(NSEvent*)e{
+ NSPoint pt=[self convertPoint:e.locationInWindow fromView:nil];NSPoint o=self.textContainerOrigin;pt.x-=o.x;pt.y-=o.y;
+ NSLayoutManager *lm=self.layoutManager;NSString *s=self.string;
+ if(s.length&&lm){NSUInteger g=[lm glyphIndexForPoint:pt inTextContainer:self.textContainer fractionOfDistanceThroughGlyph:NULL];NSUInteger i=[lm characterIndexForGlyphAtIndex:g];
+  if(i<s.length){unichar c=[s characterAtIndex:i];
+   NSRect box=[lm boundingRectForGlyphRange:NSMakeRange(g,1) inTextContainer:self.textContainer];
+   if((c==0x2610||c==0x2611)&&(i==0||[s characterAtIndex:i-1]=='\n')&&NSPointInRect(pt,NSInsetRect(box,-4,-4))){
+    [self replace:NSMakeRange(i,1) with:c==0x2610?@"☑":@"☐"];return;}}}
+ [super mouseDown:e];
+}
+-(void)insertNewline:(id)sender{
+ NSString *s=self.string;NSRange sel=self.selectedRange;NSRange p=[s paragraphRangeForRange:NSMakeRange(sel.location,0)];
+ NSString *line=[s substringWithRange:p];if([line hasSuffix:@"\n"])line=[line substringToIndex:line.length-1];
+ NSString *prefix=[line hasPrefix:@"- "]?@"- ":([line hasPrefix:@"☐ "]||[line hasPrefix:@"☑ "])?@"☐ ":nil;
+ if(!prefix||sel.location<p.location+2){[super insertNewline:sender];return;}
+ if(line.length<=2){[self replace:NSMakeRange(p.location,line.length) with:@""];return;}   /* an empty item: the list ends */
+ [self insertText:[@"\n" stringByAppendingString:prefix] replacementRange:sel];
+}
+@end
 /* «بررسی الان», and «نصب»: the new installer package, downloaded to Downloads with its progress, then opened. */
 static void check_update_now(void){[(id)NSApp.delegate performSelector:NSSelectorFromString(@"checkReleaseNow")];}
 static void install_update(void){
@@ -593,6 +618,11 @@ static const int field_ids[]={QUERY_FIELD,TITLE_FIELD,CLOCK_FIELD,DATE_FIELD,FEE
 }
 -(BOOL)performKeyEquivalent:(NSEvent*)e{   /* ⌘1…6, ⌘, ⌘F ⌘T ⌘N */
  if((e.modifierFlags&NSEventModifierFlagCommand)&&!(e.modifierFlags&(NSEventModifierFlagOption|NSEventModifierFlagControl))&&e.charactersIgnoringModifiers.length){
+  /* A menu bar app has no Edit menu, so the text editing keys are sent here: ⌘A ⌘C ⌘V ⌘X ⌘Z ⇧⌘Z. */
+  if([self.window.firstResponder isKindOfClass:NSText.class]){
+   unichar c=[e.charactersIgnoringModifiers.lowercaseString characterAtIndex:0];BOOL shift=(e.modifierFlags&NSEventModifierFlagShift)!=0;
+   SEL action=c=='a'?@selector(selectAll:):c=='c'?@selector(copy:):c=='v'?@selector(paste:):c=='x'?@selector(cut:):c=='z'?(shift?@selector(redo:):@selector(undo:)):NULL;
+   if(action&&[NSApp sendAction:action to:nil from:self])return YES;}
   int id=shortcut_action([e.charactersIgnoringModifiers characterAtIndex:0]);if(id){[self.controller perform:id];return YES;}}
  return [super performKeyEquivalent:e];
 }
@@ -671,7 +701,7 @@ static void set_mask(unsigned value){
   if(!fields[i]){
    if(a->flags&1){
     NSScrollView *scroll=[[NSScrollView alloc] initWithFrame:frame(a->bounds)];scroll.hasVerticalScroller=YES;scroll.drawsBackground=NO;scroll.borderType=NSNoBorder;
-    NSTextView *text=[[NSTextView alloc] initWithFrame:scroll.bounds];text.richText=a->id==MEMO_FIELD;text.importsGraphics=NO;text.automaticQuoteSubstitutionEnabled=NO;text.automaticLinkDetectionEnabled=NO;
+    NSTextView *text=[[(a->id==MEMO_FIELD?MemoTextView.class:NSTextView.class) alloc] initWithFrame:scroll.bounds];text.richText=a->id==MEMO_FIELD;text.importsGraphics=NO;text.automaticQuoteSubstitutionEnabled=NO;text.automaticLinkDetectionEnabled=NO;text.allowsUndo=YES;text.linkTextAttributes=@{NSForegroundColorAttributeName:NSColor.linkColor,NSUnderlineStyleAttributeName:@(NSUnderlineStyleSingle),NSCursorAttributeName:NSCursor.pointingHandCursor};
     text.drawsBackground=NO;text.font=face(a->size,NO);text.delegate=board;text.autoresizingMask=NSViewWidthSizable;
     if(a->id==MEMO_FIELD){memo_size=a->size;[text.textStorage setAttributedString:note_attributed(value?value:"",p.ink)];}else text.string=string(value?value:"");
     if(a->id==MEMO_FIELD){text.alignment=NSTextAlignmentRight;text.baseWritingDirection=NSWritingDirectionRightToLeft;
@@ -694,10 +724,14 @@ static void set_mask(unsigned value){
    else ((NSTextView*)((NSScrollView*)fields[i]).documentView).string=string(value?value:"");
   }
   {Box b=on_screen((int)(a-planner.parts));   /* follows the scroll; hidden under the tabs */
-   fields[i].frame=frame(b);fields[i].hidden=(planner.fixed&&planner.scroll>0&&b.y<BAR_HEIGHT)||b.y+b.h>planner.height;}
+   NSRect r=frame(b);
+   if([fields[i] isKindOfClass:NSTextField.class]){   /* a text field draws its line at the top: give it one line's height, centred in its box */
+    CGFloat lh=ceil([((NSTextField*)fields[i]).cell cellSize].height);if(lh>0){r.origin.y+=floor((r.size.height-lh)/2);r.size.height=lh;}}
+   fields[i].frame=r;fields[i].hidden=(planner.fixed&&planner.scroll>0&&b.y<BAR_HEIGHT)||b.y+b.h>planner.height;}
   if([fields[i] isKindOfClass:NSTextField.class])((NSTextField*)fields[i]).textColor=color(p.ink);
   else{NSTextView *t=((NSScrollView*)fields[i]).documentView;
-   if(a->id==MEMO_FIELD){if(t.string.length)[t.textStorage addAttribute:NSForegroundColorAttributeName value:color(p.ink) range:NSMakeRange(0,t.string.length)];
+   if(a->id==MEMO_FIELD){if(t.string.length){NSTextStorage *ts=t.textStorage;[ts addAttribute:NSForegroundColorAttributeName value:color(p.ink) range:NSMakeRange(0,t.string.length)];
+     [ts enumerateAttribute:NSLinkAttributeName inRange:NSMakeRange(0,ts.length) options:0 usingBlock:^(id v,NSRange r,BOOL *stop){if(v)[ts addAttribute:NSForegroundColorAttributeName value:NSColor.linkColor range:r];}];}   /* links stay blue */
     NSMutableDictionary *typing=t.typingAttributes.mutableCopy;typing[NSForegroundColorAttributeName]=color(p.ink);t.typingAttributes=typing;}
    else t.textColor=color(p.ink);}
  }
@@ -737,6 +771,7 @@ static void set_mask(unsigned value){
  }
  [self applyAppearance];[self layoutBoard];[self applyOpacity];
  if(planner.page!=page){board.hover=-1;[self focusFirstField];}
+ if(action>=BAR_FIRST&&action<BAR_FIRST+3)[self refresh:YES];   /* the menu bar text, now */
 }
 -(void)applyOpacity{board.window.alphaValue=opacity_step(planner.board_alpha)/255.0;}
 -(void)openBoard:(int)page{
@@ -785,7 +820,7 @@ static void set_mask(unsigned value){
  {__block NSTimer *away;   /* 90 seconds in another app: the calendar closes itself */
   [NSNotificationCenter.defaultCenter addObserverForName:NSApplicationDidResignActiveNotification object:nil queue:nil usingBlock:^(NSNotification *n){
    [away invalidate];away=nil;if(!self->popover.shown||planner.close_outside)return;
-   away=[NSTimer scheduledTimerWithTimeInterval:90 repeats:NO block:^(NSTimer *t){away=nil;if(!NSApp.active)[self->popover performClose:nil];}];}];
+   away=[NSTimer scheduledTimerWithTimeInterval:90 repeats:NO block:^(NSTimer *t){away=nil;if(!NSApp.active&&self->popover.shown){[self->popover performClose:nil];idle_reset();}}];}];
   [NSNotificationCenter.defaultCenter addObserverForName:NSApplicationDidBecomeActiveNotification object:nil queue:nil usingBlock:^(NSNotification *n){[away invalidate];away=nil;}];}
 
  item=[NSStatusBar.systemStatusBar statusItemWithLength:NSSquareStatusItemLength];
