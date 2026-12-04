@@ -207,7 +207,7 @@ void entertainment_counts(int j,unsigned mask,char *out,size_t n){
  for(int i=0;i<release_count;i++){const Release &r=releases[i];if(r.day==j&&(mask&(FUN_GAMES<<r.cat)))count[r.cat<4?r.cat:4]++;}
  static const char *units[5]={"بازی","فیلم","سریال","آلبوم","رویداد"};
  char raw[200]="";size_t w=0;
- for(int k=0;k<5;k++)if(count[k]){int len=snprintf(raw+w,sizeof(raw)-w,"%s%d %s",w?" ـ ":"",count[k],units[k]);if(len>0&&w+(size_t)len<sizeof(raw))w+=(size_t)len;}
+ for(int k=0;k<5;k++)if(count[k]){int len=snprintf(raw+w,sizeof(raw)-w,"%s%d %s",w?"، ":"",count[k],units[k]);if(len>0&&w+(size_t)len<sizeof(raw))w+=(size_t)len;}
  persian_text(raw,out,n);
 }
 /* Case-insensitive for Latin letters: titles are in their original language. */

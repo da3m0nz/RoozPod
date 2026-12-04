@@ -541,17 +541,27 @@ static void update_caret(void){
  planner.caret_byte=b?WideCharToMultiByte(CP_UTF8,0,text,(int)b,NULL,0,NULL,NULL):0;
  planner.caret_on=true;SetTimer(board,3,CARET_BLINK_MS,NULL);InvalidateRect(board,NULL,FALSE);
 }
-static bool memo_newline(HWND f);static bool memo_click(HWND f,LPARAM lp);
+static bool memo_newline(HWND f);static bool memo_click(HWND f,LPARAM lp);static void memo_state(HWND f);static void board_layout(void);
+/* Ctrl+Backspace in a one-line field: the word before the cursor goes (a rich editor does this itself). */
+static void delete_word(HWND f){
+ static wchar_t t[512];int n=GetWindowTextW(f,t,512);DWORD a=0,b=0;SendMessageW(f,EM_GETSEL,(WPARAM)&a,(LPARAM)&b);
+ if(a==b){int k=(int)a;if(k>n)k=n;while(k>0&&t[k-1]==L' ')k--;while(k>0&&t[k-1]!=L' ')k--;a=(DWORD)k;}
+ SendMessageW(f,EM_SETSEL,a,b);SendMessageW(f,EM_REPLACESEL,TRUE,(LPARAM)L"");
+}
 static bool skip_return;   /* the Return a list item already handled */
 static LRESULT CALLBACK field_proc(HWND w,UINT msg,WPARAM wp,LPARAM lp){
  if(msg==WM_LBUTTONDOWN){int slot=-1;for(int i=0;i<FIELD_COUNT;i++)if(fields[i]==w)slot=i;
   if(slot>=0&&field_ids[slot]==MEMO_FIELD&&GetPropW(w,L"RoozPodRich")&&memo_click(w,lp)){read_field(slot);return 0;}}   /* a checklist's box, ticked */
  if(msg==WM_CHAR&&wp==L'\r'&&skip_return){skip_return=false;return 0;}
+ if(msg==WM_CHAR&&wp==0x7f)return 0;   /* Ctrl+Backspace types this; the key itself is handled below */
+ if(msg==WM_KEYUP||msg==WM_LBUTTONUP){int slot=-1;for(int i=0;i<FIELD_COUNT;i++)if(fields[i]==w)slot=i;   /* the format buttons follow the cursor */
+  if(slot>=0&&field_ids[slot]==MEMO_FIELD&&GetPropW(w,L"RoozPodRich")){LRESULT r=CallWindowProcW((WNDPROC)GetPropW(w,L"RoozPodProc")?(WNDPROC)GetPropW(w,L"RoozPodProc"):edit_proc,w,msg,wp,lp);memo_state(w);return r;}}
  if(msg==WM_KEYDOWN){
   int slot=-1;for(int i=0;i<FIELD_COUNT;i++)if(fields[i]==w)slot=i;
   if(wp==VK_RETURN&&slot>=0&&field_ids[slot]==MEMO_FIELD&&GetPropW(w,L"RoozPodRich")&&GetKeyState(VK_SHIFT)>=0&&memo_newline(w)){skip_return=true;read_field(slot);return 0;}
   if(wp==VK_ESCAPE){ShowWindow(board,SW_HIDE);return 0;}
   if(wp=='A'&&GetKeyState(VK_CONTROL)<0&&GetKeyState(VK_MENU)>=0){SendMessageW(w,EM_SETSEL,0,-1);update_caret();return 0;}   /* Ctrl+A selects everything */
+  if(wp==VK_BACK&&GetKeyState(VK_CONTROL)<0&&!GetPropW(w,L"RoozPodRich")){delete_word(w);return 0;}   /* the change is read on EN_CHANGE */
   if(wp==VK_RETURN&&slot>=0&&!multi_line(field_ids[slot])){int id=planner_default_action();if(id)perform(id);return 0;}
   if(wp==VK_TAB){for(int k=1;k<=FIELD_COUNT;k++){int n=(slot+(GetKeyState(VK_SHIFT)<0?FIELD_COUNT-k:k))%FIELD_COUNT;if(fields[n]){SetFocus(fields[n]);SendMessageW(fields[n],EM_SETSEL,0,-1);break;}}return 0;}
  }
@@ -648,28 +658,36 @@ static void rich_direction(HWND f,bool force){
  PARAFORMAT2 pf={0};pf.cbSize=sizeof(pf);pf.dwMask=PFM_ALIGNMENT|PFM_RTLPARA;pf.wAlignment=want==1?PFA_LEFT:PFA_RIGHT;pf.wEffects=want==1?0:PFE_RTLPARA;
  bool was=syncing;syncing=true;rich_select(f,0,-1);SendMessageW(f,EM_SETPARAFORMAT,0,(LPARAM)&pf);SendMessageW(f,EM_EXSETSEL,0,(LPARAM)&keep);syncing=was;
 }
+/* The checklist boxes in a font that has them (Vazirmatn has not). */
+static void rich_boxes(HWND f){
+ static wchar_t w[MEMO_TEXT*2];int len=rich_text_of(f,w,MEMO_TEXT*2);bool was=syncing;syncing=true;CHARRANGE keep;SendMessageW(f,EM_EXGETSEL,0,(LPARAM)&keep);bool moved=false;
+ for(int i=0;i<len;i++)if((w[i]==0x2610||w[i]==0x2611)&&(i==0||w[i-1]==L'\r')){
+  CHARFORMAT2W cf={0};cf.cbSize=sizeof(cf);cf.dwMask=CFM_FACE;memcpy(cf.szFaceName,L"Segoe UI Symbol",sizeof(L"Segoe UI Symbol"));rich_select(f,i,i+1);SendMessageW(f,EM_SETCHARFORMAT,SCF_SELECTION,(LPARAM)&cf);moved=true;}
+ if(moved)SendMessageW(f,EM_EXSETSEL,0,(LPARAM)&keep);syncing=was;
+}
 static void rich_load(HWND f,const char *markup){
  static char plain[MEMO_TEXT];static NoteRun runs[MAX_NOTE_RUNS];int n=note_runs(markup,plain,sizeof(plain),runs,MAX_NOTE_RUNS);
  boxes_shown(plain);static wchar_t w[MEMO_TEXT*2];wide(plain,w,MEMO_TEXT*2);for(wchar_t *q=w;*q;q++)if(*q==L'\n')*q=L'\r';
+ for(wchar_t *q=w;*q;q++)if((q==w||q[-1]==L'\r')&&q[0]==L'-'&&q[1]==L' ')q[0]=0x2022;   /* a list shows bullets: "- " and "• " are both two units */
  bool was=syncing;syncing=true;
  SETTEXTEX st={ST_DEFAULT,1200};SendMessageW(f,EM_SETTEXTEX,(WPARAM)&st,(LPARAM)w);
- rich_select(f,0,-1);rich_effects(f,CFM_BOLD|CFM_UNDERLINE|CFM_STRIKEOUT|CFM_LINK,0);
+ rich_select(f,0,-1);rich_effects(f,CFM_BOLD|CFM_ITALIC|CFM_UNDERLINE|CFM_STRIKEOUT|CFM_LINK,0);
  rich_link_count=0;
  for(int k=0;k<n;k++){int a=units_of(plain,runs[k].a),b=units_of(plain,runs[k].b);rich_select(f,a,b);
-  DWORD e=(runs[k].style&RICH_BOLD?CFE_BOLD:0)|(runs[k].style&RICH_UNDER?CFE_UNDERLINE:0)|(runs[k].style&RICH_STRIKE?CFE_STRIKEOUT:0)|(runs[k].style&RICH_LINK?CFE_LINK:0);
-  rich_effects(f,CFM_BOLD|CFM_UNDERLINE|CFM_STRIKEOUT|CFM_LINK,e);
+  DWORD e=(runs[k].style&RICH_BOLD?CFE_BOLD:0)|(runs[k].style&RICH_ITALIC?CFE_ITALIC:0)|(runs[k].style&RICH_UNDER?CFE_UNDERLINE:0)|(runs[k].style&RICH_STRIKE?CFE_STRIKEOUT:0)|(runs[k].style&RICH_LINK?CFE_LINK:0);
+  rich_effects(f,CFM_BOLD|CFM_ITALIC|CFM_UNDERLINE|CFM_STRIKEOUT|CFM_LINK,e);
   if((runs[k].style&RICH_LINK)&&rich_link_count<64){int len=b-a<159?b-a:159;memcpy(rich_links[rich_link_count].words,w+a,len*sizeof(wchar_t));rich_links[rich_link_count].words[len]=0;
    snprintf(rich_links[rich_link_count].url,sizeof(rich_links[0].url),"%s",runs[k].url);rich_link_count++;}}
- int end=(int)wcslen(w);rich_select(f,end,end);rich_effects(f,CFM_BOLD|CFM_UNDERLINE|CFM_STRIKEOUT|CFM_LINK,0);
- rich_direction(f,true);syncing=was;
+ int end=(int)wcslen(w);rich_select(f,end,end);rich_effects(f,CFM_BOLD|CFM_ITALIC|CFM_UNDERLINE|CFM_STRIKEOUT|CFM_LINK,0);
+ rich_boxes(f);rich_direction(f,true);syncing=was;memo_state(f);
 }
 /* Reads the editor back as a note with marks: its runs of one style, found by halving ranges that are not all alike. */
 static void rich_runs(HWND f,const wchar_t *w,const int *off,int a,int b,NoteRun *runs,int *n){
  if(a>=b||*n>=MAX_NOTE_RUNS)return;
  rich_select(f,a,b);CHARFORMAT2W cf={0};cf.cbSize=sizeof(cf);SendMessageW(f,EM_GETCHARFORMAT,SCF_SELECTION,(LPARAM)&cf);
- DWORD all=CFM_BOLD|CFM_UNDERLINE|CFM_STRIKEOUT|CFM_LINK;
+ DWORD all=CFM_BOLD|CFM_ITALIC|CFM_UNDERLINE|CFM_STRIKEOUT|CFM_LINK;
  if((cf.dwMask&all)!=all&&b-a>1){int m=(a+b)/2;rich_runs(f,w,off,a,m,runs,n);rich_runs(f,w,off,m,b,runs,n);return;}
- int style=(cf.dwEffects&CFE_BOLD?RICH_BOLD:0)|(cf.dwEffects&CFE_UNDERLINE?RICH_UNDER:0)|(cf.dwEffects&CFE_STRIKEOUT?RICH_STRIKE:0);
+ int style=(cf.dwEffects&CFE_BOLD?RICH_BOLD:0)|(cf.dwEffects&CFE_ITALIC?RICH_ITALIC:0)|(cf.dwEffects&CFE_UNDERLINE?RICH_UNDER:0)|(cf.dwEffects&CFE_STRIKEOUT?RICH_STRIKE:0);
  const char *url=NULL;
  if(cf.dwEffects&CFE_LINK){   /* a link made here: its address by its words (a bare address needs no mark) */
   for(int k=0;k<rich_link_count&&!url;k++){int len=(int)wcslen(rich_links[k].words);
@@ -682,6 +700,7 @@ static void rich_runs(HWND f,const wchar_t *w,const int *off,int a,int b,NoteRun
 }
 static void rich_store(HWND f,char *out,size_t cap){
  static wchar_t w[MEMO_TEXT*2];int len=rich_text_of(f,w,MEMO_TEXT*2);
+ for(int i=0;i<len;i++)if((i==0||w[i-1]==L'\r')&&w[i]==0x2022&&w[i+1]==L' ')w[i]=L'-';   /* bullets are kept as "- " */
  static char plain[MEMO_TEXT*3];static int off[MEMO_TEXT*2+1];int bytes=0;
  for(int i=0;i<len;i++){off[i]=bytes;wchar_t c=w[i]==L'\r'?L'\n':w[i];
   if(c>=0xd800&&c<0xdc00&&i+1<len){char u[8];int k=WideCharToMultiByte(CP_UTF8,0,w+i,2,u,8,NULL,NULL);if(bytes+k<(int)sizeof(plain)-1){memcpy(plain+bytes,u,k);bytes+=k;}off[++i]=bytes;continue;}
@@ -690,8 +709,10 @@ static void rich_store(HWND f,char *out,size_t cap){
  static NoteRun runs[MAX_NOTE_RUNS];int n=0;
  bool was=syncing;syncing=true;SendMessageW(f,WM_SETREDRAW,FALSE,0);
  CHARRANGE keep;SendMessageW(f,EM_EXGETSEL,0,(LPARAM)&keep);POINT scroll;SendMessageW(f,EM_GETSCROLLPOS,0,(LPARAM)&scroll);
+ CHARFORMAT2W typing={0};typing.cbSize=sizeof(typing);if(keep.cpMin==keep.cpMax)SendMessageW(f,EM_GETCHARFORMAT,SCF_SELECTION,(LPARAM)&typing);   /* bold or not for what is typed next */
  rich_runs(f,w,off,0,len,runs,&n);
  SendMessageW(f,EM_EXSETSEL,0,(LPARAM)&keep);SendMessageW(f,EM_SETSCROLLPOS,0,(LPARAM)&scroll);
+ if(keep.cpMin==keep.cpMax){typing.dwMask&=CFM_BOLD|CFM_ITALIC|CFM_UNDERLINE|CFM_STRIKEOUT|CFM_LINK|CFM_FACE;SendMessageW(f,EM_SETCHARFORMAT,SCF_SELECTION,(LPARAM)&typing);}
  SendMessageW(f,WM_SETREDRAW,TRUE,0);syncing=was;
  boxes_stored(plain);note_markup(plain,runs,n,out,cap);
 }
@@ -702,12 +723,13 @@ static void format_memo(int kind){
  int slot=field_slot(MEMO_FIELD);HWND f=slot>=0?fields[slot]:NULL;if(!f)return;
  if(!GetPropW(f,L"RoozPodRich"))return;
  CHARRANGE sel;SendMessageW(f,EM_EXGETSEL,0,(LPARAM)&sel);
- if(kind<3){static const DWORD masks[]={CFM_BOLD,CFM_UNDERLINE,CFM_STRIKEOUT},effects[]={CFE_BOLD,CFE_UNDERLINE,CFE_STRIKEOUT};
+ if(kind<3||kind==7){static const DWORD masks[]={CFM_BOLD,CFM_UNDERLINE,CFM_STRIKEOUT,0,0,0,0,CFM_ITALIC},effects[]={CFE_BOLD,CFE_UNDERLINE,CFE_STRIKEOUT,0,0,0,0,CFE_ITALIC};
   CHARFORMAT2W cf={0};cf.cbSize=sizeof(cf);SendMessageW(f,EM_GETCHARFORMAT,SCF_SELECTION,(LPARAM)&cf);
-  bool on=(cf.dwMask&masks[kind])&&(cf.dwEffects&effects[kind]);rich_effects(f,masks[kind],on?0:effects[kind]);}
+  bool on=(cf.dwMask&masks[kind])&&(cf.dwEffects&effects[kind]);rich_effects(f,masks[kind],on?0:effects[kind]);
+  if(sel.cpMin==sel.cpMax){memo_state(f);SetFocus(f);return;}}   /* only what is typed next changes: nothing to read back, and reading would move the cursor and lose it */
  else if(kind<5){   /* "- " or "[ ] " at the start of each selected line, or taken away */
   static wchar_t w[MEMO_TEXT*2];int len=rich_text_of(f,w,MEMO_TEXT*2);
-  const wchar_t *prefix=kind==3?L"- ":L"\x2610 ";int pl=(int)wcslen(prefix);
+  const wchar_t *prefix=kind==3?L"\x2022 ":L"\x2610 ";int pl=(int)wcslen(prefix);
   int starts[400],ns=0;for(int i=0;i<=len&&ns<400;i++)if((i==0||w[i-1]==L'\r')&&i<=len)starts[ns++]=i;
   int shift=0;bool was=syncing;syncing=true;
   for(int k=ns-1;k>=0;k--){int s=starts[k],e=k+1<ns?starts[k+1]-1:len;   /* the lines the selection touches */
@@ -725,18 +747,19 @@ static void format_memo(int kind){
    snprintf(rich_links[rich_link_count].url,sizeof(rich_links[0].url),"%s",draft_link);rich_link_count++;}
   rich_select(f,link_words.cpMax,link_words.cpMax);rich_effects(f,CFM_LINK,0);   /* what is typed next is not part of the link */
  }
- read_field(slot);SetFocus(f);
+ if(kind==4)rich_boxes(f);
+ read_field(slot);memo_state(f);SetFocus(f);
 }
 /* Return in a list or checklist item starts the next item; on an empty item it ends the list. */
 static bool memo_newline(HWND f){
  static wchar_t w[MEMO_TEXT*2];int len=rich_text_of(f,w,MEMO_TEXT*2);CHARRANGE sel;SendMessageW(f,EM_EXGETSEL,0,(LPARAM)&sel);
  int s=sel.cpMin<len?sel.cpMin:len;while(s>0&&w[s-1]!=L'\r')s--;int e=s;while(e<len&&w[e]!=L'\r')e++;
- const wchar_t *prefix=!wcsncmp(w+s,L"- ",2)?L"- ":(!wcsncmp(w+s,L"\x2610 ",2)||!wcsncmp(w+s,L"\x2611 ",2))?L"\x2610 ":NULL;
+ const wchar_t *prefix=!wcsncmp(w+s,L"\x2022 ",2)?L"\x2022 ":(!wcsncmp(w+s,L"\x2610 ",2)||!wcsncmp(w+s,L"\x2611 ",2))?L"\x2610 ":NULL;
  if(!prefix||sel.cpMin<s+2)return false;
  bool was=syncing;syncing=true;
  if(e-s<=2){rich_select(f,s,e);SendMessageW(f,EM_REPLACESEL,TRUE,(LPARAM)L"");}
  else{wchar_t next[4]={L'\r',prefix[0],L' ',0};SendMessageW(f,EM_REPLACESEL,TRUE,(LPARAM)next);}
- syncing=was;return true;
+ syncing=was;rich_boxes(f);return true;
 }
 /* A click on a checklist's box ticks or unticks it. */
 static bool memo_click(HWND f,LPARAM lp){
@@ -745,8 +768,18 @@ static bool memo_click(HWND f,LPARAM lp){
  for(int k=i;k>=i-1&&k>=0;k--)if(k<len&&(w[k]==0x2610||w[k]==0x2611)&&(k==0||w[k-1]==L'\r')){
   bool was=syncing;syncing=true;CHARRANGE keep;SendMessageW(f,EM_EXGETSEL,0,(LPARAM)&keep);
   rich_select(f,k,k+1);SendMessageW(f,EM_REPLACESEL,TRUE,(LPARAM)(w[k]==0x2610?L"\x2611":L"\x2610"));
-  SendMessageW(f,EM_EXSETSEL,0,(LPARAM)&keep);syncing=was;return true;}
+  SendMessageW(f,EM_EXSETSEL,0,(LPARAM)&keep);syncing=was;rich_boxes(f);return true;}
  return false;
+}
+/* Which format buttons are lit: the styles where the cursor is (or of the whole selection), and the line's list or checklist. */
+static void memo_state(HWND f){
+ CHARFORMAT2W cf={0};cf.cbSize=sizeof(cf);SendMessageW(f,EM_GETCHARFORMAT,SCF_SELECTION,(LPARAM)&cf);
+ int bits=0;if((cf.dwMask&CFM_BOLD)&&(cf.dwEffects&CFE_BOLD))bits|=RICH_BOLD;if((cf.dwMask&CFM_ITALIC)&&(cf.dwEffects&CFE_ITALIC))bits|=RICH_ITALIC;
+ if((cf.dwMask&CFM_UNDERLINE)&&(cf.dwEffects&CFE_UNDERLINE))bits|=RICH_UNDER;if((cf.dwMask&CFM_STRIKEOUT)&&(cf.dwEffects&CFE_STRIKEOUT))bits|=RICH_STRIKE;
+ static wchar_t w[MEMO_TEXT*2];int len=rich_text_of(f,w,MEMO_TEXT*2);CHARRANGE sel;SendMessageW(f,EM_EXGETSEL,0,(LPARAM)&sel);
+ int s=sel.cpMin<len?sel.cpMin:len;while(s>0&&w[s-1]!=L'\r')s--;
+ if(w[s]==0x2022&&w[s+1]==L' ')bits|=32;else if((w[s]==0x2610||w[s]==0x2611)&&w[s+1]==L' ')bits|=64;
+ if(bits!=planner.memo_format){planner.memo_format=bits;board_layout();InvalidateRect(board,NULL,FALSE);}
 }
 /* Edit controls cannot be translucent; paint them with the colour the glass
    has over the paper so they blend into the panel behind them. */
@@ -901,7 +934,9 @@ static void capture_transition(void){
   SelectObject(dc,old);DeleteDC(dc);DeleteObject(bmp);}
  ReleaseDC(NULL,screen);
 }
+static void hide_board(void);
 static void perform(int id){
+ if(id==HIDE_BOARD){hide_board();return;}   /* the – at the top */
  for(int i=0;i<FIELD_COUNT;i++)read_field(i);
  int page=planner.page,step=planner.onboard_step;
  /* Anything that may change the page (or a step of the setup) gets a transition. */
@@ -909,6 +944,7 @@ static void perform(int id){
   id==OPEN_FUN||(id>=ONB_NEXT&&id<=ONB_FINISH)||(id>=CITY_FIRST&&id<CITY_FIRST+CITY_COUNT);
  if(moves&&anim_dir==0)capture_transition();
  planner_action(desktop,id,mask);
+ if(planner.feedback[0])SetTimer(board,13,FEEDBACK_MS,NULL);   /* the notice goes after a while */
  bool changed=planner.page!=page||planner.onboard_step!=step;
  if(!changed&&trans_bits)end_transition();
  if(planner.page!=page)hover_part=-1;
@@ -966,6 +1002,7 @@ static LRESULT CALLBACK board_proc(HWND w,UINT msg,WPARAM wp,LPARAM lp){
   if(wp==9){if(!planner.marquee||!IsWindowVisible(board)||trans_bits){if(!planner.marquee)KillTimer(w,9);}else InvalidateRect(w,NULL,FALSE);return 0;}
   if(wp==7){planner.now_ms=GetTickCount();InvalidateRect(w,NULL,FALSE);if(!wheel_animating())KillTimer(w,7);return 0;}
   if(wp==3){planner.caret_on=!planner.caret_on;InvalidateRect(w,NULL,FALSE);return 0;}
+  if(wp==13){KillTimer(w,13);planner.feedback[0]=0;InvalidateRect(w,NULL,FALSE);return 0;}   /* «تاریخ کپی شد.» goes */
   if(wp==12){KillTimer(w,12);if(GetForegroundWindow()!=w){hide_board();idle_reset();}return 0;}
   if(wp==11){if(!IsWindowVisible(w)||!backdrop_moves())KillTimer(w,11);else if(!trans_bits)InvalidateRect(w,NULL,FALSE);return 0;}
   if(wp==2){

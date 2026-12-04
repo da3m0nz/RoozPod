@@ -17,7 +17,8 @@ ICONS = [('GEAR', 'settings'), ('FORWARD', 'chevron_left'), ('BACKWARD', 'chevro
          ('CLOSE', 'dismiss'), ('TRASH', 'delete'), ('CALENDAR', 'calendar_rtl'), ('MOON', 'weather_moon'), ('CLOCK', 'clock'),
          ('STAR', 'sparkle'), ('CHECK', 'checkmark'), ('BELL', 'alert'), ('BELL_ON', 'alert'),
          ('BOLD', 'text_bold'), ('UNDERLINE', 'text_underline'), ('STRIKE', 'text_strikethrough'), ('LIST', 'text_bullet_list_rtl'),
-         ('CHECKLIST', 'task_list_rtl'), ('LINK', 'link'), ('BOX', 'checkbox_unchecked'), ('BOX_ON', 'checkbox_checked')]
+         ('CHECKLIST', 'task_list_rtl'), ('LINK', 'link'), ('BOX', 'checkbox_unchecked'), ('BOX_ON', 'checkbox_checked'),
+         ('ITALIC', 'text_italic'), ('HIDE', 'subtract')]
 ALWAYS_FILLED = {'BELL_ON', 'BOX_ON'}   # these are the "on" states themselves
 SIZE = 40
 

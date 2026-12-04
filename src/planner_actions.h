@@ -291,6 +291,7 @@ static void planner_action(Platform p,int id,unsigned mask){
  else if(id>=MEMO_COLOR_FIRST&&id<MEMO_COLOR_FIRST+4)v->memo_color=id-MEMO_COLOR_FIRST;
  else if(id==MEMO_MORE)v->memo_page++;
  else if(id>=MEMO_FORMAT_FIRST&&id<MEMO_FORMAT_FIRST+5&&p.format)p.format(id-MEMO_FORMAT_FIRST);
+ else if(id==MEMO_ITALIC&&p.format)p.format(7);   /* italic */
  else if(id==MEMO_FORMAT_FIRST+5){   /* a link: remember the selected words, then ask for the address */
   if(v->link_open)v->link_open=0;else{if(p.format)p.format(5);v->link_open=1;draft_link[0]=0;}v->fields_dirty=true;}
  else if(id==LINK_APPLY){
