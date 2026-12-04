@@ -73,7 +73,7 @@ int main(int argc,char **argv){
  Reminder *r=&reminders[0];r->day=start+3;r->minute=9*60;r->repeat=2;snprintf(r->title,sizeof(r->title),"تمدید بیمهٔ خودرو");
  /* Sample notes. */
  snprintf(memos[0].text,MEMO_TEXT,"**خرید برای شب یلدا**\n- انار و هندوانه\n- آجیل و __شیرینی__\n[x] دعوت از خاله\n[ ] دعوت از دایی\n~~کیک تولد~~\nدستور پخت: https://example.com/yalda\nWatch Dune Part Three");memos[0].color=0;memos[0].pinned=1;
- snprintf(memos[1].text,MEMO_TEXT,"ایده‌های تم روزپاد: ونگوگ، گیبلی، یورها و وایس‌سیتی");memos[1].color=2;
+ snprintf(memos[1].text,MEMO_TEXT,"ایده‌های تم روزپاد: ونگوگ، گیبلی، یورها، و وایس سیتی");memos[1].color=2;
  snprintf(memos[2].text,MEMO_TEXT,"کتاب «صد سال تنهایی» را تا آخر ماه تمام کنم.");memos[2].color=3;
  r=&reminders[1];r->day=start+12;r->minute=18*60+30;r->repeat=1;snprintf(r->title,sizeof(r->title),"پرداخت قبض اینترنت");
  Canvas c={0};c.scale=2;current=&c;measure=&c;

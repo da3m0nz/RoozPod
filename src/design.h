@@ -515,7 +515,7 @@ static void icon(Canvas *c,int kind,int cx,int cy,int rgb,int background){(void)
 static void chevron(Canvas *c,int cx,int cy,int dir,int rgb){icon_sized(c,dir>0?ICON_BACKWARD:ICON_FORWARD,cx,cy,16,rgb);}
 
 static const char *setting_names[]={"شمسی","میلادی","قمری","نمایش رویدادها","رویدادهای تقویم رسمی ایران",
- "رویدادهای ایران باستان","رویدادهای بین‌المللی","نشان دادن تعطیلات رسمی","رویدادهای شخصی","رویدادهای شیعی",
+ "رویدادهای ایران باستان","رویدادهای بین‌المللی","تعطیلات رسمی","رویدادهای شخصی","رویدادهای شیعی",
  "اصناف و مشاغل","نام دری ماه‌های شمسی","نام انگلیسی ماه‌های میلادی","اطلاعات نجومی"};
 static int is_category(int i){return i==4||i==5||i==6||i==8||i==9||i==10;}
 

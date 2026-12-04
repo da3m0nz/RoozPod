@@ -404,7 +404,7 @@ static void format_memo(int kind){
  [self insertText:[@"\n" stringByAppendingString:prefix] replacementRange:sel];
 }
 @end
-/* «بررسی الان», and «نصب»: the new installer package, downloaded to Downloads with its progress, then opened. */
+/* «بررسی الآن», and «نصب»: the new installer package, downloaded to Downloads with its progress, then opened. */
 static void check_update_now(void){[(id)NSApp.delegate performSelector:NSSelectorFromString(@"checkReleaseNow")];}
 static void install_update(void){
  NSURL *url=[NSURL URLWithString:@"https://github.com/da3m0nz/RoozPod/releases/latest/download/RoozPod-macOS.pkg"];

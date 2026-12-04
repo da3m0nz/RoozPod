@@ -39,11 +39,12 @@ static bool build_line(const char *s,int size,int bold,LineRuns *l){
  while(*p){while(*p==' ')p++;if(!*p)break;if(n==32)return false;parts[n++]=p;while(*p&&*p!=' ')p++;if(*p)*p++=0;}
  /* Words are laid out right to left, so consecutive Latin words would be
     reversed; leave such text to the native bidirectional renderer. */
+ /* A Latin word next to another, or next to a sign or number that is not Persian ("Ctrl + 1"), reads left to right too. */
  for(int k=1;k<n;k++){
-  bool a=false,b=false;
-  for(const char *q=parts[k-1];*q;q++)if((*q|32)>='a'&&(*q|32)<='z')a=true;
-  for(const char *q=parts[k];*q;q++)if((*q|32)>='a'&&(*q|32)<='z')b=true;
-  if(a&&b)return false;
+  bool a=false,b=false,pa=false,pb=false;
+  for(const unsigned char *q=(const unsigned char*)parts[k-1];*q;q++){if((*q|32)>='a'&&(*q|32)<='z')a=true;if(*q>=0xd8&&*q<=0xdb)pa=true;}
+  for(const unsigned char *q=(const unsigned char*)parts[k];*q;q++){if((*q|32)>='a'&&(*q|32)<='z')b=true;if(*q>=0xd8&&*q<=0xdb)pb=true;}
+  if((a&&(b||!pb))||(b&&!pa))return false;
  }
  for(int k=n-1;k>=0;k--){
   if(k<n-1&&!put_run(l,lookup_run(" ",size,bold)))return false;

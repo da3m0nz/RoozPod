@@ -1161,7 +1161,7 @@ static void check_release(void){
  if(planner.no_update_check)return;
  HANDLE worker=CreateThread(NULL,0,release_job,NULL,0,NULL);if(worker)CloseHandle(worker);
 }
-/* «بررسی الان»: the same check, even when automatic checks are off. */
+/* «بررسی الآن»: the same check, even when automatic checks are off. */
 static void check_update_now(void){HANDLE worker=CreateThread(NULL,0,release_job,NULL,0,NULL);if(worker)CloseHandle(worker);else planner.update_state=3;}
 /* «نصب»: the new installer, downloaded to the temporary folder with its progress, then opened.
    The installer closes RoozPod, replaces it and offers to start it again. */

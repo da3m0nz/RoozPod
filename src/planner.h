@@ -38,6 +38,12 @@ enum {
 /* A note's styles (see «rich notes» below). */
 enum { RICH_BOLD=1, RICH_UNDER=2, RICH_STRIKE=4, RICH_LINK=8, RICH_ITALIC=16 };   /* italic is ''written so'' */
 #define RICH_MARK(q) (!strncmp(q,"**",2)?RICH_BOLD:!strncmp(q,"__",2)?RICH_UNDER:!strncmp(q,"~~",2)?RICH_STRIKE:!strncmp(q,"''",2)?RICH_ITALIC:0)
+/* The keys that open the calendar from anywhere, as each system writes them. */
+#ifdef __APPLE__
+#define HOTKEY_LABEL "باز کردن تقویم با \u202aControl\u00a0+\u00a0Option\u00a0+\u00a0R\u202c"
+#else
+#define HOTKEY_LABEL "باز کردن تقویم با Ctrl\u00a0+\u00a0Alt\u00a0+\u00a0R"
+#endif
 static void update_version(char *out,size_t n);
 static int painting_part=-1;   /* the part being painted, for the scrolling title */
 /* Text flags */
@@ -137,7 +143,7 @@ static Memo memos[MAX_MEMOS];
 static char draft_memo[MEMO_TEXT];
 static char draft_link[300];   /* the address for a link being added to a note */
 static void plain_note(const char *s,char *out,size_t n);
-static const char *theme_names[THEME_COUNT]={"فصلی","مینیمال","شیشه‌ای","شب پرستاره","گیبلی","یورها","رترو","وایس‌سیتی"};
+static const char *theme_names[THEME_COUNT]={"فصلی","مینیمال","شیشه‌ای","شب پرستاره","گیبلی","یورها","رترو","وایس سیتی"};
 static const char *memo_colors[]={"زرد","صورتی","آبی","سبز"};
 static char draft_title[256],draft_clock[32]="۰۹:۰۰",draft_feeds[MAX_FEEDS*(URL_BYTES+2)];
 
@@ -685,7 +691,7 @@ static int upcoming_page(unsigned mask,int y){
  unsigned want=mask&filters[v->up_filter<0||v->up_filter>5?0:v->up_filter];
  if(!(mask&FUN_ALL)||!want){
   int top=y;card(box(MARGIN,y,CONTENT,0));int ci=planner.count-1;y+=INSET;
-  Part *t=wrapped(MARGIN+INSET,y,CONTENT-2*INSET,!(mask&FUN_ALL)?"تاریخ انتشار بازی‌ها، فیلم‌ها، سریال‌ها و آلبوم‌ها و رویدادهای فناوری، جشنواره‌ها و مسابقات ورزشی اینجا نشان داده می‌شود. برای شروع، دسته‌های دلخواه را روشن کنید."
+  Part *t=wrapped(MARGIN+INSET,y,CONTENT-2*INSET,!(mask&FUN_ALL)?"تاریخ انتشار بازی‌ها، فیلم‌ها، سریال‌ها، و آلبوم‌ها، و رویدادهای فناوری، جشنواره‌ها، و مسابقات ورزشی اینجا نشان داده می‌شود. برای شروع، دسته‌های دلخواه را روشن کنید."
    :"این دسته در تنظیمات خاموش است.",FOOTNOTE,MUTED);y+=t->bounds.h+8;
   button(OPEN_FUN,box(MARGIN+INSET,y,CONTENT-2*INSET,36),"تنظیمات دنیای سرگرمی",TINTED);y+=36+INSET;
   planner.parts[ci].bounds.h=y-top;return y;
@@ -1362,13 +1368,13 @@ static int general_page(unsigned mask,int y){
 #ifdef __APPLE__
  switch_row(&y,HOTKEY_SWITCH,"باز کردن تقویم با \u202a⌃⌥R\u202c",!v->no_hotkey,true);
 #else
- switch_row(&y,HOTKEY_SWITCH,"باز کردن تقویم با Ctrl+Alt+R",!v->no_hotkey,true);
+ switch_row(&y,HOTKEY_SWITCH,HOTKEY_LABEL,!v->no_hotkey,true);
 #endif
  {Part *w=wrapped(MARGIN+INSET,y+4,CONTENT-2*INSET,   /* the shortcuts inside the calendar */
 #ifdef __APPLE__
-  "میانبرها: \u202a⌘1\u202c تا \u202a⌘6\u202c تب‌ها، \u202a⌘,\u202c تنظیمات، \u202a⌘F\u202c جست‌وجو، \u202a⌘T\u202c امروز، \u202a⌘N\u202c یادداشت تازه.",
+  "میانبرها: \u202a⌘\u00a0+\u00a01\u202c تا \u202a⌘\u00a0+\u00a06\u202c تب‌ها، \u202a⌘\u00a0+\u00a0,\u202c تنظیمات، \u202a⌘\u00a0+\u00a0F\u202c جست‌وجو، \u202a⌘\u00a0+\u00a0T\u202c امروز، و \u202a⌘\u00a0+\u00a0N\u202c یادداشت تازه.",
 #else
-  "میانبرها: Ctrl+1 تا Ctrl+6 تب‌ها، Ctrl+, تنظیمات، Ctrl+F جست‌وجو، Ctrl+T امروز، Ctrl+N یادداشت تازه.",
+  "میانبرها: Ctrl\u00a0+\u00a01 تا Ctrl\u00a0+\u00a06 تب‌ها، Ctrl\u00a0+\u00a0,\u200e تنظیمات، Ctrl\u00a0+\u00a0F جست‌وجو، Ctrl\u00a0+\u00a0T امروز، و Ctrl\u00a0+\u00a0N یادداشت تازه.",
 #endif
   CAPTION,MUTED);y+=w->bounds.h+8;}
 #ifdef __APPLE__
@@ -1403,7 +1409,7 @@ static int general_page(unsigned mask,int y){
  switch_row(&y,WIDGET2_SWITCH,"امروز و آب‌وهوا روی دسکتاپ",v->widget&2,true);rule(y);
  switch_row(&y,WIDGET3_SWITCH,"اوقات شرعی روی دسکتاپ",v->widget&4,true);rule(y);
  switch_row(&y,WEATHER_SWITCH,"آب‌وهوای شهر شما",!v->no_weather,true);rule(y);
- switch_row(&y,WEATHER_ALERT_SWITCH,"اعلان باران، برف، یخبندان و هوای ناسالم",!v->no_weather&&!v->no_weather_alert,!v->no_weather);
+ switch_row(&y,WEATHER_ALERT_SWITCH,"اعلان باران، برف، یخبندان، و هوای ناسالم",!v->no_weather&&!v->no_weather_alert,!v->no_weather);
  {char note[300],raw[300];
   if(v->no_weather)snprintf(note,sizeof(note),"خاموش است. چیزی فرستاده نمی‌شود.");
   else if(weather.ok&&weather.city==v->city){char t[32];degrees(weather.temp,t,sizeof(t));snprintf(raw,sizeof(raw),"اکنون در %s: %s %s ـ از Open-Meteo.com. فقط مختصات شهر فرستاده می‌شود.",home_city()->fa,t,weather_words(weather.code));persian_text(raw,note,sizeof(note));}
@@ -1411,7 +1417,7 @@ static int general_page(unsigned mask,int y){
   Part *w=wrapped(MARGIN+INSET,y+4,CONTENT-2*INSET,note,CAPTION,MUTED);y+=w->bounds.h+8;}
  y+=8;
 #ifdef __APPLE__
- {Part *w=wrapped(MARGIN+INSET,y,CONTENT-2*INSET,"ویجت‌های مک: روی دسکتاپ راست‌کلیک کنید، «ویرایش ویجت‌ها» را بزنید و «روزپاد» را پیدا کنید.",CAPTION,MUTED);y+=w->bounds.h+12;}   /* the widget gallery's widgets (mac/widgets) */
+ {Part *w=wrapped(MARGIN+INSET,y,CONTENT-2*INSET,"ویجت‌های مک: روی دسکتاپ راست‌کلیک کنید، «ویرایش ویجت‌ها» را بزنید، و «روزپاد» را پیدا کنید.",CAPTION,MUTED);y+=w->bounds.h+12;}   /* the widget gallery's widgets (mac/widgets) */
 #endif
  section(&y,"همگام‌سازی");
  card(box(MARGIN,y,CONTENT,ROW));
@@ -1427,7 +1433,7 @@ static int general_page(unsigned mask,int y){
  switch_row(&y,UPDATE_SWITCH,"بررسی خودکار نسخهٔ تازه",!v->no_update_check,true);
  {char status[300];update_status(status,sizeof(status));
   text(box(MARGIN+INSET+120,y+6,CONTENT-2*INSET-120,20),status,CAPTION,REGULAR,v->update_state==3||v->update_state==5?RED:MUTED,LEADING);
-  edge_link(CHECK_UPDATE,y+2,v->update_state==1?"در حال بررسی…":"بررسی الان");y+=34;}
+  edge_link(CHECK_UPDATE,y+2,v->update_state==1?"در حال بررسی…":"بررسی الآن");y+=34;}
  if(v->update_tag[0]){
   char label[160],fa[64];update_version(fa,sizeof(fa));
   snprintf(label,sizeof(label),v->update_state==4?"در حال دریافت…":"دریافت و نصب نسخهٔ %s",fa);
@@ -1517,7 +1523,7 @@ static int fun_page(unsigned mask,int y){
   }
  }
  y+=10;
- text(box(MARGIN,y,CONTENT,18),"داده‌ها از TMDB، IGDB و Wikidata",CAPTION,REGULAR,FAINT,CENTER);
+ text(box(MARGIN,y,CONTENT,18),"داده‌ها از TMDB، IGDB، و Wikidata",CAPTION,REGULAR,FAINT,CENTER);
  text(box(MARGIN,y+20,CONTENT,18),"This product uses the TMDB API but is not",CAPTION,REGULAR,FAINT,CENTER);
  text(box(MARGIN,y+38,CONTENT,18),"endorsed or certified by TMDB",CAPTION,REGULAR,FAINT,CENTER);
  return y+60;
@@ -1549,13 +1555,13 @@ static int onboard_page(unsigned mask,int y){
   y+=96;
   step_title(&y,"به روزپاد خوش آمدید","تقویم فارسی، همیشه کنار ساعت سیستم.");
   y+=4;
-  feature(&y,ICON_CALENDAR,"سه تقویم در یک نگاه","شمسی، میلادی و قمری، با رویدادها و تعطیلات رسمی.");
-  feature(&y,ICON_MOON,"اوقات شرعی و آسمان","اذان به وقت شهر شما، ماه و خورشید و برج‌ها.");
-  feature(&y,ICON_CLOCK,"یادآور و تبدیل تاریخ","یادآور با هشدار زودتر، تبدیل و فاصلهٔ تاریخ‌ها و حساب سن.");
-  feature(&y,ICON_STAR,"دنیای سرگرمی","بازی، فیلم، سریال و آلبوم، رویدادهای اپل و گیمینگ، جشنواره‌ها و مسابقات بزرگ.");
+  feature(&y,ICON_CALENDAR,"سه تقویم در یک نگاه","شمسی، میلادی، و قمری، با رویدادها و تعطیلات رسمی.");
+  feature(&y,ICON_MOON,"اوقات شرعی و آسمان","اذان به وقت شهر شما، ماه و خورشید، و برج‌ها.");
+  feature(&y,ICON_CLOCK,"یادآور و تبدیل تاریخ","یادآور با هشدار زودتر، تبدیل و فاصلهٔ تاریخ‌ها، و حساب سن.");
+  feature(&y,ICON_STAR,"دنیای سرگرمی","بازی، فیلم، سریال، و آلبوم. رویدادهای اپل و گیمینگ، جشنواره‌ها، و مسابقات بزرگ.");
   y+=6;
   button(ONB_NEXT,box(MARGIN,y,CONTENT,44),"شروع راه‌اندازی",PROMINENT);y+=52;
-  text(box(MARGIN,y,CONTENT,18),"کمتر از یک دقیقه. همه را بعداً هم در تنظیمات می‌توانید تغییر دهید.",CAPTION,REGULAR,MUTED,CENTER);
+  text(box(MARGIN,y,CONTENT,18),"کمتر از یک دقیقه زمان می‌برد. می‌توانید همه را بعداً در تنظیمات هم تغییر دهید.",CAPTION,REGULAR,MUTED,CENTER);
   return y+22;
  }
  if(step==1){
@@ -1575,7 +1581,7 @@ static int onboard_page(unsigned mask,int y){
   y+=10;card(box(MARGIN,y,CONTENT,ROW));
   nav_value_row(&y,OPEN_THEMES,"تم برنامه",theme_names[v->theme]);
  }else if(step==2){
-  step_title(&y,"رویدادها","کدام رویدادها در کارت روز و جست‌وجو بیایند.");
+  step_title(&y,"رویدادها","کدام رویدادها در کارت روز و جست‌وجو نمایش داده شوند.");
   bool on=(mask&8)!=0;
   card(box(MARGIN,y,CONTENT,ROW));switch_row(&y,OPTION_FIRST+3,setting_names[3],on,true);
   y+=14;
@@ -1594,12 +1600,12 @@ static int onboard_page(unsigned mask,int y){
   card(box(MARGIN,y,CONTENT,ROW));
   switch_row(&y,OPTION_FIRST+13,setting_names[13],!((mask>>13)&1),true);
  }else if(step==4){
-  step_title(&y,"دنیای سرگرمی","انتشار آثار مهم، رویدادهای فناوری، جشنواره‌ها و مسابقات بزرگ. فهرست از اینترنت دریافت و برای استفادهٔ بدون اینترنت نگه داشته می‌شود.");
+  step_title(&y,"دنیای سرگرمی","انتشار آثار مهم، رویدادهای فناوری، جشنواره‌ها، و مسابقات بزرگ. فهرست از اینترنت دریافت و برای استفادهٔ بدون اینترنت نگه داشته می‌شود.");
   card(box(MARGIN,y,CONTENT,4*ROW));
   for(int c=0;c<4;c++){if(c)rule(y);switch_row(&y,OPTION_FIRST+14+c,fun_names[c],(mask>>(14+c))&1,true);}
   y+=12;card(box(MARGIN,y,CONTENT,3*ROW));
   for(int c=4;c<FUN_KINDS;c++){if(c>4)rule(y);switch_row(&y,OPTION_FIRST+14+c,fun_names[c],(mask>>(14+c))&1,true);}
-  y+=8;text(box(MARGIN,y,CONTENT,18),"داده‌ها از TMDB، IGDB و Wikidata",CAPTION,REGULAR,FAINT,CENTER);y+=18;
+  y+=8;text(box(MARGIN,y,CONTENT,18),"داده‌ها از TMDB، IGDB، و Wikidata",CAPTION,REGULAR,FAINT,CENTER);y+=18;
  }else if(step==5){
   step_title(&y,"سیستم و تقویم‌های شخصی","رفتار روزپاد روی این کامپیوتر.");
   card(box(MARGIN,y,CONTENT,4*ROW));
@@ -1607,7 +1613,7 @@ static int onboard_page(unsigned mask,int y){
 #ifdef __APPLE__
   switch_row(&y,HOTKEY_SWITCH,"باز کردن تقویم با \u202a⌃⌥R\u202c",!v->no_hotkey,true);rule(y);
 #else
-  switch_row(&y,HOTKEY_SWITCH,"باز کردن تقویم با Ctrl+Alt+R",!v->no_hotkey,true);rule(y);
+  switch_row(&y,HOTKEY_SWITCH,HOTKEY_LABEL,!v->no_hotkey,true);rule(y);
 #endif
   switch_row(&y,ALERT_SWITCH,"اعلان ۱۰ دقیقه پیش از قرار",v->alert,true);rule(y);
   switch_row(&y,UPDATE_SWITCH,"بررسی خودکار نسخهٔ تازه",!v->no_update_check,true);
@@ -1619,7 +1625,7 @@ static int onboard_page(unsigned mask,int y){
   y+=10;
   Part *tile=add(TILE,0,box(WIDTH/2-40,y,80,80));tile->glyph=ICON_CHECK;y+=96;
   step_title(&y,"همه چیز آماده است","روزپاد کنار ساعت سیستم منتظر شماست.");
-  feature(&y,ICON_CALENDAR,"کلیک روی آیکون","تقویم، جست‌وجو، یادآور و تبدیل تاریخ باز می‌شود.");
+  feature(&y,ICON_CALENDAR,"کلیک روی آیکون","تقویم، جست‌وجو، یادآور، و تبدیل تاریخ باز می‌شود.");
   feature(&y,ICON_CLOCK,"نگه داشتن نشانگر روی آیکون","پس از دو ثانیه، کارت امروز نمایش داده می‌شود.");
   feature(&y,ICON_GEAR,"تنظیمات","هر انتخاب این راه‌اندازی را از چرخ‌دندهٔ بالای تقویم می‌توانید تغییر دهید.");
   button(ONB_FINISH,box(MARGIN,y+4,CONTENT,44),"شروع استفاده",PROMINENT);
@@ -1633,14 +1639,14 @@ static int onboard_page(unsigned mask,int y){
 
 /* ---------- themes ---------- */
 static const char *theme_notes[THEME_COUNT]={
- "حال‌وهوای برنامه با هر فصل عوض می‌شود: سبز و صورتی بهار، طلایی تابستان، نارنجی خاکی پاییز و آبی زمستان. دو هالهٔ رنگ آرام روی صفحه جابه‌جا می‌شوند.",
- "سفید و مشکی خاص با قرمز تیره. بی‌گرادیان و بی‌سایه. شبکه‌ای از نقطه‌های ریز که دو موج آرام از رویش می‌گذرند.",
- "شیشهٔ مات و شفاف روی ابرهای رنگی آبی، بنفش، صورتی و سبز که زیر دانهٔ فیلم شناورند، با لبه‌های درخشان.",
- "با الهام از «شب پرستاره»ی ونگوگ: آسمان چرخان از ضربه‌های قلم، ستاره‌هایی که نفس می‌کشند و چشمک می‌زنند و گاهی یک شهاب. روزها حلقه‌های نور خورشید و وزش باد در گندمزار.",
+ "حال‌وهوای برنامه با هر فصل تغییر می‌کند: سبز و صورتی در بهار، طلایی در تابستان، نارنجی در پاییز، و آبی در زمستان. دو هالهٔ رنگ آرام روی صفحه جابه‌جا می‌شوند.",
+ "سفید و مشکی خاص با قرمز تیره، بی‌گرادیان و بی‌سایه. شبکه‌ای از نقطه‌های ریز که دو موج آرام از رویشان می‌گذرد.",
+ "شیشهٔ مات و شفاف روی ابرهای رنگی آبی، بنفش، صورتی، و سبز که زیر دانهٔ فیلم شناورند، با لبه‌های درخشان.",
+ "با الهام از «شب پرستارهٔ» ونگوگ: آسمان چرخان از ضربه‌های قلم، ستاره‌هایی که نفس می‌کشند و چشمک می‌زنند، و گاهی یک شهاب. روزها حلقه‌های نور خورشید و وزش باد در گندمزار.",
  "با الهام از آسمان انیمه‌های استودیو گیبلی: ابرهای پنبه‌ای که می‌گذرند و نور خورشید که از لای برگ‌ها روی تپه‌ها می‌افتد. شب‌ها شفق قطبی و کرم‌های شب‌تاب.",
- "با الهام از نیر: اتوماتا: خاکی و قهوه‌ای، شبکهٔ ظریف با پرتوهایی که روی خط‌هایش می‌دوند، ابرهای پیکسلی و نشانه‌های گوشه.",
+ "با الهام از بازی ویدئویی NieR: Automata. خاکی و قهوه‌ای، شبکهٔ ظریف با پرتوهایی که روی خط‌هایش می‌دوند، ابرهای پیکسلی، و نشانه‌های گوشه.",
  "غروب رترو: خورشید راه‌راه و کف شبکه‌ای نئونی که به سمت شما حرکت می‌کند، نرم و مه‌آلود، در رنگ‌های صورتی و بنفش.",
- "با رنگ‌های غروب وایس‌سیتی و GTA VI: لکه‌های نور صورتی، هلویی و طلایی که مثل آفتابِ لای برگ‌ها آرام بزرگ و کم‌رنگ می‌شوند. روزها روی آسمان پاستلی، شب‌ها روی آسمان بنفش."};
+ "با رنگ‌های غروب وایس سیتی و GTA VI: لکه‌های نور صورتی، هلویی، و طلایی که مثل آفتابِ لای برگ‌ها آرام بزرگ و کم‌رنگ می‌شوند. روزها روی آسمان پاستلی، شب‌ها روی آسمان بنفش."};
 static int themes_page(unsigned mask,int y){
  Planner *v=&planner;(void)mask;
  /* The chosen theme, described. */
