@@ -302,16 +302,20 @@ static NSAttributedString *note_attributed(const char *markup,int ink){
   if(runs[k].style&RICH_BOLD)[a addAttribute:NSFontAttributeName value:face(memo_size,YES) range:r];
   if(runs[k].style&RICH_UNDER)[a addAttribute:NSUnderlineStyleAttributeName value:@(NSUnderlineStyleSingle) range:r];
   if(runs[k].style&RICH_STRIKE)[a addAttribute:NSStrikethroughStyleAttributeName value:@(NSUnderlineStyleSingle) range:r];
+  if(runs[k].style&RICH_ITALIC)[a addAttribute:NSObliquenessAttributeName value:@(0.2) range:r];   /* Vazirmatn has no italic: slanted */
   if(runs[k].style&RICH_LINK){NSURL *u=[NSURL URLWithString:string(strncmp(runs[k].url,"www.",4)?runs[k].url:[NSString stringWithFormat:@"https://%s",runs[k].url].UTF8String)];if(u){[a addAttribute:NSLinkAttributeName value:u range:r];[a addAttribute:NSForegroundColorAttributeName value:NSColor.linkColor range:r];}}}
+ for(NSUInteger i=0;i+1<a.length;i++)if((i==0||[a.string characterAtIndex:i-1]=='\n')&&[a.string characterAtIndex:i]=='-'&&[a.string characterAtIndex:i+1]==' ')[a replaceCharactersInRange:NSMakeRange(i,1) withString:@"\u2022"];   /* a list shows bullets */
  return a;
 }
 static BOOL bold_font(NSFont *f){return f&&([f.fontName isEqualToString:face(memo_size,YES).fontName]||([NSFontManager.sharedFontManager traitsOfFont:f]&NSBoldFontMask));}
 /* The editor read back as a note with marks. */
 static void note_store(NSTextView *t,char *out,size_t cap){
- NSAttributedString *a=t.attributedString;NSString *s=a.string;static char plain[MEMO_TEXT*2];snprintf(plain,sizeof(plain),"%s",s.UTF8String?:"");
+ NSMutableAttributedString *a=t.attributedString.mutableCopy;
+ for(NSUInteger i=0;i+1<a.length;i++)if((i==0||[a.string characterAtIndex:i-1]=='\n')&&[a.string characterAtIndex:i]==0x2022&&[a.string characterAtIndex:i+1]==' ')[a replaceCharactersInRange:NSMakeRange(i,1) withString:@"-"];   /* bullets are kept as "- " */
+ NSString *s=a.string;static char plain[MEMO_TEXT*2];snprintf(plain,sizeof(plain),"%s",s.UTF8String?:"");
  static NoteRun runs[MAX_NOTE_RUNS];__block int n=0;
  [a enumerateAttributesInRange:NSMakeRange(0,s.length) options:0 usingBlock:^(NSDictionary *at,NSRange r,BOOL *stop){
-  int style=(bold_font(at[NSFontAttributeName])?RICH_BOLD:0)|([at[NSUnderlineStyleAttributeName] integerValue]?RICH_UNDER:0)|([at[NSStrikethroughStyleAttributeName] integerValue]?RICH_STRIKE:0);
+  int style=(bold_font(at[NSFontAttributeName])?RICH_BOLD:0)|([at[NSUnderlineStyleAttributeName] integerValue]?RICH_UNDER:0)|([at[NSStrikethroughStyleAttributeName] integerValue]?RICH_STRIKE:0)|([at[NSObliquenessAttributeName] doubleValue]>0.05?RICH_ITALIC:0);
   id link=at[NSLinkAttributeName];NSString *url=[link isKindOfClass:NSURL.class]?((NSURL*)link).absoluteString:[link isKindOfClass:NSString.class]?link:nil;
   if(url)style|=RICH_LINK;
   if(!style||n>=MAX_NOTE_RUNS)return;
@@ -327,13 +331,26 @@ static void note_direction(NSTextView *t){
  if(t.string.length)[t.textStorage addAttribute:NSParagraphStyleAttributeName value:ps range:NSMakeRange(0,t.string.length)];
  NSMutableDictionary *typing=t.typingAttributes.mutableCopy;typing[NSParagraphStyleAttributeName]=ps;t.typingAttributes=typing;
 }
+/* Which format buttons are lit: the styles of what is typed next (or of the selection), and the line's list or checklist. */
+static void memo_state(NSTextView *t){
+ NSRange r=t.selectedRange;NSDictionary *at=r.length&&r.location<t.textStorage.length?[t.textStorage attributesAtIndex:r.location effectiveRange:NULL]:t.typingAttributes;
+ int bits=(bold_font(at[NSFontAttributeName])?RICH_BOLD:0)|([at[NSUnderlineStyleAttributeName] integerValue]?RICH_UNDER:0)|([at[NSStrikethroughStyleAttributeName] integerValue]?RICH_STRIKE:0)|([at[NSObliquenessAttributeName] doubleValue]>0.05?RICH_ITALIC:0);
+ NSString *s=t.string;if(r.location<=s.length){NSString *line=[s substringWithRange:[s paragraphRangeForRange:NSMakeRange(r.location,0)]];
+  if([line hasPrefix:@"\u2022 "])bits|=32;else if([line hasPrefix:@"\u2610 "]||[line hasPrefix:@"\u2611 "])bits|=64;}
+ if(bits!=planner.memo_format){planner.memo_format=bits;[(id)NSApp.delegate performSelector:NSSelectorFromString(@"layoutBoard")];}   /* the buttons are laid out lit or not */
+}
 static NSRange link_words;   /* the words a link is being added to */
 /* Bold, underline, strike (on the selection, or on what is typed next), a list or checklist on the
    selected lines, and links: 5 remembers the selected words, 6 links them to the address typed. */
 static void format_memo(int kind){
  NSTextView *t=memo_view();if(!t)return;
  NSRange r=t.selectedRange;NSTextStorage *ts=t.textStorage;NSString *s=t.string;
- if(kind<3){
+ if(kind==7){   /* italic: slanted, on the selection or on what is typed next */
+  NSDictionary *at=r.length?[ts attributesAtIndex:r.location effectiveRange:NULL]:t.typingAttributes;BOOL on=[at[NSObliquenessAttributeName] doubleValue]>0.05;
+  if(r.length){[ts beginEditing];if(on)[ts removeAttribute:NSObliquenessAttributeName range:r];else [ts addAttribute:NSObliquenessAttributeName value:@(0.2) range:r];[ts endEditing];}
+  else{NSMutableDictionary *typing=t.typingAttributes.mutableCopy;if(on)[typing removeObjectForKey:NSObliquenessAttributeName];else typing[NSObliquenessAttributeName]=@(0.2);t.typingAttributes=typing;}
+ }
+ else if(kind<3){
   NSString *key=kind==0?NSFontAttributeName:kind==1?NSUnderlineStyleAttributeName:NSStrikethroughStyleAttributeName;
   NSDictionary *at=r.length?[ts attributesAtIndex:r.location effectiveRange:NULL]:t.typingAttributes;
   BOOL on=kind==0?bold_font(at[NSFontAttributeName]):[at[key] integerValue]!=0;
@@ -342,7 +359,7 @@ static void format_memo(int kind){
   else{NSMutableDictionary *typing=t.typingAttributes.mutableCopy;typing[key]=value;t.typingAttributes=typing;}
  }
  else if(kind<5){   /* "- " or "[ ] " at the start of each selected line, or taken away */
-  NSString *prefix=kind==3?@"- ":@"\u2610 ";NSRange lines=[s paragraphRangeForRange:r];
+  NSString *prefix=kind==3?@"\u2022 ":@"\u2610 ";NSRange lines=[s paragraphRangeForRange:r];
   NSMutableArray *starts=[NSMutableArray array];
   for(NSUInteger i=lines.location;i<NSMaxRange(lines)||i==lines.location;){[starts addObject:@(i)];NSRange p=[s paragraphRangeForRange:NSMakeRange(i,0)];if(NSMaxRange(p)<=i)break;i=NSMaxRange(p);if(i>=s.length)break;}
   [ts beginEditing];NSInteger shift=0;
@@ -360,7 +377,7 @@ static void format_memo(int kind){
   NSMutableDictionary *typing=t.typingAttributes.mutableCopy;[typing removeObjectForKey:NSLinkAttributeName];typing[NSForegroundColorAttributeName]=t.textColor?:NSColor.textColor;t.typingAttributes=typing;
   t.selectedRange=NSMakeRange(NSMaxRange(link_words),0);
  }
- note_store(t,draft_memo,sizeof(draft_memo));[t.window makeFirstResponder:t];
+ note_store(t,draft_memo,sizeof(draft_memo));[t.window makeFirstResponder:t];memo_state(t);
 }
 /* The note editor: a click on a checklist's box ticks it; Return continues a list or checklist,
    and Return on an empty item ends it. */
@@ -381,13 +398,13 @@ static void format_memo(int kind){
 -(void)insertNewline:(id)sender{
  NSString *s=self.string;NSRange sel=self.selectedRange;NSRange p=[s paragraphRangeForRange:NSMakeRange(sel.location,0)];
  NSString *line=[s substringWithRange:p];if([line hasSuffix:@"\n"])line=[line substringToIndex:line.length-1];
- NSString *prefix=[line hasPrefix:@"- "]?@"- ":([line hasPrefix:@"☐ "]||[line hasPrefix:@"☑ "])?@"☐ ":nil;
+ NSString *prefix=[line hasPrefix:@"\u2022 "]?@"\u2022 ":([line hasPrefix:@"☐ "]||[line hasPrefix:@"☑ "])?@"☐ ":nil;
  if(!prefix||sel.location<p.location+2){[super insertNewline:sender];return;}
  if(line.length<=2){[self replace:NSMakeRange(p.location,line.length) with:@""];return;}   /* an empty item: the list ends */
  [self insertText:[@"\n" stringByAppendingString:prefix] replacementRange:sel];
 }
 @end
-/* «بررسی الان», and «نصب»: the new installer package, downloaded to Downloads with its progress, then opened. */
+/* «بررسی الآن», and «نصب»: the new installer package, downloaded to Downloads with its progress, then opened. */
 static void check_update_now(void){[(id)NSApp.delegate performSelector:NSSelectorFromString(@"checkReleaseNow")];}
 static void install_update(void){
  NSURL *url=[NSURL URLWithString:@"https://github.com/da3m0nz/RoozPod/releases/latest/download/RoozPod-macOS.pkg"];
@@ -651,6 +668,7 @@ static const int field_ids[]={QUERY_FIELD,TITLE_FIELD,CLOCK_FIELD,DATE_FIELD,FEE
 }
 -(void)controlTextDidChange:(NSNotification*)n{[self storeField:n.object];}
 -(void)textDidChange:(NSNotification*)n{[self storeField:((NSTextView*)n.object).enclosingScrollView];}
+-(void)textViewDidChangeSelection:(NSNotification*)n{NSTextView *t=n.object;if([t isKindOfClass:MemoTextView.class])memo_state(t);}   /* the format buttons follow the cursor */
 -(void)fieldReturn:(id)sender{int id=planner_default_action();if(id)[self.controller perform:id];}
 @end
 
@@ -773,6 +791,7 @@ static void set_mask(unsigned value){
  [board.window makeFirstResponder:board];
 }
 -(void)perform:(int)action{
+ if(action==HIDE_BOARD){[popover performClose:nil];return;}   /* the – at the top */
  int page=planner.page;
  planner_action(desktop,action,mask);
  if(planner.page!=page){   /* cross-fade between pages; the popover eases its size */
@@ -782,7 +801,9 @@ static void set_mask(unsigned value){
  [self applyAppearance];[self layoutBoard];[self applyOpacity];
  if(planner.page!=page){board.hover=-1;[self focusFirstField];}
  if(action>=BAR_FIRST&&action<BAR_FIRST+3)[self refresh:YES];   /* the menu bar text, now */
+ if(planner.feedback[0]){[NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(clearFeedback) object:nil];[self performSelector:@selector(clearFeedback) withObject:nil afterDelay:FEEDBACK_MS/1000.0];}
 }
+-(void)clearFeedback{planner.feedback[0]=0;if(popover.shown)[self layoutBoard];}   /* «تاریخ کپی شد.» goes */
 -(void)applyOpacity{board.window.alphaValue=opacity_step(planner.board_alpha)/255.0;}
 -(void)openBoard:(int)page{
  [self hideHover];

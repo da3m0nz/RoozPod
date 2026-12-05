@@ -499,7 +499,7 @@ static void divider(Canvas *c,int x,int y,int w,int rgb){fill(c,box(x,y,w,1),0,r
 /* Glyphs drawn with strokes so they look identical on both systems. */
 /* The interface icons, from Fluent UI System Icons (src/ui_icons.h, in this order). */
 enum { ICON_NONE, ICON_GEAR, ICON_FORWARD, ICON_BACKWARD, ICON_SEARCH, ICON_CLOSE, ICON_TRASH, ICON_CALENDAR, ICON_MOON, ICON_CLOCK, ICON_STAR, ICON_CHECK, ICON_BELL, ICON_BELL_ON,
-       ICON_BOLD, ICON_UNDERLINE, ICON_STRIKE, ICON_LIST, ICON_CHECKLIST, ICON_LINK, ICON_BOX, ICON_BOX_ON };
+       ICON_BOLD, ICON_UNDERLINE, ICON_STRIKE, ICON_LIST, ICON_CHECKLIST, ICON_LINK, ICON_BOX, ICON_BOX_ON, ICON_ITALIC, ICON_HIDE };
 /* An icon from Fluent UI, size points square, centred on (cx, cy), in the colour of the text around it:
    the outline, or the filled one for something switched on. */
 static void icon_drawn(Canvas *c,int kind,int cx,int cy,int size,int rgb,bool filled){
@@ -515,7 +515,7 @@ static void icon(Canvas *c,int kind,int cx,int cy,int rgb,int background){(void)
 static void chevron(Canvas *c,int cx,int cy,int dir,int rgb){icon_sized(c,dir>0?ICON_BACKWARD:ICON_FORWARD,cx,cy,16,rgb);}
 
 static const char *setting_names[]={"شمسی","میلادی","قمری","نمایش رویدادها","رویدادهای تقویم رسمی ایران",
- "رویدادهای ایران باستان","رویدادهای بین‌المللی","نشان دادن تعطیلات رسمی","رویدادهای شخصی","رویدادهای شیعی",
+ "رویدادهای ایران باستان","رویدادهای بین‌المللی","تعطیلات رسمی","رویدادهای شخصی","رویدادهای شیعی",
  "اصناف و مشاغل","نام دری ماه‌های شمسی","نام انگلیسی ماه‌های میلادی","اطلاعات نجومی"};
 static int is_category(int i){return i==4||i==5||i==6||i==8||i==9||i==10;}
 
@@ -689,7 +689,7 @@ static int hover_page(Canvas *c,const char *data,Palette p,bool draw){
  for(int i=1;i<nr;i++){size_t n=strlen(others);snprintf(others+n,sizeof(others)-n,"%s%s",i>1?" ـ ":"",date_value(rows[i]));}
  /* As on the day card: the weekday and date in one line in the title face, the other calendars under it,
     then the clocks. At the left the date tile with the weather under it; the two sides are centred on each other. */
- char heading[200];snprintf(heading,sizeof(heading),"%s %s",weekday,nr?date_value(rows[0]):"");
+ char heading[200];snprintf(heading,sizeof(heading),"%s، %s",weekday,nr?date_value(rows[0]):"");
  int right_h=30+(*others?22:0)+(*hover_clocks?22:0);
  /* As on the day card: the weather at the left (the sign large, the temperature beside it, the city and sky under it),
     centred on the lines at the right. */
