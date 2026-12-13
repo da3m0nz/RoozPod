@@ -1,33 +1,19 @@
-"""Render RoozPod's folded calendar page at native launcher and tray resolutions."""
+"""Render RoozPod's launcher and daily tray icons."""
 from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
-import math
 root=Path(__file__).resolve().parents[1]
 out=root/'build/icons';out.mkdir(parents=True,exist_ok=True)
 fontfile=str(root/'assets/Vazirmatn-Bold.ttf')
 def centered(pen,xy,glyph,font,color):
     b=pen.textbbox((0,0),glyph,font=font)
     pen.text((xy[0]-(b[0]+b[2])/2,xy[1]-(b[1]+b[3])/2),glyph,font=font,fill=color)
+# 1024 px export of assets/icon.svg. Keep packaging independent of SVG renderers.
+with Image.open(root/'assets/icon.png') as source:
+    master = source.convert('RGBA')
+
 def launcher(size):
-    n=size*2
-    def pt(v):return round(v*n/128)
-    def coords(*points):return tuple(pt(v) for v in points)
-    rgba=Image.new('RGBA',(n,n));mask=Image.new('L',(n,n))
-    ImageDraw.Draw(mask).rounded_rectangle(coords(8,8,120,120),radius=pt(27),fill=255)
-    low=(37,55,111);high=(44,166,166)
-    grad=Image.new('RGB',(n,n));pen=ImageDraw.Draw(grad)
-    for y in range(n):
-        t=y/(n-1)
-        pen.line((0,y,n,y),fill=tuple(round(a+(b-a)*t) for a,b in zip(high,low)))
-    rgba.paste(grad,(0,0),mask);pen=ImageDraw.Draw(rgba)
-    def rr(x1,y1,x2,y2,r,col):pen.rounded_rectangle(coords(x1,y1,x2,y2),radius=pt(r),fill=col)
-    rr(33,37,102,101,13,'#23556d');rr(30,33,99,97,12,'#a6e1df')
-    rr(25,28,94,92,12,'#f4faf4')
-    pen.polygon([coords(73,92),coords(94,72),coords(94,83),coords(85,92)],fill='#3a838e')
-    pen.polygon([coords(73,92),coords(76,77),coords(94,72)],fill='#b7dfda')
-    for x in (40,72):rr(x,22,x+5,34,2.5,'#c2ebe0')
-    centered(pen,coords(58,61),'۷',ImageFont.truetype(fontfile,pt(47)),'#294d68')
-    return rgba.resize((size,size),Image.Resampling.LANCZOS)
+    return master.resize((size, size), Image.Resampling.LANCZOS)
+
 launcher(1024).save(out/'launcher.png')
 sizes=[16,20,24,32,48,64,128,256]
 launcher(256).save(out/'launcher.ico',sizes=[(s,s) for s in sizes],append_images=[launcher(s) for s in sizes[:-1]])
