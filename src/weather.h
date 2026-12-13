@@ -34,7 +34,7 @@ static void weather_path(char *out,size_t n,double lat,double lon){
 }
 /* Air quality: a second, free Open-Meteo service. */
 static const char *air_host="air-quality-api.open-meteo.com";
-static void air_path(char *out,size_t n,double lat,double lon){snprintf(out,n,"/v1/air-quality?latitude=%.2f&longitude=%.2f&current=us_aqi",lat,lon);}
+static void air_path(char *out,size_t n,double lat,double lon){snprintf(out,n,"/v1/air-quality?latitude=%.2f&longitude=%.2f&current=us_aqi,pm2_5,pm10",lat,lon);}
 /* This day in history: the events section of Persian Wikipedia's page for a date ("۱۰_آذر"). */
 static const char *history_host="fa.wikipedia.org";
 /* Wikitext lines of events ("* [[۱۳۵۷]] - …") made plain, the latest `max` of them, one per line. */
@@ -95,9 +95,21 @@ static bool weather_parse(const char *json,Weather *w){
   for(int i=0;i<m;i++){n.htemp[i]=t[i];n.hcode[i]=(int)c[i];n.hday[i]=i<nd?(int)d[i]:1;}n.hours=m;}
  n.ok=true;*w=n;return true;
 }
+/* The US EPA's breakpoints: concentration (µg/m³) to index, linear in each band. */
+typedef struct {float lo,hi;int ilo,ihi;} EpaBand;
+static const EpaBand pm25_scale[]={{0,9,0,50},{9.1f,35.4f,51,100},{35.5f,55.4f,101,150},{55.5f,125.4f,151,200},{125.5f,225.4f,201,300},{225.5f,325.4f,301,500},{-1,0,0,0}};
+static const EpaBand pm10_scale[]={{0,54,0,50},{55,154,51,100},{155,254,101,150},{255,354,151,200},{355,424,201,300},{425,604,301,500},{-1,0,0,0}};
+static int epa_index(float c,const EpaBand *s){
+ for(int i=0;s[i].lo>=0;i++)if(c<=s[i].hi||s[i+1].lo<0){float x=c>s[i].hi?s[i].hi:c;return (int)((s[i].ihi-s[i].ilo)*(x-s[i].lo)/(s[i].hi-s[i].lo)+s[i].ilo+.5f);}
+ return -1;
+}
 static bool air_parse(const char *json,Weather *w){
- const char *cur=json?strstr(json,"\"current\":{"):NULL;float v;if(!cur||!json_number(cur,"us_aqi",&v))return false;
- w->aqi=(int)v;return true;
+ const char *cur=json?strstr(json,"\"current\":{"):NULL;if(!cur)return false;
+ float v,pm25,pm10;if(json_number(cur,"us_aqi",&v)&&v>=0){w->aqi=(int)(v+.5f);return true;}
+ /* No index this hour (it is null at times): work it out from the particles, as the US EPA does. */
+ int a=-1;if(json_number(cur,"pm2_5",&pm25)&&pm25>=0)a=epa_index(pm25,pm25_scale);
+ if(json_number(cur,"pm10",&pm10)&&pm10>=0){int b=epa_index(pm10,pm10_scale);if(b>a)a=b;}
+ if(a<0)return false;w->aqi=a;return true;
 }
 /* Air quality in words, and its colour. */
 static const char *aqi_words(int a){return a<=50?"پاک":a<=100?"قابل قبول":a<=150?"ناسالم برای حساس‌ها":a<=200?"ناسالم":a<=300?"بسیار ناسالم":"خطرناک";}

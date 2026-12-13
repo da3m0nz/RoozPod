@@ -1211,7 +1211,7 @@ static void refresh(int force){
  int j=today(),dark=!setting(personalize,L"SystemUsesLightTheme",1);
  FeedJob *job=begin_feed(mask,j);
  if(job){HANDLE worker=CreateThread(NULL,0,fetch_job,job,0,NULL);if(worker)CloseHandle(worker);else finish_feed(job);}
- planner_tick(desktop,mask,time(NULL));if(weather_due()||history_due())fetch_weather();
+ planner_tick(desktop,mask,time(NULL));if(weather_due()||history_due())fetch_weather();else if(air_due())fetch_air();
  if(sync_read(false)){save_plan();sync_stickies();if(IsWindowVisible(board))board_layout();}   /* changed on another computer */static time_t last_minute;time_t minute=time(NULL)/60;
  if(!force&&j==lastday&&lastdark==dark&&minute==last_minute)return;
  last_minute=minute;lastday=j;lastdark=dark;
@@ -1320,8 +1320,8 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM wp,LPARAM lp){
  case WM_APP+2:finish_feed((FeedJob*)lp);refresh(1);return 0;
  case WM_APP+4:fun_arrived((Download*)lp);refresh(1);if(IsWindowVisible(board))board_layout();return 0;
  case WM_APP+9:{char *body=(char*)lp;   /* the forecast (wp 0), then the air (wp 1) */
-  if(!wp){weather_busy=false;if(body&&weather_arrived(body)){fetch_air();refresh(1);redraw_widgets();}}
-  else if(wp==1){if(body&&air_arrived(body))refresh(1);}
+  if(!wp){weather_busy=false;if(body&&weather_arrived(body)){if(air_due())fetch_air();refresh(1);redraw_widgets();if(IsWindowVisible(board))board_layout();}}
+  else if(wp==1){if(body&&air_arrived(body)){refresh(1);if(IsWindowVisible(board))board_layout();}}
   else if(body&&history_arrived(history_asked,body)&&IsWindowVisible(board))board_layout();
   free(body);return 0;}
  case WM_HOTKEY:if(IsWindowVisible(board)&&anim_dir>=0)hide_board();else open_board(home_page());return 0;

@@ -2025,7 +2025,10 @@ static bool history_arrived(int day,const char *json){
  char out[1400];if(!history_parse(json,out,sizeof(out),3))return false;
  history[history_next].day=day;snprintf(history[history_next].text,sizeof(history[0].text),"%s",out);history_next=(history_next+1)%6;return true;
 }
-static void air_request(char *path,size_t n){const City *c=home_city();air_path(path,n,c->lat,c->lon);}
+static long long air_tried;
+/* The air quality is asked for on its own: every half hour, again 10 minutes after a failure. */
+static bool air_due(void){long long now=(long long)time(NULL);return !planner.no_weather&&weather.ok&&now-air_tried>=600&&now-weather.aqi_when>1800;}
+static void air_request(char *path,size_t n){const City *c=home_city();air_path(path,n,c->lat,c->lon);air_tried=(long long)time(NULL);}
 static bool air_arrived(const char *json){if(!air_parse(json,&weather))return false;weather.aqi_when=(long long)time(NULL);return true;}
 /* Whether to ask for the forecast: none yet, another city, or older than half an hour (and not asked in the last ten minutes). */
 static bool weather_due(void){
@@ -2036,6 +2039,7 @@ static bool weather_due(void){
 static void weather_request(char *path,size_t n){const City *c=home_city();weather_path(path,n,c->lat,c->lon);planner.weather_tried=(long long)time(NULL);}
 static bool weather_arrived(const char *json){
  if(!weather_parse(json,&weather))return false;
+ if(weather.city!=planner.city){weather.aqi=-1;weather.aqi_when=0;air_tried=0;}   /* another city: its own air, asked for now */
  weather.when=(long long)time(NULL);weather.city=planner.city;weather.first_day=today();return true;
 }
 /* ---------- the desktop calendar ---------- */

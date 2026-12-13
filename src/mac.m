@@ -499,7 +499,7 @@ static void fetch_weather(void){
  [[NSURLSession.sharedSession dataTaskWithURL:url completionHandler:^(NSData *data,NSURLResponse *r,NSError *error){
   NSString *body=!error&&[(NSHTTPURLResponse*)r statusCode]==200&&data?[[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding]:nil;
   dispatch_async(dispatch_get_main_queue(),^{weather_busy=NO;
-   if(body&&weather_arrived(body.UTF8String?:"")){fetch_air();sync_widget();[(id)NSApp.delegate performSelector:NSSelectorFromString(@"funArrived")];}});
+   if(body&&weather_arrived(body.UTF8String?:"")){if(air_due())fetch_air();sync_widget();[(id)NSApp.delegate performSelector:NSSelectorFromString(@"funArrived")];}});
  }] resume];
 }
 static Platform desktop={save_plan,startup,clipboard_text,notify_user,set_mask,save_feeds,open_url,quit_app,apply_hotkey,export_text,import_text,fetch_fun,sync_stickies,format_memo,check_update_now,install_update,sync_widget,fetch_weather,open_file,sync_now};
@@ -913,7 +913,7 @@ static void set_mask(unsigned value){
  BOOL dark=is_dark(item.button.effectiveAppearance);
  int j=today();FeedJob *job=begin_feed(mask,j);
  if(job)dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY,0),^{fetch_job(job);dispatch_async(dispatch_get_main_queue(),^{finish_feed(job);[self refresh:YES];});});
- planner_tick(desktop,mask,time(NULL));if(weather_due()||history_due())fetch_weather();
+ planner_tick(desktop,mask,time(NULL));if(weather_due()||history_due())fetch_weather();else if(air_due())fetch_air();
  if(sync_read(NO)){save_plan();sync_stickies();if(popover.shown)[self layoutBoard];}   /* changed on another computer */static time_t last_minute;time_t minute=time(NULL)/60;
  if(!force&&lastDay==j&&dark==lastDark&&minute==last_minute)return;
  last_minute=minute;lastDay=j;lastDark=dark;
