@@ -1,7 +1,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset=".github/brand/banner-dark.svg">
-    <img src=".github/brand/banner-light.svg" alt="RoozPod: A Persian calendar for your menu bar and taskbar" width="100%">
+    <img src=".github/brand/banner-light.svg" alt="RoozPod · A Persian calendar with notes and reminders" width="100%">
   </picture>
 </p>
 
@@ -12,6 +12,7 @@
 </p>
 
 <p align="center">
+  <a href="#screenshots"><b>Screenshots</b></a> &nbsp;·&nbsp;
   <a href="#download"><b>Download</b></a> &nbsp;·&nbsp;
   <a href="#features"><b>Features</b></a> &nbsp;·&nbsp;
   <a href="#build-from-source"><b>Build from source</b></a> &nbsp;·&nbsp;
@@ -19,9 +20,20 @@
   <a href="#فارسی"><b>فارسی</b></a>
 </p>
 
-RoozPod is a Persian (Solar Hijri) calendar for the macOS menu bar and the Windows taskbar. The two-digit number on its icon is always today's day of the Persian month. One click opens the month beside the icon, with holidays, events, reminders and your Google Calendar.
+**RoozPod** shows the day of the Persian month in the macOS menu bar or Windows taskbar. Open it to see holidays, compare Solar Hijri, Gregorian and lunar Hijri dates, or attach a reminder to a day.
 
-<p align="center"><img src="docs/RoozPod-1.2.png" alt="RoozPod in light and dark mode" width="720"></p>
+## Screenshots
+
+<table>
+<tr>
+<td width="50%" valign="top"><img src="docs/screenshots/mac-month-light.png" alt="Persian month and weather on macOS" width="100%"><br><sub>macOS · Light</sub></td>
+<td width="50%" valign="top"><img src="docs/screenshots/win-month-dark.png" alt="Persian month and daily events on Windows" width="100%"><br><sub>Windows · Dark</sub></td>
+</tr>
+</table>
+
+[Convert a date on macOS](docs/screenshots/mac-convert-dark.png) · [Take notes on Windows](docs/screenshots/win-notes-light.png)
+
+Captured by the [desktop build](https://github.com/da3m0nz/RoozPod/actions/runs/49149981125) on both platforms.
 
 ## Download
 
@@ -58,17 +70,36 @@ Each release includes a `SHA256SUMS.txt` file. Compare it with:
 
 ## Features
 
+- **Check a day.** Press `Ctrl+Alt+R` on Windows or `Control+Option+R` on Mac. Choose a day to see events and copy a date.
+- **Plan ahead.** Count working days, pin a note to the desktop or set a repeating reminder that works offline.
+- **Connect calendars.** Subscribe to a read-only iCal feed, including Google Calendar. Keep the private calendar URL to yourself.
+
+<details>
+<summary>Calendar, events, notes and sync</summary>
+
 - **Month calendar:** today in the colour of the season, holidays in red and a dot on days with reminders. The Gregorian or lunar Hijri day can be shown under each Persian date. Move between months with the buttons, the mouse wheel or Page Up / Page Down.
 - **Day card:** the Persian, Gregorian and lunar Hijri dates, whether it's a holiday, and the day's events by category. Copy any date as text or numbers.
 - **Hover card:** a summary of today when you rest the pointer on the icon.
 - **Up next:** release dates of games, films, series and albums, and events such as WWDC, The Game Awards, the Oscars and the World Cup, week by week (off by default).
 - **Notes:** coloured rich-text notes with links, each of which can also live on the desktop as a sticky note. Notes can belong to a day, and search finds them.
 - **Sync:** keep reminders and notes in a folder you choose (for example iCloud Drive or OneDrive) to use them on more than one computer.
+
+</details>
+
+<details>
+<summary>Tools, widgets, weather and clocks</summary>
+
 - **More tools:** working days between two dates, a world clock, the Qibla direction, and "on this day" in history from Persian Wikipedia.
 - **Widgets:** on the Mac, «Today», «Month» and «Prayer times» widgets in the widget gallery (right-click the desktop → Edit Widgets). On both systems, a small glass month calendar, a today card and a prayer-times card on the desktop, each with the weather. Drag to move; double-click to open the calendar.
 - **Weather:** the current temperature, the next 24 hours, a 16-day forecast, air quality and a heads-up before rain, snow or a storm, from [Open-Meteo](https://open-meteo.com), in the day card, hover card and widgets. Only your city's coordinates are sent, and you can turn it off.
 - **Week view and countdowns:** see a week at a glance, and count down the days to the reminders you pin.
 - **Clocks and search:** your city's time and up to two more cities; search events, reminders and releases up to two years ahead.
+
+</details>
+
+<details>
+<summary>Reminders, calendars, themes and accessibility</summary>
+
 - **Offline reminders:** once, daily, weekly, monthly or yearly, with years since for birthdays and anniversaries, one-click reminders from Up next, with an early alert and a "10 minutes later" button. No account or internet needed.
 - **Date tools:** convert between the Persian, Gregorian and lunar calendars (1304–1498 SH), count the days between two dates, and work out an age.
 - **Personal calendars:** read-only Google Calendar and iCal subscriptions, with an optional alert 10 minutes before each meeting.
@@ -76,7 +107,7 @@ Each release includes a `SHA256SUMS.txt` file. Compare it with:
 - **Themes:** eight themes, each in light and dark, painted by the app itself. The default follows the YoRHa Software look: warm paper, frosted panels and a seasonal accent colour.
 - **Keyboard and accessibility:** open it from anywhere with Ctrl+Alt+R (Windows) or Control+Option+R (Mac); every control works with Tab and Space and with screen readers (Narrator, NVDA, VoiceOver).
 
-<p align="center"><img src="docs/RoozPod-1.2-pages.png" alt="RoozPod pages in light and dark mode" width="900"></p>
+</details>
 
 ## Build from source
 
@@ -139,9 +170,9 @@ Ideas, bug reports and pull requests are welcome. See [CONTRIBUTING.md](.github/
 
 ## ‏فارسی
 
-<div dir="rtl">
+‏**روزپاد** روز ماه شمسی را در نوار منوی مک یا نوار وظیفهٔ ویندوز نشان می‌دهد. روی عدد روز کلیک کنید تا مناسبت‌ها را ببینید، تاریخ شمسی را به میلادی و قمری تبدیل کنید یا برای یک روز یادآور بگذارید.
 
-‏**روزپاد** تقویم فارسی برای نوار منوی مک و نوار وظیفهٔ ویندوز است. عدد دو رقمی روی آیکون (مثل ۰۷) همیشه روزِ ماه شمسی است. با یک کلیک تقویم ماه کنار آیکون باز می‌شود و مناسبت‌ها، تعطیلات، یادآورها و رویدادهای Google Calendar شما را نشان می‌دهد.
+[نمای روشن در مک](docs/screenshots/mac-month-light.png) · [نمای تیره در ویندوز](docs/screenshots/win-month-dark.png)
 
 ### ‏دریافت
 
@@ -189,9 +220,7 @@ Ideas, bug reports and pull requests are welcome. See [CONTRIBUTING.md](.github/
 - ‏**نسخهٔ تازه:** روزی یک بار بررسی می‌شود و اگر نسخهٔ تازه‌ای منتشر شده باشد، یک اعلان بی‌صدا نشان داده می‌شود. فقط نشانی عمومی انتشارهای GitHub خوانده می‌شود و می‌توانید این کار را در تنظیمات خاموش کنید.
 - ‏**دسته‌های رویداد:** رسمی ایران، ایران باستان، بین‌المللی (شامل مناسبت‌های آمریکا مثل روز شکرگزاری، روز استقلال، روز یادبود و روز کارگر، و مناسبت‌های مسیحی مثل عید پاک و کریسمس)، شیعی، اصناف و مشاغل و شخصی. هر دسته جداگانه روشن یا خاموش می‌شود. نام دری ماه‌های شمسی (حمل، ثور…) و نام انگلیسی ماه‌های میلادی هم قابل انتخاب است.
 
-<p align="center">
-  <img src="docs/RoozPod-1.2-pages.png" alt="صفحه‌های روزپاد در حالت روشن و تیره" width="900">
-</p>
+تصویرهای [تقویم](docs/screenshots/mac-month-light.png)، [تبدیل تاریخ](docs/screenshots/mac-convert-dark.png) و [یادداشت‌ها](docs/screenshots/win-notes-light.png) را ببینید.
 
 ### ‏استفاده
 
