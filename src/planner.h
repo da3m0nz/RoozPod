@@ -531,7 +531,7 @@ static int month_page(unsigned mask,int y){
   Part *next=button(NEXT_MONTH,box(MARGIN,y,w3,32),v->week_view?"هفتهٔ بعد":"ماه بعد",PLAIN);next->glyph=ICON_FORWARD;}
  y+=46;
  y+=34;   /* «ماه» / «هفته», centred under the buttons */
- const int CELL=v->cal==PERSIAN?42:50;
+ const int CELL=v->cal==PERSIAN?40:48;
  int spare=0;   /* the rows a short month leaves empty: kept at the bottom of the page, so the day card sits 16 under the grid and the page keeps its height */
  if(v->week_view){   /* a row a day, in the room of the month's grid, so nothing else moves */
   int s=v->day-(v->day+2)%7,area=24+6*CELL,rh=area/7;
@@ -609,7 +609,7 @@ static int month_page(unsigned mask,int y){
   y+=4;rule(y);y+=6;add(HOURS,0,box(MARGIN+INSET,y,CONTENT-2*INSET,58));y+=62;weather_row=72;}
  /* The details have a fixed room, so the card (and the window) keep one height from day to day;
     a longer day shows «بیشتر» to open the rest. */
- enum { DETAILS_ROOM=290 };
+ enum { DETAILS_ROOM=250 };
  bool open=v->details_day==v->day;
  int full=details_block(measure,MARGIN+INSET,y,CONTENT-2*INSET,v->details,season_palette(0,false),false,100000);
  bool longer=full>DETAILS_ROOM-20-weather_row;
@@ -1898,9 +1898,14 @@ static void planner_layout(unsigned mask){
  /* What an action did («تاریخ کپی شد.») is painted over the bottom of the window, so the page keeps its height. */
  /* Taller than the screen allows: the window stops there and the page scrolls under the tabs. */
  v->content_height=end+MARGIN<220?220:end+MARGIN;
- /* «پیش رو» is always as tall as the window may be, so its week buttons stay put from week to week and filter to filter. */
- if(v->page==UPCOMING&&v->max_height>0&&v->content_height<v->max_height)v->content_height=v->max_height;
+ /* «پیش رو» is exactly as tall as the calendar, so moving between the two, from week to week, or filter to filter,
+    nothing moves; a longer week scrolls. */
+ static int month_height;
+ if(v->page==MONTH)month_height=v->content_height;
+ if(v->page==UPCOMING){int h=month_height?month_height:v->max_height;if(h>0&&v->content_height<h)v->content_height=h;
+}
  v->height=v->max_height>0&&v->content_height>v->max_height?v->max_height:v->content_height;
+ if(v->page==UPCOMING&&month_height&&v->height>month_height)v->height=month_height;   /* never taller than the calendar */
  {int most=v->content_height-v->height;if(v->scroll>most)v->scroll=most;if(v->scroll<0)v->scroll=0;}
  v->focus=-1;
  if(v->focus_id)for(int i=0;i<v->count;i++)if(v->parts[i].id==v->focus_id&&(v->parts[i].kind==BUTTON||v->parts[i].kind==DAY||v->parts[i].kind==SWITCH||v->parts[i].kind==WHEEL)){v->focus=i;break;}
