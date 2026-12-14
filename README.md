@@ -91,7 +91,7 @@ Each release includes a `SHA256SUMS.txt` file. Compare it with:
 
 - **More tools:** working days between two dates, a world clock, the Qibla direction, and "on this day" in history from Persian Wikipedia.
 - **Widgets:** on the Mac, «Today», «Month» and «Prayer times» widgets in the widget gallery (right-click the desktop → Edit Widgets). On both systems, a small glass month calendar, a today card and a prayer-times card on the desktop, each with the weather. Drag to move; double-click to open the calendar.
-- **Weather:** the current temperature, the next 24 hours, a 16-day forecast, air quality and a heads-up before rain, snow or a storm, from [Open-Meteo](https://open-meteo.com), in the day card, hover card and widgets. Only your city's coordinates are sent, and you can turn it off.
+- **Weather:** the current temperature, the next 24 hours, a 16-day forecast, air quality (from the nearest station, by WAQI, aqicn.org) and a heads-up before rain, snow or a storm, from [Open-Meteo](https://open-meteo.com), in the day card, hover card and widgets. Only your city's coordinates are sent, and you can turn it off.
 - **Week view and countdowns:** see a week at a glance, and count down the days to the reminders you pin.
 - **Clocks and search:** your city's time and up to two more cities; search events, reminders and releases up to two years ahead.
 
@@ -102,6 +102,7 @@ Each release includes a `SHA256SUMS.txt` file. Compare it with:
 
 - **Offline reminders:** once, daily, weekly, monthly or yearly, with years since for birthdays and anniversaries, one-click reminders from Up next, with an early alert and a "10 minutes later" button. No account or internet needed.
 - **Date tools:** convert between the Persian, Gregorian and lunar calendars (1304–1498 SH), count the days between two dates, and work out an age.
+- **Tools:** move a date by any number of days; instalments for a bank loan, qard al-hasan, or four-part buying (SnapPay, TorobPay, DigiPay), with a monthly reminder; Persian digits and a Persian text clean-up on the text you copied; and checking a national ID, bank card (with its bank), Sheba, or mobile number, all on your computer.
 - **Personal calendars:** read-only Google Calendar and iCal subscriptions, with an optional alert 10 minutes before each meeting.
 - **Sky and prayer times:** the moment of Nowruz and each season, moon phases and signs, and prayer times for about 290 cities, all offline.
 - **Themes:** eight themes, each in light and dark, painted by the app itself. The default follows the YoRHa Software look: warm paper, frosted panels and a seasonal accent colour.
@@ -200,7 +201,7 @@ Ideas, bug reports and pull requests are welcome. See [CONTRIBUTING.md](.github/
 - ‏**پیش رو:** هفته‌به‌هفته، تاریخ انتشار آثار و رویدادهای دنیای سرگرمی، با فیلتر بازی، فیلم، سریال، موسیقی و رویداد. کارت روز فقط یک خط خلاصه از آن دارد.
 - ‏**یادداشت:** یادداشت‌های رنگی با قالب‌بندی و لینک، که می‌توانند به یک روز تعلق داشته باشند و در جست‌وجو پیدا شوند. هر کدام را می‌توانید به‌صورت یادداشت چسبان (sticky note) روی دسکتاپ هم داشته باشید؛ قابل جابه‌جایی، با دو بار کلیک برای ویرایش.
 - ‏**ویجت:** در مک، ویجت‌های «امروز»، «تقویم ماه» و «اوقات شرعی» در بخش ویجت‌های مک (روی دسکتاپ راست‌کلیک ← ویرایش ویجت‌ها). در هر دو سیستم، تقویم ماه کوچک و شیشه‌ای، کارت امروز و کارت اوقات شرعی روی دسکتاپ، هر کدام با آب‌وهوا؛ قابل جابه‌جایی و با دو بار کلیک برای باز کردن تقویم.
-- ‏**آب‌وهوا:** دمای اکنون، ۲۴ ساعت آینده، پیش‌بینی ۱۶ روزه، کیفیت هوا و هشدار پیش از باران، برف یا طوفان از [Open-Meteo](https://open-meteo.com)، در کارت روز، کارت شناور و ویجت‌ها. فقط مختصات شهر فرستاده می‌شود و می‌توانید آن را خاموش کنید.
+- ‏**آب‌وهوا:** دمای اکنون، ۲۴ ساعت آینده، پیش‌بینی ۱۶ روزه، کیفیت هوا (از نزدیک‌ترین ایستگاه سنجش، از WAQI) و هشدار پیش از باران، برف یا طوفان از [Open-Meteo](https://open-meteo.com)، در کارت روز، کارت شناور و ویجت‌ها. فقط مختصات شهر فرستاده می‌شود و می‌توانید آن را خاموش کنید.
 - ‏**نمای هفته و شمارش معکوس:** یک هفته در یک نگاه، و شمارش روزهای مانده تا یادآورهایی که سنجاق می‌کنید.
 - ‏**همگام‌سازی:** یادآورها و یادداشت‌ها در پوشه‌ای که انتخاب می‌کنید (مثل iCloud Drive یا OneDrive) نگه داشته می‌شوند تا روی چند رایانه در دسترس باشند.
 - ‏**ابزارهای بیشتر:** روزهای کاری بین دو تاریخ، ساعت جهانی، جهت قبله، و «در چنین روزی» از ویکی‌پدیای فارسی.
@@ -208,6 +209,7 @@ Ideas, bug reports and pull requests are welcome. See [CONTRIBUTING.md](.github/
 - ‏**جست‌وجو:** با تایپ کردن، مناسبت‌ها، یادآورها و رویدادهای سرگرمی تا دو سال آینده پیدا می‌شوند.
 - ‏**یادآور آفلاین:** یادآور یک‌باره، روزانه، هفتگی، ماهانه یا سالانه، با شمارش سال برای تولد و سالگرد، و افزودن با یک کلیک از «پیش رو»، با انتخاب تاریخ با چرخ‌های روز و ماه و سال، بدون نیاز به حساب کاربری یا اینترنت. هشدار یک ساعت یا یک روز زودتر، دکمهٔ «۱۰ دقیقهٔ بعد» روی اعلان، و ذخیره و بازیابی یادآورها در یک فایل.
 - ‏**تبدیل تاریخ** بین شمسی، میلادی و قمری، از ۱۳۰۴ تا ۱۴۹۸ شمسی، با چرخ‌های تاریخ. **فاصلهٔ دو تاریخ** به روز، هفته و سال و ماه، و **«من چند سالمه؟!»** که سن را به روش رسمی آمریکا و اروپا حساب می‌کند.
+- ‏**ابزار:** جابه‌جایی تاریخ به هر تعداد روز. محاسبهٔ اقساط وام بانکی، قرض‌الحسنه، یا خرید چهار قسطی (اسنپ‌پی، ترب‌پی، دیجی‌پی) با یادآور ماهانه. تبدیل اعداد و ویرایش متن فارسیِ کپی‌شده. و بررسی کد ملی، کارت بانکی (با نام بانک)، شبا، یا شمارهٔ موبایل، همه روی کامپیوتر خودتان.
 - ‏**دنیای سرگرمی:** تاریخ انتشار بازی‌ها، فیلم‌ها، سریال‌ها و آلبوم‌های مهم، و رویدادهای فناوری و بازی (WWDC، The Game Awards، Summer Game Fest…)، جشنواره‌ها و مراسم (اسکار، گرمی، کوچلا…) و مسابقات ورزشی بزرگ (فینال لیگ قهرمانان، سوپربول، جام جهانی، المپیک…). فهرست هر روز از TMDB، IGDB، Wikidata و ویکی‌پدیا ساخته می‌شود، تأخیرها و تاریخ‌های تقریبی را نشان می‌دهد و پس از دریافت بدون اینترنت هم دیده می‌شود. پیش‌فرض خاموش است.
 - ‏**راه‌اندازی بار اول:** خوش‌آمدگویی و چند مرحلهٔ کوتاه برای انتخاب تقویم‌ها، رویدادها، شهر، سرگرمی و رفتار برنامه.
 - ‏**کلید میانبر:** تقویم با Ctrl+Alt+R در ویندوز و Control+Option+R در مک از هر جایی باز می‌شود.

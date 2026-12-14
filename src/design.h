@@ -17,7 +17,7 @@
 #include "weather_icons.h"
 #include "ui_icons.h"
 
-enum { WIDTH=440, CONTENT=WIDTH-2*MARGIN };
+enum { WIDTH=472, CONTENT=WIDTH-2*MARGIN };   /* wide enough for the six tabs, the gear and – with room around each */
 enum { LEADING, CENTER, TRAILING, JUSTIFIED };
 typedef struct {int x,y,w,h;} Box;
 typedef struct Canvas Canvas;
@@ -578,7 +578,7 @@ static void moon_phase(Canvas *c,int cx,int cy,int r,int elongation,Palette p){
 }
 
 /* Event text column width, shared with tools/type_atlas.py (EVENT_WIDTH). */
-enum { EVENT_WIDTH=286 };
+enum { EVENT_WIDTH=318 };
 
 /* Holiday notice, event groups and events of a summary, below its dates.
  * Returns the height used; stops at `limit` and reports what was left out. */
