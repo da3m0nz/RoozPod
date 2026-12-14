@@ -20,6 +20,7 @@ typedef struct {
  void (*fetch_weather)(void);              /* ask for the forecast (weather_request), then weather_arrived() */
  void (*open_file)(const char *name,const char *utf8);
  void (*sync)(int what);                   /* reminders and notes through a cloud folder: 0 turned on or off, 1 choose the folder */   /* write a temporary file and open it with its app (an .ics in the calendar) */
+ bool (*paste)(char *out,size_t n);        /* the text on the clipboard, as UTF-8 (the tools change it and copy it back) */
 } Platform;
 
 static void feedback(const char *s){snprintf(planner.feedback,sizeof(planner.feedback),"%s",s);}
@@ -59,7 +60,7 @@ static void reminders_to_text(char *out,size_t n){
  size_t len=(size_t)snprintf(out,n,"%s\n",backup_header);
  for(int i=0;i<MAX_REMINDERS&&len<n;i++){const Reminder *r=&reminders[i];if(!r->title[0])continue;
   Date d=from_day(PERSIAN,r->day);
-  len+=(size_t)snprintf(out+len,n-len,"%04d/%02d/%02d\t%02d:%02d\t%d\t%d\t%s\n",d.y,d.m,d.d,r->minute/60,r->minute%60,r->repeat,reminder_lead(r)|(r->lead&REMINDER_COUNTDOWN),r->title);}
+  len+=(size_t)snprintf(out+len,n-len,"%04d/%02d/%02d\t%02d:%02d\t%d\t%d\t%s%s%s\n",d.y,d.m,d.d,r->minute/60,r->minute%60,r->repeat,reminder_lead(r)|(r->lead&REMINDER_COUNTDOWN),r->title,reminder_notes[i][0]?"\t":"",reminder_notes[i]);}   /* the note, if any, after a tab */
 }
 /* Adds the reminders of a backup that are not already here; returns how many, or -1. */
 static int reminders_from_text(const char *text){
@@ -70,11 +71,11 @@ static int reminders_from_text(const char *text){
   char row[400];if(len<sizeof(row)){memcpy(row,line,len);row[len]=0;if(len&&row[len-1]=='\r')row[len-1]=0;
    Date d;int h,m,repeat,lead,at=0;
    if(sscanf(row,"%d/%d/%d\t%d:%d\t%d\t%d\t%n",&d.y,&d.m,&d.d,&h,&m,&repeat,&lead,&at)==7&&at&&row[at]){
-    int day=to_day(PERSIAN,d);const char *title=row+at;
+    int day=to_day(PERSIAN,d);char *title=row+at,*note=strchr(title,'\t');if(note)*note++=0;
     bool known=false;for(int i=0;i<MAX_REMINDERS;i++)if(reminders[i].title[0]&&reminders[i].day==day&&reminders[i].minute==h*60+m&&!strcmp(reminders[i].title,title))known=true;
     if(day&&h>=0&&h<24&&m>=0&&m<60&&repeat>=0&&repeat<5&&lead>=0&&lead<=(2|REMINDER_COUNTDOWN)&&(lead&3)<3&&strlen(title)<sizeof(reminders[0].title)&&!known)
      for(int i=0;i<MAX_REMINDERS;i++)if(!reminders[i].title[0]){Reminder *r=&reminders[i];memset(r,0,sizeof(*r));
-      r->day=day;r->minute=h*60+m;r->repeat=repeat;r->lead=lead;memcpy(r->title,title,strlen(title)+1);added++;break;}
+      r->day=day;r->minute=h*60+m;r->repeat=repeat;r->lead=lead;memcpy(r->title,title,strlen(title)+1);snprintf(reminder_notes[i],sizeof(reminder_notes[0]),"%s",note?note:"");added++;break;}
    }}
   line=end;
  }
@@ -88,7 +89,7 @@ static const char sync_header[]="RoozPod sync 1";
 static void sync_to_text(char *out,size_t n){
  size_t w=(size_t)snprintf(out,n,"%s\n",sync_header);
  for(int i=0;i<MAX_REMINDERS&&w<n;i++){const Reminder *r=&reminders[i];if(!r->title[0])continue;Date d=from_day(PERSIAN,r->day);
-  w+=(size_t)snprintf(out+w,n-w,"R\t%04d/%02d/%02d\t%02d:%02d\t%d\t%d\t%s\n",d.y,d.m,d.d,r->minute/60,r->minute%60,r->repeat,reminder_lead(r)|(r->lead&REMINDER_COUNTDOWN),r->title);}
+  w+=(size_t)snprintf(out+w,n-w,"R\t%04d/%02d/%02d\t%02d:%02d\t%d\t%d\t%s%s%s\n",d.y,d.m,d.d,r->minute/60,r->minute%60,r->repeat,reminder_lead(r)|(r->lead&REMINDER_COUNTDOWN),r->title,reminder_notes[i][0]?"\t":"",reminder_notes[i]);}
  for(int i=0;i<MAX_MEMOS&&w<n;i++){const Memo *m=&memos[i];if(!m->text[0])continue;
   Date d=memo_day[i]?from_day(PERSIAN,memo_day[i]):(Date){0,0,0};
   w+=(size_t)snprintf(out+w,n-w,"N\t%d\t%d\t%04d/%02d/%02d\t",m->color,m->pinned,d.y,d.m,d.d);
@@ -99,13 +100,15 @@ static void sync_to_text(char *out,size_t n){
 /* Replaces the reminders and notes with the file's; false if it is not a sync file. Where a note was left on the desktop stays. */
 static bool sync_from_text(const char *text){
  if(strncmp(text,sync_header,strlen(sync_header)))return false;
- static Reminder rs[MAX_REMINDERS];static Memo ms[MAX_MEMOS];static int ds[MAX_MEMOS];memset(rs,0,sizeof(rs));memset(ms,0,sizeof(ms));memset(ds,0,sizeof(ds));
+ static Reminder rs[MAX_REMINDERS];static Memo ms[MAX_MEMOS];static int ds[MAX_MEMOS];static char ns[MAX_REMINDERS][120];memset(rs,0,sizeof(rs));memset(ms,0,sizeof(ms));memset(ds,0,sizeof(ds));memset(ns,0,sizeof(ns));
  int nr=0,nm=0;
  for(const char *line=strchr(text,'\n');line&&*++line;line=strchr(line,'\n')){
   const char *end=strchr(line,'\n');size_t len=end?(size_t)(end-line):strlen(line);static char row[MEMO_TEXT*2+64];if(len>=sizeof(row))continue;memcpy(row,line,len);row[len]=0;if(len&&row[len-1]=='\r')row[len-1]=0;
   Date d;int a,b,c,e,at=0;
-  if(row[0]=='R'&&nr<MAX_REMINDERS&&sscanf(row,"R\t%d/%d/%d\t%d:%d\t%d\t%d\t%n",&d.y,&d.m,&d.d,&a,&b,&c,&e,&at)==7&&at&&row[at]&&strlen(row+at)<sizeof(rs[0].title)){
-   Reminder *r=&rs[nr];r->day=to_day(PERSIAN,d);r->minute=a*60+b;r->repeat=c>=0&&c<5?c:0;r->lead=e>=0&&e<=(2|REMINDER_COUNTDOWN)&&(e&3)<3?e:0;snprintf(r->title,sizeof(r->title),"%s",row+at);if(r->day)nr++;}
+  if(row[0]=='R'&&nr<MAX_REMINDERS&&sscanf(row,"R\t%d/%d/%d\t%d:%d\t%d\t%d\t%n",&d.y,&d.m,&d.d,&a,&b,&c,&e,&at)==7&&at&&row[at]){
+   char *note=strchr(row+at,'\t');if(note)*note++=0;if(strlen(row+at)>=sizeof(rs[0].title))continue;
+   Reminder *r=&rs[nr];r->day=to_day(PERSIAN,d);r->minute=a*60+b;r->repeat=c>=0&&c<5?c:0;r->lead=e>=0&&e<=(2|REMINDER_COUNTDOWN)&&(e&3)<3?e:0;snprintf(r->title,sizeof(r->title),"%s",row+at);
+   snprintf(ns[nr],sizeof(ns[0]),"%s",note?note:"");if(r->day)nr++;else{memset(r,0,sizeof(*r));ns[nr][0]=0;}}
   else if(row[0]=='N'&&nm<MAX_MEMOS&&sscanf(row,"N\t%d\t%d\t%d/%d/%d\t%n",&a,&b,&d.y,&d.m,&d.d,&at)==5&&at){
    Memo *m=&ms[nm];m->color=a&3;m->pinned=b?1:0;size_t w=0;
    for(const char *q=row+at;*q&&w+1<sizeof(m->text);q++){if(*q=='\\'&&q[1]){q++;m->text[w++]=*q=='n'?'\n':*q=='t'?'\t':*q;}else m->text[w++]=*q;}
@@ -113,16 +116,16 @@ static bool sync_from_text(const char *text){
    for(int k=0;k<MAX_MEMOS;k++)if(memos[k].text[0]&&!strcmp(memos[k].text,m->text)){m->x=memos[k].x;m->y=memos[k].y;}   /* where it sat on this desktop */
    if(m->text[0])nm++;}
  }
- memcpy(reminders,rs,sizeof(rs));memcpy(memos,ms,sizeof(ms));memcpy(memo_day,ds,sizeof(ds));reminders_loaded();return true;
+ memcpy(reminders,rs,sizeof(rs));memcpy(reminder_notes,ns,sizeof(ns));memcpy(memos,ms,sizeof(ms));memcpy(memo_day,ds,sizeof(ds));reminders_loaded();return true;
 }
 /* Turning sync on where a file already is: the two sets together, nothing lost. */
 static void sync_merge(const char *text){
- static Reminder lr[MAX_REMINDERS];static Memo lm[MAX_MEMOS];static int ld[MAX_MEMOS];
- memcpy(lr,reminders,sizeof(lr));memcpy(lm,memos,sizeof(lm));memcpy(ld,memo_day,sizeof(ld));
+ static Reminder lr[MAX_REMINDERS];static Memo lm[MAX_MEMOS];static int ld[MAX_MEMOS];static char ln[MAX_REMINDERS][120];
+ memcpy(lr,reminders,sizeof(lr));memcpy(ln,reminder_notes,sizeof(ln));memcpy(lm,memos,sizeof(lm));memcpy(ld,memo_day,sizeof(ld));
  if(!sync_from_text(text))return;
  for(int i=0;i<MAX_REMINDERS;i++)if(lr[i].title[0]){bool have=false;
   for(int k=0;k<MAX_REMINDERS;k++)if(reminders[k].title[0]&&reminders[k].day==lr[i].day&&reminders[k].minute==lr[i].minute&&!strcmp(reminders[k].title,lr[i].title))have=true;
-  if(!have)for(int k=0;k<MAX_REMINDERS;k++)if(!reminders[k].title[0]){reminders[k]=lr[i];break;}}
+  if(!have)for(int k=0;k<MAX_REMINDERS;k++)if(!reminders[k].title[0]){reminders[k]=lr[i];memcpy(reminder_notes[k],ln[i],sizeof(ln[i]));break;}}
  for(int i=0;i<MAX_MEMOS;i++)if(lm[i].text[0]){bool have=false;for(int k=0;k<MAX_MEMOS;k++)if(!strcmp(memos[k].text,lm[i].text))have=true;
   if(!have)for(int k=0;k<MAX_MEMOS;k++)if(!memos[k].text[0]){memos[k]=lm[i];memo_day[k]=ld[i];break;}}
  reminders_loaded();
@@ -161,7 +164,7 @@ static void open_page(int page){
 }
 
 /* Called after a field changes; returns true if the layout depends on it. */
-static bool planner_field_changed(int id){return id==QUERY_FIELD||id==DATE_FIELD||id==CITY_FIELD;}
+static bool planner_field_changed(int id){return id==QUERY_FIELD||id==DATE_FIELD||id==CITY_FIELD||id==LOAN_FIELD||id==CHECK_FIELD;}   /* the page follows what is typed */
 
 static void planner_action(Platform p,int id,unsigned mask){
  Planner *v=&planner;
@@ -193,13 +196,16 @@ static void planner_action(Platform p,int id,unsigned mask){
   note_clock(draft_clock,sizeof(draft_clock));   /* the time from its wheels */
   feedback(add_reminder(draft_title,draft_clock));
   if(!memcmp(backup,reminders,sizeof(backup)))return;
-  if(p.save()){draft_title[0]=0;v->fields_dirty=true;}
-  else{memcpy(reminders,backup,sizeof(backup));feedback("ذخیره انجام نشد.");}
+  for(char *q=draft_note;*q;q++)if(*q=='\t'||*q=='\n')*q=' ';   /* one line: the backup keeps it after a tab */
+  int slot=-1;for(int i=0;i<MAX_REMINDERS&&slot<0;i++)if(memcmp(&backup[i],&reminders[i],sizeof(Reminder)))slot=i;   /* the new one gets its note */
+  char old_note[120]="";if(slot>=0){memcpy(old_note,reminder_notes[slot],sizeof(old_note));snprintf(reminder_notes[slot],sizeof(reminder_notes[0]),"%s",draft_note);}
+  if(p.save()){draft_title[0]=0;draft_note[0]=0;v->fields_dirty=true;}
+  else{memcpy(reminders,backup,sizeof(backup));if(slot>=0)memcpy(reminder_notes[slot],old_note,sizeof(old_note));feedback("ذخیره انجام نشد.");}
  }
  else if(id==MORE_NOTES)v->note_page++;
  else if(id>=DELETE_FIRST&&id<DELETE_FIRST+MAX_REMINDERS){
-  int i=id-DELETE_FIRST;Reminder old=reminders[i];memset(&reminders[i],0,sizeof(Reminder));
-  if(!p.save()){reminders[i]=old;feedback("حذف انجام نشد.");}else feedback("یادآور حذف شد.");
+  int i=id-DELETE_FIRST;Reminder old=reminders[i];memset(&reminders[i],0,sizeof(Reminder));char old_note[120];memcpy(old_note,reminder_notes[i],sizeof(old_note));reminder_notes[i][0]=0;
+  if(!p.save()){reminders[i]=old;memcpy(reminder_notes[i],old_note,sizeof(old_note));feedback("حذف انجام نشد.");}else feedback("یادآور حذف شد.");
  }
  else if(id>=THEME_FIRST&&id<THEME_FIRST+3){
   int old=v->appearance;v->appearance=id-THEME_FIRST;
@@ -235,10 +241,10 @@ static void planner_action(Platform p,int id,unsigned mask){
  else if(id==WEATHER_SWITCH){v->no_weather=!v->no_weather;v->weather_tried=0;p.save();if(p.widget)p.widget();}
  else if(id>=UP_REMIND_FIRST&&id<UP_REMIND_FIRST+300&&id-UP_REMIND_FIRST<up_rows_n){   /* a bell in «پیش رو» */
   int k=id-UP_REMIND_FIRST,r=reminder_for(up_rows[k].j,up_rows[k].title);
-  if(r>=0){memset(&reminders[r],0,sizeof(Reminder));reminders_loaded();p.save();feedback("یادآور برداشته شد.");}
+  if(r>=0){memset(&reminders[r],0,sizeof(Reminder));reminder_notes[r][0]=0;reminders_loaded();p.save();feedback("یادآور برداشته شد.");}
   else{int free_slot=-1;for(int i=0;i<MAX_REMINDERS&&free_slot<0;i++)if(!reminders[i].title[0])free_slot=i;
    if(free_slot<0)feedback("فهرست یادآورها پر است.");
-   else{Reminder *n=&reminders[free_slot];memset(n,0,sizeof(*n));n->day=up_rows[k].j;n->minute=9*60;n->repeat=0;n->lead=0;
+   else{Reminder *n=&reminders[free_slot];memset(n,0,sizeof(*n));reminder_notes[free_slot][0]=0;n->day=up_rows[k].j;n->minute=9*60;n->repeat=0;n->lead=0;
     snprintf(n->title,sizeof(n->title),"%s",up_rows[k].title);reminders_loaded();p.save();feedback("یادآور برای ساعت ۹ صبح همان روز گذاشته شد.");}}}
  else if(id>=CAL_ADD_FIRST&&id<CAL_ADD_FIRST+MAX_REMINDERS&&reminders[id-CAL_ADD_FIRST].title[0]){   /* a reminder into Google Calendar, iCloud or Outlook */
   const Reminder *r=&reminders[id-CAL_ADD_FIRST];int j=r->day;for(int k=today();k<today()+370;k++)if(reminder_matches(r,k)){j=k;break;}
@@ -319,7 +325,34 @@ static void planner_action(Platform p,int id,unsigned mask){
  else if(id==TODAY_NOTE)v->note_day=today();
  else if((id>=WHEEL_FIRST&&id<WHEEL_FIRST+9)||time_wheel(id))wheel_roll(id,1);   /* Space or Return on a column */
  else if(id>=MODE_FIRST&&id<MODE_FIRST+3){v->diff_mode=id-MODE_FIRST;if(v->diff_mode&&!v->conv_day2)v->conv_day2=today();}
- else if(id>=MODE2_FIRST&&id<MODE2_FIRST+4){v->diff_mode=id-MODE2_FIRST;if(v->diff_mode&&!v->conv_day2)v->conv_day2=today();}
+ else if(id>=MODE2_FIRST&&id<MODE2_FIRST+8){v->diff_mode=id<MODE2_FIRST+5?tool_row1[id-MODE2_FIRST]:tool_row2[id-MODE2_FIRST-5];if(v->diff_mode&&!v->conv_day2)v->conv_day2=today();
+  if(v->diff_mode==5&&!v->loan_rate&&v->loan_kind==0)v->loan_rate=23;}
+ else if(id>=SHIFT_DIR_FIRST&&id<SHIFT_DIR_FIRST+2)v->shift_back=id-SHIFT_DIR_FIRST;
+ else if(id>=SHIFT_STEP_FIRST&&id<SHIFT_STEP_FIRST+4){static const int steps[]={10,1,-1,-10};v->shift_days+=steps[id-SHIFT_STEP_FIRST];if(v->shift_days<1)v->shift_days=1;if(v->shift_days>36500)v->shift_days=36500;}
+ else if(id>=SHIFT_PRESET_FIRST&&id<SHIFT_PRESET_FIRST+4){static const int days[]={7,30,90,365};v->shift_days=days[id-SHIFT_PRESET_FIRST];}
+ else if(id>=LOAN_KIND_FIRST&&id<LOAN_KIND_FIRST+3){v->loan_kind=id-LOAN_KIND_FIRST;v->loan_rate=v->loan_kind==0?23:v->loan_kind==1?4:0;if(v->loan_kind==1&&v->loan_months<24)v->loan_months=24;}
+ else if(id==LOAN_MONTHS_DOWN||id==LOAN_MONTHS_UP){static const int steps[]={3,6,9,12,18,24,36,48,60,72,84,120};int k=0;while(k<11&&steps[k]<v->loan_months)k++;
+  k+=id==LOAN_MONTHS_UP?(steps[k]==v->loan_months?1:0):-1;if(k<0)k=0;if(k>11)k=11;v->loan_months=steps[k];}
+ else if(id==LOAN_RATE_DOWN||id==LOAN_RATE_UP){v->loan_rate+=id==LOAN_RATE_UP?1:-1;if(v->loan_rate<0)v->loan_rate=0;if(v->loan_rate>60)v->loan_rate=60;}
+ else if(id==LOAN_REMIND){   /* a monthly reminder on today's day of the month, the instalment in its title */
+  char d[40];plain_digits(draft_loan,d,sizeof(d));double amount=0;for(char *q=d;*q;q++)if(*q>='0'&&*q<='9')amount=amount*10+(*q-'0');
+  if(amount<=0){feedback("اول مبلغ را بنویسید.");return;}
+  double pay=v->loan_kind<2?monthly_payment(amount,v->loan_rate,v->loan_months):amount*(1+v->loan_rate/100.0)/4;
+  int months=v->loan_kind<2?v->loan_months:3;char money[80],title[236],raw[160];money_fa(pay,money,sizeof(money));
+  snprintf(title,sizeof(title),"قسط %s ـ %s تومان",v->loan_kind==0?"وام":v->loan_kind==1?"قرض‌الحسنه":"خرید اقساطی",money);
+  int free_slot=-1;for(int i=0;i<MAX_REMINDERS&&free_slot<0;i++)if(!reminders[i].title[0])free_slot=i;
+  if(free_slot<0){feedback("فهرست یادآورها پر است.");return;}
+  Date t=from_day(PERSIAN,today());t.m+=1;if(t.m>12){t.m=1;t.y++;}int first=0;while(t.d&&!(first=to_day(PERSIAN,t)))t.d--;
+  Reminder *r=&reminders[free_slot];memset(r,0,sizeof(*r));r->day=first;r->minute=9*60;r->repeat=1;r->lead=1|REMINDER_COUNTDOWN;snprintf(r->title,sizeof(r->title),"%s",title);
+  snprintf(raw,sizeof(raw),"%d قسط، هر ماه",months);persian_text(raw,reminder_notes[free_slot],sizeof(reminder_notes[0]));
+  if(p.save())feedback("یادآور ماهانهٔ قسط ساخته شد. در «یادآور» می‌بینیدش.");else{memset(r,0,sizeof(*r));reminder_notes[free_slot][0]=0;feedback("ذخیره انجام نشد.");}}
+ else if(id==TEXT_FA||id==TEXT_EN||id==TEXT_CLEAN){   /* the copied text, changed and copied again */
+  static char in[16384],out[32768];
+  if(!p.paste||!p.paste(in,sizeof(in))||!in[0]){feedback("اول متنی را کپی کنید.");return;}
+  int changes=1;if(id==TEXT_CLEAN)changes=clean_persian(in,out,sizeof(out));else convert_digits(in,out,sizeof(out),id==TEXT_FA);
+  if(id!=TEXT_CLEAN)changes=strcmp(in,out)!=0;
+  if(!changes){feedback(id==TEXT_CLEAN?"متن نیازی به ویرایش نداشت.":"عددی برای تبدیل نبود.");return;}
+  feedback(p.copy(out)?"متن اصلاح شد و دوباره کپی شد. حالا بچسبانیدش.":"کپی انجام نشد.");}
  else if(id>=LEAD_FIRST&&id<LEAD_FIRST+3)v->lead=id-LEAD_FIRST;
  else if(id>=COUNTDOWN_FIRST&&id<COUNTDOWN_FIRST+MAX_REMINDERS&&reminders[id-COUNTDOWN_FIRST].title[0]){   /* a reminder in «شمارش معکوس» or not */
   Reminder *r=&reminders[id-COUNTDOWN_FIRST];r->lead^=REMINDER_COUNTDOWN;
@@ -383,6 +416,7 @@ static void planner_tick(Platform p,unsigned mask,time_t now){
    char date[128],raw[200],detail[300];date_label(PERSIAN,j,0,date,sizeof(date));
    {int yrs=years_since(r,j);char years[48]="";if(yrs)snprintf(years,sizeof(years)," ـ %d سال",yrs);   /* a birthday or anniversary: its years */
     snprintf(raw,sizeof(raw),"%s ـ ساعت %02d:%02d ـ %s%s",date,r->minute/60,r->minute%60,repeats[r->repeat],years);}persian_text(raw,detail,sizeof(detail));
+   if(reminder_notes[i][0]){size_t n=strlen(detail);snprintf(detail+n,sizeof(detail)-n,"\n%s",reminder_notes[i]);}   /* its note under the date */
    p.notify("یادآور",r->title,detail,1);}}
  /* Silent adhan notices. */
  static time_t announced;

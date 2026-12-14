@@ -9,6 +9,7 @@
 #include <stdlib.h>
 #include "prayer.h"
 #include "cities.h"
+#include "tools.h"
 
 enum { MONTH, UPCOMING, SEARCH, NOTES, MEMOS, CONVERT, GENERAL, CALENDARS, EVENTS, FEEDS, PRAYER, CITIES, FUN, ONBOARD, THEMES, PAGE_COUNT };
 enum { TEXT, BUTTON, EDIT, CARD, RULE, DAY, SWITCH, TRACK, DETAILS, GLYPH, WHEEL, TILE, DOTS, THUMB, WEATHER, HOURS, FORECAST, QIBLA };
@@ -28,6 +29,9 @@ enum {
  UP_REMIND_FIRST=700,   /* 700–999: a reminder for an item of «پیش رو» */
  CLOCK_SWITCH=271, OPEN_CLOCK2=272, OPEN_CLOCK3=273, CLOCK_NONE=274, MEMO_SAVE=275, MEMO_CANCEL=276, MEMO_COLOR_FIRST=277, MEMO_MORE=281,
  MEMO_FORMAT_FIRST=282,   /* 6: bold, underline, strike, list, checklist, link */ MEMO_ITALIC=288, HIDE_BOARD=289,
+ NOTE_FIELD=290, LOAN_FIELD=291, CHECK_FIELD=292, TEXT_FA=293, TEXT_EN=294, TEXT_CLEAN=295,   /* a reminder's note; the tools' fields and text buttons */
+ SHIFT_DIR_FIRST=688, SHIFT_STEP_FIRST=690, SHIFT_PRESET_FIRST=694, LOAN_MONTHS_DOWN=698, LOAN_MONTHS_UP=699,   /* MODE2_FIRST 680–687: the tools */
+ LOAN_KIND_FIRST=1394, LOAN_RATE_DOWN=1397, LOAN_RATE_UP=1398, LOAN_REMIND=1399,
  MEMO_PIN_FIRST=500, MEMO_EDIT_FIRST=530, MEMO_DELETE_FIRST=560, THEME_FIRST_ID=586, OPEN_THEMES=594, OPEN_LOCATION=595, TODAY_NOTE=596, CHECK_UPDATE=597, INSTALL_UPDATE=598, LATER_UPDATE=599, MOTION_SWITCH=600, TIME_WHEEL=601,   /* 601 the hour, 602 the minutes of a new reminder */
  DETAILS_MORE=603, OUTSIDE_SWITCH=604, LINK_APPLY=605, LINK_CANCEL=606, YEAR_PREV=607, YEAR_NEXT=608, YEAR_CLOSE=609, YEAR_FIRST=610,   /* 610–619: the years in the grid */
  WIDGET_SWITCH=620, WEATHER_SWITCH=621, WEATHER_ALERT_SWITCH=622, WIDGET2_SWITCH=623, WIDGET3_SWITCH=624, BAR_FIRST=625,   /* 625–627: beside the menu bar icon */
@@ -44,6 +48,7 @@ enum { RICH_BOLD=1, RICH_UNDER=2, RICH_STRIKE=4, RICH_LINK=8, RICH_ITALIC=16 }; 
 #else
 #define HOTKEY_LABEL "باز کردن تقویم با Ctrl\u00a0+\u00a0Alt\u00a0+\u00a0R"
 #endif
+static bool air_from_waqi(void);
 static void update_version(char *out,size_t n);
 static int painting_part=-1;   /* the part being painted, for the scrolling title */
 /* Text flags */
@@ -100,7 +105,9 @@ typedef struct {
  char city_query[128];
  int note_minute;         /* the new reminder's time, minutes past midnight + 1 (0: not chosen yet, 9:00) */
  int note_day,conv_day,conv_day2,birth_day;   /* dates in the reminder, converter, distance and age pickers (day numbers) */
- int diff_mode;           /* converter page: 0 convert, 1 distance between two dates, 2 age */
+ int diff_mode;           /* the tools: 0 convert, 1 distance between two dates, 2 age, 3 world time, 4 a date moved by days, 5 instalments, 6 text, 7 checking numbers */
+ int shift_days,shift_back;   /* how many days, and before (1) or after */
+ int loan_kind,loan_months,loan_rate;   /* 0 a bank loan, 1 qard al-hasan, 2 four parts (SnapPay, TorobPay, DigiPay); the rate is the yearly percent, or the fee for four parts */
  int lead;                /* early alert for a new reminder: 0 none, 1 an hour, 2 a day */
  int memo_format;         /* what the note editor writes now (the platform keeps it): RICH_BOLD, _UNDER, _STRIKE, _ITALIC; 32 a list, 64 a checklist */
  int no_hotkey;           /* Ctrl+Alt+R (Control-Option-R on the Mac) does not open the calendar */
@@ -145,6 +152,8 @@ static char draft_link[300];   /* the address for a link being added to a note *
 static void plain_note(const char *s,char *out,size_t n);
 static const char *theme_names[THEME_COUNT]={"فصلی","مینیمال","شیشه‌ای","شب پرستاره","گیبلی","یورها","رترو","وایس سیتی"};
 static const char *memo_colors[]={"زرد","صورتی","آبی","سبز"};
+static char draft_note[120],draft_loan[40],draft_check[64];   /* a new reminder's note; the instalment amount; a number to check */
+static char reminder_notes[MAX_REMINDERS][120];   /* a note for each reminder (saved beside them) */
 static char draft_title[256],draft_clock[32]="۰۹:۰۰",draft_feeds[MAX_FEEDS*(URL_BYTES+2)];
 
 static int parent_page(int page){
@@ -171,6 +180,9 @@ static char *field_buffer(int id,size_t *cap){
  if(id==CITY_FIELD)RP_FIELD(planner.city_query);
  if(id==MEMO_FIELD)RP_FIELD(draft_memo);
  if(id==LINK_FIELD)RP_FIELD(draft_link);
+ if(id==NOTE_FIELD)RP_FIELD(draft_note);
+ if(id==LOAN_FIELD)RP_FIELD(draft_loan);
+ if(id==CHECK_FIELD)RP_FIELD(draft_check);
  #undef RP_FIELD
  if(cap)*cap=0;return NULL;
 }
@@ -227,7 +239,7 @@ static void toolbar(void){
  Planner *v=&planner;
  if(v->page==ONBOARD)return;
  if(v->page<GENERAL){
-  static const char *tabs[]={"تقویم","پیش رو","جست‌وجو","یادآور","یادداشت","تبدیل"};
+  static const char *tabs[]={"تقویم","پیش رو","جست‌وجو","یادآور","یادداشت","ابزار"};
   segmented(box(MARGIN+70,12,WIDTH-2*MARGIN-70,32),TAB_MONTH,6,tabs,v->page);
   icon_button(GO_SETTINGS,box(MARGIN+36,12,32,32),ICON_GEAR,"تنظیمات");
   icon_button(HIDE_BOARD,box(MARGIN,12,32,32),ICON_HIDE,"بستن پنجره");   /* puts the calendar away, as a click on the icon does */
@@ -1101,9 +1113,12 @@ static int notes_page(unsigned mask,int y){
  y+=24;
  picker_card(&y,0);
  y+=12;
- int top=y;card(box(MARGIN,y,CONTENT,3*ROW+WHEEL_ROW*WHEEL_ROWS+8));
+ int top=y;card(box(MARGIN,y,CONTENT,4*ROW+WHEEL_ROW*WHEEL_ROWS+8));
  text(box(WIDTH-MARGIN-INSET-60,y,60,ROW),"عنوان",BODY,REGULAR,INK,LEADING);
  Part *f=add(EDIT,TITLE_FIELD,box(MARGIN+INSET,y+10,CONTENT-2*INSET-70,24));snprintf(f->text,sizeof(f->text),"مثلاً تمدید بیمه");
+ y+=ROW;rule(y);
+ text(box(WIDTH-MARGIN-INSET-60,y,60,ROW),"توضیح",BODY,REGULAR,INK,LEADING);   /* a line shown under the title and in the notice */
+ f=add(EDIT,NOTE_FIELD,box(MARGIN+INSET,y+10,CONTENT-2*INSET-70,24));snprintf(f->text,sizeof(f->text),"اختیاری، مثلاً شمارهٔ بیمه‌نامه");
  y+=ROW;rule(y);
  /* The time: hour and minutes columns, rolled like the date (drag, scroll, click or arrow keys). */
  {int th=WHEEL_ROW*WHEEL_ROWS+8,cw=56;
@@ -1122,7 +1137,7 @@ static int notes_page(unsigned mask,int y){
  y+=ROW;rule(y);
  text(box(WIDTH-MARGIN-INSET-60,y,60,ROW),"هشدار",BODY,REGULAR,INK,LEADING);
  segmented(box(MARGIN+INSET,y+7,230,30),LEAD_FIRST,3,leads,v->lead);
- y=top+3*ROW+WHEEL_ROW*WHEEL_ROWS+8+12;
+ y=top+4*ROW+WHEEL_ROW*WHEEL_ROWS+8+12;
  button(SAVE_NOTE,box(MARGIN,y,CONTENT,40),"افزودن یادآور",PROMINENT);
  y+=52;
  int ids[MAX_REMINDERS],n=0;
@@ -1136,7 +1151,7 @@ static int notes_page(unsigned mask,int y){
  enum { PER_PAGE=3 };
  if(v->note_page*PER_PAGE>=n)v->note_page=0;
  int from=v->note_page*PER_PAGE,to=from+PER_PAGE<n?from+PER_PAGE:n;
- card(box(MARGIN,y,CONTENT,(to-from)*54));
+ {int h=0;for(int k=from;k<to;k++)h+=reminder_notes[ids[k]][0]?74:54;card(box(MARGIN,y,CONTENT,h));}   /* a row with a note is taller */
  for(int k=from;k<to;k++){
   Reminder *r=&reminders[ids[k]];
   if(k>from)rule(y);
@@ -1146,10 +1161,11 @@ static int notes_page(unsigned mask,int y){
    snprintf(raw,sizeof(raw),"%s ـ %02d:%02d ـ %s%s%s%s",date,r->minute/60,r->minute%60,repeats[r->repeat],years,lead?" ـ هشدار ":"",lead?leads[lead]:"");}persian_text(raw,when,sizeof(when));
   text(box(MARGIN+INSET+116,y+6,CONTENT-2*INSET-116,24),r->title,BODY,BOLD,INK,LEADING);
   text(box(MARGIN+INSET+116,y+30,CONTENT-2*INSET-116,18),when,CAPTION,REGULAR,MUTED,LEADING);
+  if(reminder_notes[ids[k]][0]){Part *n=text(box(MARGIN+INSET+116,y+50,CONTENT-2*INSET-116,18),reminder_notes[ids[k]],CAPTION,REGULAR,INK,LEADING);(void)n;}
   delete_button(DELETE_FIRST+ids[k],box(MARGIN+8,y+11,32,32),"حذف یادآور");
   if(reminders[ids[k]].title[0]&&planner.confirm_id!=DELETE_FIRST+ids[k])icon_button(CAL_ADD_FIRST+ids[k],box(MARGIN+44,y+11,32,32),ICON_CALENDAR,"افزودن به تقویم");
   {bool on=r->lead&REMINDER_COUNTDOWN;Part *cd=icon_button(COUNTDOWN_FIRST+ids[k],box(MARGIN+80,y+11,32,32),ICON_CLOCK,on?"در شمارش معکوس. برداشتن":"افزودن به شمارش معکوس");cd->on=on;}
-  y+=54;
+  y+=reminder_notes[ids[k]][0]?74:54;
  }
  if(n>PER_PAGE){
   char more[96],fa[160];snprintf(more,sizeof(more),"صفحهٔ %d از %d ـ بعدی",v->note_page+1,(n+PER_PAGE-1)/PER_PAGE);persian_text(more,fa,sizeof(fa));
@@ -1284,13 +1300,130 @@ static int distance_section(int y){
  return y+8+w->bounds.h+12;
 }
 
+
+/* ---------- the tools: a date moved by days, instalments, Persian text, checking numbers ---------- */
+/* 1234567 → "۱,۲۳۴,۵۶۷": a comma keeps the groups in order in a right-to-left line (the Arabic separator would split them) */
+static void money_fa(double value,char *out,size_t n){
+ long long v=(long long)(value+.5);char raw[40],grouped[80];snprintf(raw,sizeof(raw),"%lld",v<0?-v:v);
+ size_t len=strlen(raw),w=0;if(v<0)grouped[w++]='-';
+ for(size_t i=0;i<len;i++){if(i&&(len-i)%3==0)grouped[w++]=',';grouped[w++]=raw[i];}
+ grouped[w]=0;persian_text(grouped,out,n);
+}
+/* A row with a label on the right and − value + on the left. */
+static void stepper_row(int *y,const char *label,const char *value,int down,int up){
+ text(box(WIDTH-MARGIN-INSET-150,*y,150,ROW),label,BODY,REGULAR,INK,LEADING);
+ int x=MARGIN+INSET;
+ button(down,box(x,*y+8,36,28),"−",PLAIN);
+ text(box(x+40,*y,96,ROW),value,BODY,BOLD,INK,CENTER);
+ button(up,box(x+140,*y+8,36,28),"+",PLAIN);
+ *y+=ROW;
+}
+/* A label and its value in a card row: "قسط ماهانه … ۹٬۴۰۷٬۶۳۲ تومان". */
+static void value_row(int *y,const char *label,const char *value,int role){
+ text(box(WIDTH-MARGIN-INSET-170,*y,170,ROW),label,BODY,REGULAR,MUTED,LEADING);
+ text(box(MARGIN+INSET,*y,CONTENT-2*INSET-170,ROW),value,BODY,BOLD,role,TRAILING);
+ *y+=ROW;
+}
+static int shift_section(int y){
+ Planner *v=&planner;if(v->shift_days<=0)v->shift_days=30;
+ {static const char *dirs[]={"بعد","قبل"};segmented(box(MARGIN,y,CONTENT,32),SHIFT_DIR_FIRST,2,dirs,v->shift_back?1:0);}
+ y+=44;
+ {int top=y;card(box(MARGIN,y,CONTENT,ROW+44));char raw[40],fa[64];snprintf(raw,sizeof(raw),"%d روز",v->shift_days);persian_text(raw,fa,sizeof(fa));
+  text(box(MARGIN,y,CONTENT,ROW),fa,TITLE,BOLD,ACCENT,CENTER);
+  int w=(CONTENT-2*INSET-3*8)/4;static const char *steps[]={"\u200e−۱۰","\u200e−۱","\u200e+۱","\u200e+۱۰"};   /* the sign before the number, as written */
+  for(int k=0;k<4;k++)button(SHIFT_STEP_FIRST+k,box(MARGIN+INSET+k*(w+8),y+ROW,w,32),steps[3-k],PLAIN);   /* left to right: −10 −1 +1 +10 as read, laid out right to left */
+  y=top+ROW+44;}
+ y+=8;
+ {static const char *presets[]={"یک هفته","یک ماه","سه ماه","یک سال"};segmented(box(MARGIN,y,CONTENT,30),SHIFT_PRESET_FIRST,4,presets,-1);}
+ y+=44;
+ int j=v->conv_day+(v->shift_back?-v->shift_days:v->shift_days);if(!from_day(PERSIAN,j).y)return y;
+ int top=y;card(box(MARGIN,y,CONTENT,0));int ci=planner.count-1;y+=INSET;
+ char date[128],head[200],buf[RP_TEXT],weekday[64]="";summary(j,0,buf);sscanf(buf,"%63[^\n]",weekday);
+ date_label(PERSIAN,j,0,date,sizeof(date));snprintf(head,sizeof(head),"%s، %s",weekday,date);
+ text(box(MARGIN+INSET,y,CONTENT-2*INSET,30),head,HEADLINE,SERIF,INK,LEADING);y+=32;
+ char g[128],h[128],rel[64],line[320];date_label(GREGORIAN,j,0,g,sizeof(g));date_label(HIJRI,j,0,h,sizeof(h));relative_day(j-today(),rel,sizeof(rel));
+ snprintf(line,sizeof(line),"%s ـ %s",g,h);text(box(MARGIN+INSET,y,CONTENT-2*INSET,20),line,FOOTNOTE,REGULAR,MUTED,LEADING);y+=22;
+ text(box(MARGIN+INSET,y,CONTENT-2*INSET,20),rel,FOOTNOTE,BOLD,ACCENT,LEADING);y+=22+INSET-6;
+ planner.parts[ci].bounds.h=y-top;return y;
+}
+static int loan_section(int y){
+ Planner *v=&planner;if(v->loan_months<=0)v->loan_months=12;
+ {static const char *kinds[]={"وام بانکی","قرض‌الحسنه","چهار قسطی"};segmented(box(MARGIN,y,CONTENT,32),LOAN_KIND_FIRST,3,kinds,v->loan_kind);}
+ y+=44;
+ int top=y;card(box(MARGIN,y,CONTENT,0));int ci=planner.count-1;
+ text(box(WIDTH-MARGIN-INSET-80,y,80,ROW),"مبلغ",BODY,REGULAR,INK,LEADING);
+ add(TRACK,0,box(MARGIN+INSET,y+6,CONTENT-2*INSET-90,32));
+ {Part *f=add(EDIT,LOAN_FIELD,box(MARGIN+INSET+8,y+10,CONTENT-2*INSET-106,24));snprintf(f->text,sizeof(f->text),"به تومان، مثلاً ۵۰۰۰۰۰۰۰");f->align=CENTER;}
+ y+=ROW;rule(y);
+ char val[64],raw[64];
+ if(v->loan_kind<2){
+  snprintf(raw,sizeof(raw),"%d ماه",v->loan_months);persian_text(raw,val,sizeof(val));stepper_row(&y,"تعداد قسط",val,LOAN_MONTHS_DOWN,LOAN_MONTHS_UP);rule(y);
+  snprintf(raw,sizeof(raw),"%d٪",v->loan_rate);persian_text(raw,val,sizeof(val));stepper_row(&y,"سود سالانه",val,LOAN_RATE_DOWN,LOAN_RATE_UP);
+ }else{snprintf(raw,sizeof(raw),"%d٪",v->loan_rate);persian_text(raw,val,sizeof(val));stepper_row(&y,"کارمزد",val,LOAN_RATE_DOWN,LOAN_RATE_UP);}
+ planner.parts[ci].bounds.h=y-top;y+=8;
+ if(v->loan_kind==2){Part *w=wrapped(MARGIN+INSET,y,CONTENT-2*INSET,"۲۵٪ هنگام خرید و سه قسط ماهانه، مثل اسنپ‌پی، ترب‌پی، و دیجی‌پی. کارمزد هر سرویس و هر خرید فرق دارد. آن را از خود سرویس بپرسید.",CAPTION,MUTED);y+=w->bounds.h+8;}
+ else{Part *w=wrapped(MARGIN+INSET,y,CONTENT-2*INSET,v->loan_kind?"قرض‌الحسنه معمولاً ۴٪ کارمزد سالانه دارد.":"سقف سود تسهیلات بانکی ۲۳٪ است. نرخ وام خودتان را از قرارداد ببینید.",CAPTION,MUTED);y+=w->bounds.h+8;}
+ char d[40];plain_digits(draft_loan,d,sizeof(d));double amount=0;for(char *q=d;*q;q++)if(*q>='0'&&*q<='9')amount=amount*10+(*q-'0');
+ if(amount<=0)return y+8;
+ y+=8;top=y;card(box(MARGIN,y,CONTENT,0));ci=planner.count-1;
+ char money[80],line[200];int now=today();
+ if(v->loan_kind<2){
+  double pay=monthly_payment(amount,v->loan_rate,v->loan_months),total=pay*v->loan_months;
+  money_fa(pay,money,sizeof(money));snprintf(line,sizeof(line),"%s تومان",money);value_row(&y,"قسط ماهانه",line,ACCENT);rule(y);
+  money_fa(total,money,sizeof(money));snprintf(line,sizeof(line),"%s تومان",money);value_row(&y,"جمع بازپرداخت",line,INK);rule(y);
+  money_fa(total-amount,money,sizeof(money));snprintf(line,sizeof(line),"%s تومان",money);value_row(&y,"سود کل",line,INK);rule(y);
+  Date t=from_day(PERSIAN,now);t.m+=v->loan_months;while(t.m>12){t.m-=12;t.y++;}int last=0;while(t.d&&!(last=to_day(PERSIAN,t)))t.d--;
+  date_label(PERSIAN,last,0,line,sizeof(line));value_row(&y,"قسط آخر",line,INK);
+ }else{
+  double total=amount*(1+v->loan_rate/100.0),part=total/4;
+  money_fa(part,money,sizeof(money));snprintf(line,sizeof(line),"%s تومان",money);value_row(&y,"پرداخت امروز",line,ACCENT);rule(y);
+  value_row(&y,"هر قسط ماهانه (سه قسط)",line,INK);rule(y);
+  money_fa(total,money,sizeof(money));snprintf(line,sizeof(line),"%s تومان",money);value_row(&y,"جمع",line,INK);
+ }
+ planner.parts[ci].bounds.h=y-top;y+=12;
+ button(LOAN_REMIND,box(MARGIN,y,CONTENT,36),"یادآور ماهانهٔ اقساط",TINTED);
+ return y+36;
+}
+static int text_section(int y){
+ int top=y;card(box(MARGIN,y,CONTENT,0));int ci=planner.count-1;y+=INSET;
+ Part *w=wrapped(MARGIN+INSET,y,CONTENT-2*INSET,"متنی را کپی کنید و یکی از دکمه‌ها را بزنید. متن اصلاح‌شده دوباره کپی می‌شود تا هر جا خواستید بچسبانید.",FOOTNOTE,MUTED);
+ y+=w->bounds.h+INSET;planner.parts[ci].bounds.h=y-top;y+=12;
+ button(TEXT_CLEAN,box(MARGIN,y,CONTENT,40),"ویرایش متن فارسی",PROMINENT);y+=48;
+ w=wrapped(MARGIN+INSET,y,CONTENT-2*INSET,"ی و ک عربی، اعداد عربی، فاصله‌های اضافی، فاصلهٔ پیش از نشانه‌ها، و نیم‌فاصلهٔ «می»، «نمی»، و «ها».",CAPTION,MUTED);y+=w->bounds.h+16;
+ int w2=(CONTENT-8)/2;
+ button(TEXT_FA,box(WIDTH-MARGIN-w2,y,w2,36),"اعداد به فارسی",PLAIN);
+ button(TEXT_EN,box(MARGIN,y,w2,36),"اعداد به انگلیسی",PLAIN);
+ return y+36;
+}
+static int check_section(int y){
+ add(TRACK,0,box(MARGIN,y,CONTENT,40));
+ {Part *f=add(EDIT,CHECK_FIELD,box(MARGIN+12,y+8,CONTENT-24,24));snprintf(f->text,sizeof(f->text),"کد ملی، شماره کارت، شبا، یا موبایل");f->align=CENTER;}
+ y+=52;
+ if(draft_check[0]){
+  Checked c=check_number(draft_check);
+  int top=y;card(box(MARGIN,y,CONTENT,0));int ci=planner.count-1;
+  if(!c.known){y+=INSET;Part *w=wrapped(MARGIN+INSET,y,CONTENT-2*INSET,"این را نشناختم. کد ملی ۱۰ رقم، کارت ۱۶ رقم، شبا ۲۴ رقم پس از IR، و موبایل ۱۱ رقم است.",FOOTNOTE,MUTED);y+=w->bounds.h+INSET;}
+  else{value_row(&y,c.kind,c.ok?"درست است":"نادرست است",c.ok?ACCENT:RED);
+   if(c.detail){rule(y);value_row(&y,!strcmp(c.kind,"موبایل")?"اپراتور":"بانک",c.detail,INK);}}
+  planner.parts[ci].bounds.h=y-top;y+=8;
+ }
+ Part *w=wrapped(MARGIN+INSET,y+4,CONTENT-2*INSET,"همه‌چیز روی همین کامپیوتر بررسی می‌شود و چیزی فرستاده نمی‌شود.",CAPTION,MUTED);
+ return y+4+w->bounds.h;
+}
+/* The tools, in two rows: dates (convert, distance, a date moved by days, age, world time), then the rest. */
+static const int tool_row1[]={0,1,4,2,3},tool_row2[]={5,6,7};
 static int convert_page(unsigned mask,int y){
  Planner *v=&planner;(void)mask;
- static const char *modes[]={"تبدیل تاریخ","فاصلهٔ دو تاریخ","چند سالمه؟","ساعت جهانی"};
- segmented(box(MARGIN,y,CONTENT,32),MODE2_FIRST,4,modes,v->diff_mode);
+ {static const char *dates[]={"تبدیل","فاصله","جابه‌جایی","چند سالمه؟","ساعت جهانی"},*others[]={"اقساط","متن فارسی","اعتبارسنجی"};
+  int a=-1,b=-1;for(int k=0;k<5;k++)if(tool_row1[k]==v->diff_mode)a=k;for(int k=0;k<3;k++)if(tool_row2[k]==v->diff_mode)b=k;
+  segmented(box(MARGIN,y,CONTENT,32),MODE2_FIRST,5,dates,a);y+=40;
+  segmented(box(MARGIN,y,CONTENT,32),MODE2_FIRST+5,3,others,b);}
  y+=48;
  if(v->diff_mode==3)return world_time_section(y);
  if(v->diff_mode==2)return age_section(y);
+ if(v->diff_mode==5)return loan_section(y);
+ if(v->diff_mode==6)return text_section(y);
+ if(v->diff_mode==7)return check_section(y);
  section(&y,v->diff_mode?"تقویم":"تقویم مبدأ");y-=4;
  static const char *cals[]={"شمسی","میلادی","قمری"};
  segmented(box(MARGIN,y,CONTENT,32),SOURCE_FIRST,3,cals,v->source);
@@ -1301,6 +1434,7 @@ static int convert_page(unsigned mask,int y){
  if(v->diff_mode==1)return distance_section(y);
  {int top=y;card(box(MARGIN,y,CONTENT,0));int ci=planner.count-1;y+=8;if(planner.year_grid==1){y+=4;year_grid(&y,0);}else picker(&y,0);y+=8;planner.parts[ci].bounds.h=y-top;}
  y+=12;
+ if(v->diff_mode==4)return shift_section(y);
  numeric_date(v->source,v->conv_day,v->date_input);
  char out[RP_TEXT];convert(v->source,v->date_input,out);
  if(!strstr(out,"   ")){
@@ -1414,6 +1548,7 @@ static int general_page(unsigned mask,int y){
   if(v->no_weather)snprintf(note,sizeof(note),"خاموش است. چیزی فرستاده نمی‌شود.");
   else if(weather.ok&&weather.city==v->city){char t[32];degrees(weather.temp,t,sizeof(t));snprintf(raw,sizeof(raw),"اکنون در %s: %s %s ـ از Open-Meteo.com. فقط مختصات شهر فرستاده می‌شود.",home_city()->fa,t,weather_words(weather.code));persian_text(raw,note,sizeof(note));}
   else snprintf(note,sizeof(note),"در حال دریافت از Open-Meteo.com. فقط مختصات شهر فرستاده می‌شود.");
+  if(!v->no_weather&&air_from_waqi()){size_t n=strlen(note);snprintf(note+n,sizeof(note)-n," کیفیت هوا از نزدیک‌ترین ایستگاه سنجش، از WAQI (aqicn.org).");}
   Part *w=wrapped(MARGIN+INSET,y+4,CONTENT-2*INSET,note,CAPTION,MUTED);y+=w->bounds.h+8;}
  y+=8;
 #ifdef __APPLE__
@@ -2028,8 +2163,16 @@ static bool history_arrived(int day,const char *json){
 static long long air_tried;
 /* The air quality is asked for on its own: every half hour, again 10 minutes after a failure. */
 static bool air_due(void){long long now=(long long)time(NULL);return !planner.no_weather&&weather.ok&&now-air_tried>=600&&now-weather.aqi_when>1800;}
-static void air_request(char *path,size_t n){const City *c=home_city();air_path(path,n,c->lat,c->lon);air_tried=(long long)time(NULL);}
-static bool air_arrived(const char *json){if(!air_parse(json,&weather))return false;weather.aqi_when=(long long)time(NULL);return true;}
+static long long waqi_resting;   /* WAQI did not answer: Open-Meteo until then */
+static bool air_from_waqi(void){return RP_WAQI_TOKEN[0]&&(long long)time(NULL)>=waqi_resting;}
+static const char *air_source_host(void){return air_from_waqi()?waqi_host:air_host;}
+static void air_request(char *path,size_t n){const City *c=home_city();
+ if(air_from_waqi())snprintf(path,n,"/feed/geo:%.4f;%.4f/?token=%s",c->lat,c->lon,RP_WAQI_TOKEN);else air_path(path,n,c->lat,c->lon);
+ air_tried=(long long)time(NULL);}
+static void air_failed(void){if(air_from_waqi()){waqi_resting=(long long)time(NULL)+3600;air_tried=0;}}   /* try the other source at once */
+static bool air_arrived(const char *json){
+ bool ok=strstr(json,"\"status\":")?waqi_parse(json,&weather):air_parse(json,&weather);
+ if(!ok){air_failed();return false;}weather.aqi_when=(long long)time(NULL);return true;}
 /* Whether to ask for the forecast: none yet, another city, or older than half an hour (and not asked in the last ten minutes). */
 static bool weather_due(void){
  if(planner.no_weather)return false;long long now=(long long)time(NULL);

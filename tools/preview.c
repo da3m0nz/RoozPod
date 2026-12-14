@@ -115,6 +115,9 @@ int main(int argc,char **argv){
   if(getenv("RP_AGE")){planner.diff_mode=2;planner.birth_day=start-atoi(getenv("RP_AGE"));}
   if(getenv("RP_STEP"))planner.onboard_step=atoi(getenv("RP_STEP"));
   if(getenv("RP_WORLD"))planner.diff_mode=3;   /* the converter's world time */
+  if(getenv("RP_TOOL")){planner.diff_mode=atoi(getenv("RP_TOOL"));planner.loan_rate=23;planner.loan_months=12;   /* a tool, with something typed */
+   snprintf(draft_loan,sizeof(draft_loan),"100000000");snprintf(draft_check,sizeof(draft_check),"6219861034529007");}
+  if(getenv("RP_NOTE")){snprintf(reminder_notes[0],sizeof(reminder_notes[0]),"%s","بیمه‌نامهٔ شمارهٔ ۱۲۳۴۵");}
   if(getenv("RP_WEEK"))planner.week_view=1;   /* the calendar as a week */
   if(getenv("RP_YEARS")){planner.year_grid=1;planner.year_base=atoi(getenv("RP_YEARS"));}   /* the year grid of the first picker, from this year */
   if(getenv("RP_CLOCKS"))sscanf(getenv("RP_CLOCKS"),"%d,%d",&planner.clock2,&planner.clock3);

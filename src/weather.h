@@ -34,6 +34,13 @@ static void weather_path(char *out,size_t n,double lat,double lon){
 }
 /* Air quality: a second, free Open-Meteo service. */
 static const char *air_host="air-quality-api.open-meteo.com";
+/* The air quality of the nearest measuring station, from the World Air Quality Index project (aqicn.org):
+   closer to what Iranian cities' own stations say than Open-Meteo's model. Its key is given at build
+   time (tools/build.py, from the WAQI_TOKEN secret); without one, Open-Meteo is used. */
+#ifndef RP_WAQI_TOKEN
+#define RP_WAQI_TOKEN ""
+#endif
+static const char *waqi_host="api.waqi.info";
 static void air_path(char *out,size_t n,double lat,double lon){snprintf(out,n,"/v1/air-quality?latitude=%.2f&longitude=%.2f&current=us_aqi,pm2_5,pm10",lat,lon);}
 /* This day in history: the events section of Persian Wikipedia's page for a date ("۱۰_آذر"). */
 static const char *history_host="fa.wikipedia.org";
@@ -102,6 +109,10 @@ static const EpaBand pm10_scale[]={{0,54,0,50},{55,154,51,100},{155,254,101,150}
 static int epa_index(float c,const EpaBand *s){
  for(int i=0;s[i].lo>=0;i++)if(c<=s[i].hi||s[i+1].lo<0){float x=c>s[i].hi?s[i].hi:c;return (int)((s[i].ihi-s[i].ilo)*(x-s[i].lo)/(s[i].hi-s[i].lo)+s[i].ilo+.5f);}
  return -1;
+}
+static bool waqi_parse(const char *json,Weather *w){   /* {"status":"ok","data":{"aqi":57,…}}; "aqi":"-" when the station is silent */
+ const char *data=json&&strstr(json,"\"status\":\"ok\"")?strstr(json,"\"data\":{"):NULL;float v;
+ if(!data||!json_number(data,"aqi",&v)||v<0)return false;w->aqi=(int)(v+.5f);return true;
 }
 static bool air_parse(const char *json,Weather *w){
  const char *cur=json?strstr(json,"\"current\":{"):NULL;if(!cur)return false;

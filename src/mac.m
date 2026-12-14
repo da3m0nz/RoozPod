@@ -131,7 +131,7 @@ static int save_plan(void){
  [d setInteger:planner.city forKey:@"prayerCity"];[d setInteger:planner.method forKey:@"prayerMethod"];[d setInteger:planner.asr forKey:@"prayerAsr"];
  [d setBool:planner.prayer_off forKey:@"prayerHidden"];[d setBool:planner.azan forKey:@"prayerNotice"];[d setBool:planner.no_update_check forKey:@"noUpdateCheck"];
  [d setInteger:planner.board_alpha forKey:@"boardOpacity"];[d setInteger:planner.hover_alpha forKey:@"hoverOpacity"];[d setBool:planner.no_hotkey forKey:@"noHotkey"];[d setBool:planner.onboarded forKey:@"onboarded"];[d setBool:planner.still forKey:@"stillBackdrop"];[d setBool:planner.close_outside forKey:@"closeOutside"];[d setInteger:planner.widget forKey:@"desktopWidgets"];[d setInteger:planner.bar_extra forKey:@"menuBarExtra"];[d setBool:planner.no_weather forKey:@"noWeather"];[d setBool:planner.no_weather_alert forKey:@"noWeatherAlert"];[d setBool:planner.sync_on forKey:@"sync"];[d setObject:string(planner.sync_path) forKey:@"syncFolder"];sync_write();for(int k=0;k<3;k++){[d setInteger:planner.widget_x[k] forKey:[NSString stringWithFormat:k?@"desktopWidget%dX":@"desktopCalendarX",k]];[d setInteger:planner.widget_y[k] forKey:[NSString stringWithFormat:k?@"desktopWidget%dY":@"desktopCalendarY",k]];}[d setInteger:planner.clock2 forKey:@"clock2"];[d setInteger:planner.clock3 forKey:@"clock3"];[d setBool:planner.no_clocks forKey:@"hideClocks"];[d setInteger:planner.theme forKey:@"theme"];[d setInteger:planner.prayer_city forKey:@"prayerTimesCity"];
- [d setObject:[NSData dataWithBytes:reminders length:sizeof(reminders)] forKey:@"localReminders"];[d setObject:[NSData dataWithBytes:memos length:sizeof(memos)] forKey:@"notes"];[d setObject:[NSData dataWithBytes:memo_day length:sizeof(memo_day)] forKey:@"noteDays"];return [d synchronize];
+ [d setObject:[NSData dataWithBytes:reminders length:sizeof(reminders)] forKey:@"localReminders"];[d setObject:[NSData dataWithBytes:memos length:sizeof(memos)] forKey:@"notes"];[d setObject:[NSData dataWithBytes:memo_day length:sizeof(memo_day)] forKey:@"noteDays"];[d setObject:[NSData dataWithBytes:reminder_notes length:sizeof(reminder_notes)] forKey:@"reminderNotes"];return [d synchronize];
 }
 static void restore_plan(void){
  NSUserDefaults *d=NSUserDefaults.standardUserDefaults;planner.appearance=(int)MAX(0,[d integerForKey:@"appearance"])%3;planner.alert=[d boolForKey:@"meetingAlert"];
@@ -147,10 +147,12 @@ static void restore_plan(void){
  if(planner.login&&![[NSDictionary dictionaryWithContentsOfURL:login_file()][@"ProgramArguments"] isEqual:@[NSBundle.mainBundle.executablePath]])startup(1);
  NSData *data=[d dataForKey:@"localReminders"];if(data.length==sizeof(reminders))memcpy(reminders,data.bytes,sizeof(reminders));
  reminders_loaded();
+ {NSData *notes=[d dataForKey:@"reminderNotes"];if(notes.length==sizeof(reminder_notes)){memcpy(reminder_notes,notes.bytes,sizeof(reminder_notes));for(int i=0;i<MAX_REMINDERS;i++)reminder_notes[i][sizeof(reminder_notes[0])-1]=0;}}   /* each reminder's note */
  {NSData *days=[d dataForKey:@"noteDays"];if(days.length==sizeof(memo_day))memcpy(memo_day,days.bytes,sizeof(memo_day));}   /* the day each note shows on */
  NSData *notes=[d dataForKey:@"notes"];if(notes.length==sizeof(memos)){memcpy(memos,notes.bytes,sizeof(memos));for(int i=0;i<MAX_MEMOS;i++){memos[i].text[MEMO_TEXT-1]=0;memos[i].color&=3;}}
 }
 static int clipboard_text(const char *s){NSPasteboard *pb=NSPasteboard.generalPasteboard;[pb clearContents];return [pb setString:string(s) forType:NSPasteboardTypeString];}
+static bool paste_text(char *out,size_t n){NSString *t=[NSPasteboard.generalPasteboard stringForType:NSPasteboardTypeString];const char *u=t.UTF8String;out[0]=0;if(!u)return false;snprintf(out,n,"%s",u);return true;}   /* the copied text, for the tools */
 static void notify_user(const char *kind,const char *title,const char *detail,int sound);
 static void set_mask(unsigned value);
 static int save_feeds(const char *urls){
@@ -285,7 +287,7 @@ static void sync_stickies(void){
 }
 /* Bold, underline, strike, list or checklist on the note field's selection. */
 static NSTextView *memo_view(void);
-enum { MAC_FIELDS=8 };   /* the text fields a page can have */
+enum { MAC_FIELDS=11 };   /* the text fields a page can have */
 /* ---------- the note editor ---------- */
 /* Notes are kept with marks (**bold**, [words](https://…)); the editor shows them as formatting. */
 static int memo_size=BODY;
@@ -476,10 +478,10 @@ static void write_widget_data(unsigned mask){
 static BOOL weather_busy;
 static void fetch_air(void){   /* after the forecast: the air quality */
  char path[400];air_request(path,sizeof(path));
- NSURL *url=[NSURL URLWithString:[NSString stringWithFormat:@"https://%s%s",air_host,path]];if(!url)return;
+ NSURL *url=[NSURL URLWithString:[NSString stringWithFormat:@"https://%s%s",air_source_host(),path]];if(!url)return;
  [[NSURLSession.sharedSession dataTaskWithURL:url completionHandler:^(NSData *data,NSURLResponse *r,NSError *error){
   NSString *body=!error&&[(NSHTTPURLResponse*)r statusCode]==200&&data?[[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding]:nil;
-  dispatch_async(dispatch_get_main_queue(),^{if(body&&air_arrived(body.UTF8String?:""))[(id)NSApp.delegate performSelector:NSSelectorFromString(@"funArrived")];});
+  dispatch_async(dispatch_get_main_queue(),^{if(body&&air_arrived(body.UTF8String?:""))[(id)NSApp.delegate performSelector:NSSelectorFromString(@"funArrived")];else if(!body)air_failed();});
  }] resume];
 }
 static void fetch_history(void){   /* this day in history, from Persian Wikipedia */
@@ -502,7 +504,7 @@ static void fetch_weather(void){
    if(body&&weather_arrived(body.UTF8String?:"")){if(air_due())fetch_air();sync_widget();[(id)NSApp.delegate performSelector:NSSelectorFromString(@"funArrived")];}});
  }] resume];
 }
-static Platform desktop={save_plan,startup,clipboard_text,notify_user,set_mask,save_feeds,open_url,quit_app,apply_hotkey,export_text,import_text,fetch_fun,sync_stickies,format_memo,check_update_now,install_update,sync_widget,fetch_weather,open_file,sync_now};
+static Platform desktop={save_plan,startup,clipboard_text,notify_user,set_mask,save_feeds,open_url,quit_app,apply_hotkey,export_text,import_text,fetch_fun,sync_stickies,format_memo,check_update_now,install_update,sync_widget,fetch_weather,open_file,sync_now,paste_text};
 static NSTextView *memo_view(void){return [(id)NSApp.delegate performSelector:NSSelectorFromString(@"memoView")];}
 
 static BOOL is_dark(NSAppearance *a){return [[a bestMatchFromAppearancesWithNames:@[NSAppearanceNameAqua,NSAppearanceNameDarkAqua]] isEqual:NSAppearanceNameDarkAqua];}
@@ -531,7 +533,8 @@ static BOOL is_dark(NSAppearance *a){return [[a bestMatchFromAppearancesWithName
 
 static RoozPod *app_delegate(void){return (RoozPod*)NSApp.delegate;}
 static Canvas measure_canvas;
-static const int field_ids[]={QUERY_FIELD,TITLE_FIELD,CLOCK_FIELD,DATE_FIELD,FEEDS_FIELD,CITY_FIELD,MEMO_FIELD,LINK_FIELD};
+static const int field_ids[]={QUERY_FIELD,TITLE_FIELD,CLOCK_FIELD,DATE_FIELD,FEEDS_FIELD,CITY_FIELD,MEMO_FIELD,LINK_FIELD,NOTE_FIELD,LOAN_FIELD,CHECK_FIELD};
+_Static_assert(sizeof(field_ids)/sizeof(field_ids[0])==MAC_FIELDS,"one slot a field");
 
 @implementation HoverCard
 -(BOOL)isFlipped{return YES;}
@@ -658,7 +661,7 @@ static const int field_ids[]={QUERY_FIELD,TITLE_FIELD,CLOCK_FIELD,DATE_FIELD,FEE
  for(int i=0;i<MAC_FIELDS;i++)if(self.controller->fields[i]==v){
   size_t cap;char *dst=field_buffer(field_ids[i],&cap);if(!dst)return;
   if(field_ids[i]==MEMO_FIELD&&[v isKindOfClass:NSScrollView.class]){NSTextView *t=((NSScrollView*)v).documentView;note_direction(t);note_store(t,dst,cap);return;}
-  if([v isKindOfClass:NSTextField.class]&&((NSTextField*)v).alignment!=NSTextAlignmentCenter&&(field_ids[i]==TITLE_FIELD||field_ids[i]==QUERY_FIELD)){   /* typed text takes its side from its first letter */
+  if([v isKindOfClass:NSTextField.class]&&((NSTextField*)v).alignment!=NSTextAlignmentCenter&&(field_ids[i]==TITLE_FIELD||field_ids[i]==QUERY_FIELD||field_ids[i]==NOTE_FIELD)){   /* typed text takes its side from its first letter */
    NSTextField *f=(NSTextField*)v;BOOL ltr=starts_latin(f.stringValue.UTF8String?:"");
    f.alignment=ltr?NSTextAlignmentLeft:NSTextAlignmentRight;f.baseWritingDirection=ltr?NSWritingDirectionLeftToRight:NSWritingDirectionRightToLeft;}
   NSString *s=[v isKindOfClass:NSScrollView.class]?((NSTextView*)((NSScrollView*)v).documentView).string:((NSTextField*)v).stringValue;
@@ -740,7 +743,7 @@ static void set_mask(unsigned value){
     NSTextField *f=[[NSTextField alloc] initWithFrame:frame(a->bounds)];
     f.bordered=NO;f.bezeled=NO;f.drawsBackground=NO;f.focusRingType=NSFocusRingTypeNone;f.font=face(a->size,a->bold);
     f.alignment=a->align==CENTER?NSTextAlignmentCenter:NSTextAlignmentRight;
-    f.baseWritingDirection=a->id==QUERY_FIELD||a->id==TITLE_FIELD||a->id==CITY_FIELD?NSWritingDirectionRightToLeft:NSWritingDirectionLeftToRight;
+    f.baseWritingDirection=a->id==QUERY_FIELD||a->id==TITLE_FIELD||a->id==CITY_FIELD||a->id==NOTE_FIELD?NSWritingDirectionRightToLeft:NSWritingDirectionLeftToRight;
     f.placeholderString=string(a->text);f.stringValue=string(value?value:"");f.delegate=board;f.target=board;f.action=@selector(fieldReturn:);
     f.cell.scrollable=YES;f.cell.usesSingleLineMode=YES;[f setAccessibilityLabel:string(a->text)];fields[i]=f;
    }

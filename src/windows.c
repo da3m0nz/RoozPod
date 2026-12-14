@@ -17,7 +17,7 @@
 #define RP_VERSION_W RP_WIDE(RP_VERSION)
 
 struct Canvas {HDC dc;Raster r;};
-static HWND owner,pop,board,notice,fields[8];
+static HWND owner,pop,board,notice,fields[16];   /* room for every field in field_ids */
 static HINSTANCE instance;
 static NOTIFYICONDATAW tray;
 static UINT recreated;
@@ -164,7 +164,8 @@ static int save_plan(void){
  return RegSetKeyValueW(HKEY_CURRENT_USER,feed_key,L"Planner",REG_DWORD,&v,sizeof(v))==ERROR_SUCCESS &&
   RegSetKeyValueW(HKEY_CURRENT_USER,feed_key,L"Reminders",REG_BINARY,reminders,sizeof(reminders))==ERROR_SUCCESS &&
   RegSetKeyValueW(HKEY_CURRENT_USER,feed_key,L"Notes",REG_BINARY,memos,sizeof(memos))==ERROR_SUCCESS&&
-  RegSetKeyValueW(HKEY_CURRENT_USER,feed_key,L"NoteDays",REG_BINARY,memo_day,sizeof(memo_day))==ERROR_SUCCESS;
+  RegSetKeyValueW(HKEY_CURRENT_USER,feed_key,L"NoteDays",REG_BINARY,memo_day,sizeof(memo_day))==ERROR_SUCCESS&&
+  RegSetKeyValueW(HKEY_CURRENT_USER,feed_key,L"ReminderNotes",REG_BINARY,reminder_notes,sizeof(reminder_notes))==ERROR_SUCCESS;
 }
 static int startup(int enable){
  if(!enable){LSTATUS v=RegDeleteKeyValueW(HKEY_CURRENT_USER,runkey,L"RoozPod");return v==ERROR_SUCCESS||v==ERROR_FILE_NOT_FOUND;}
@@ -180,7 +181,9 @@ static void restore_plan(void){
  reminders_loaded();
  {DWORD size=sizeof(memos);if(RegGetValueW(HKEY_CURRENT_USER,feed_key,L"Notes",RRF_RT_REG_BINARY,NULL,memos,&size)!=ERROR_SUCCESS||size!=sizeof(memos))memset(memos,0,sizeof(memos));
   for(int i=0;i<MAX_MEMOS;i++){memos[i].text[MEMO_TEXT-1]=0;memos[i].color&=3;}}
- {DWORD size=sizeof(memo_day);if(RegGetValueW(HKEY_CURRENT_USER,feed_key,L"NoteDays",RRF_RT_REG_BINARY,NULL,memo_day,&size)!=ERROR_SUCCESS||size!=sizeof(memo_day))memset(memo_day,0,sizeof(memo_day));}   /* the day each note shows on */
+ {DWORD size=sizeof(memo_day);if(RegGetValueW(HKEY_CURRENT_USER,feed_key,L"NoteDays",RRF_RT_REG_BINARY,NULL,memo_day,&size)!=ERROR_SUCCESS||size!=sizeof(memo_day))memset(memo_day,0,sizeof(memo_day));}
+ {DWORD size=sizeof(reminder_notes);if(RegGetValueW(HKEY_CURRENT_USER,feed_key,L"ReminderNotes",RRF_RT_REG_BINARY,NULL,reminder_notes,&size)!=ERROR_SUCCESS||size!=sizeof(reminder_notes))memset(reminder_notes,0,sizeof(reminder_notes));
+  for(int i=0;i<MAX_REMINDERS;i++)reminder_notes[i][sizeof(reminder_notes[0])-1]=0;}   /* each reminder's note */   /* the day each note shows on */
  planner.sync_on=(int)setting(feed_key,L"Sync",0)&1;
  {wchar_t w[520];DWORD size=sizeof(w);if(RegGetValueW(HKEY_CURRENT_USER,feed_key,L"SyncPath",RRF_RT_REG_SZ,NULL,w,&size)==ERROR_SUCCESS)WideCharToMultiByte(CP_UTF8,0,w,-1,planner.sync_path,sizeof(planner.sync_path),NULL,NULL);}
  planner.theme=(int)setting(feed_key,L"Theme",0)%THEME_COUNT;ui_theme=planner.theme;
@@ -190,10 +193,20 @@ static void restore_plan(void){
  DWORD clocks=setting(feed_key,L"Clocks",0);planner.clock2=(int)(clocks&511)%(CITY_COUNT+1);planner.clock3=(int)((clocks>>9)&511)%(CITY_COUNT+1);planner.no_clocks=(clocks>>18)&1;
 }
 static int clipboard_text(const char *s){
- wchar_t w[256];wide(s,w,256);size_t n=(wcslen(w)+1)*sizeof(wchar_t);HGLOBAL mem=GlobalAlloc(GMEM_MOVEABLE,n);
- if(!mem)return 0;void *ptr=GlobalLock(mem);if(!ptr){GlobalFree(mem);return 0;}memcpy(ptr,w,n);GlobalUnlock(mem);
+ int units=MultiByteToWideChar(CP_UTF8,0,s,-1,NULL,0);if(units<=0)return 0;   /* any length: the tools copy whole texts back */
+ size_t n=(size_t)units*sizeof(wchar_t);HGLOBAL mem=GlobalAlloc(GMEM_MOVEABLE,n);
+ if(!mem)return 0;void *ptr=GlobalLock(mem);if(!ptr){GlobalFree(mem);return 0;}MultiByteToWideChar(CP_UTF8,0,s,-1,(wchar_t*)ptr,units);GlobalUnlock(mem);
  int ok=0;if(OpenClipboard(owner)){if(EmptyClipboard())ok=SetClipboardData(CF_UNICODETEXT,mem)!=NULL;CloseClipboard();}
  if(!ok)GlobalFree(mem);return ok;
+}
+/* The text on the clipboard, as UTF-8. */
+static bool paste_text(char *out,size_t n){
+ bool ok=false;out[0]=0;if(!OpenClipboard(owner))return false;
+ HANDLE h=GetClipboardData(CF_UNICODETEXT);const wchar_t *w=h?(const wchar_t*)GlobalLock(h):NULL;
+ if(w){int k=WideCharToMultiByte(CP_UTF8,0,w,-1,out,(int)n,NULL,NULL);ok=k>0;if(!ok)out[0]=0;GlobalUnlock(h);}
+ CloseClipboard();
+ size_t r=0;for(size_t i=0;out[i];i++)if(out[i]!='\r')out[r++]=out[i];out[r]=0;   /* line ends as \n */
+ return ok;
 }
 /* Notifications are RoozPod cards above the taskbar (see show_notice). */
 static char notice_kind[128],notice_title[512],notice_detail[512];
@@ -402,7 +415,7 @@ static DWORD WINAPI weather_job(void *arg){
  wchar_t *path=(wchar_t*)arg;int kind=path[0]-L'0';path++;   /* 0 the forecast, 1 the air, 2 this day in history */enum { LIMIT=64*1024 };char *body=malloc(LIMIT+1);DWORD total=0;bool ok=false;
  HINTERNET session=WinHttpOpen(L"RoozPod/" RP_VERSION_W,WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,NULL,NULL,0);
  if(session&&body){WinHttpSetTimeouts(session,10000,10000,10000,15000);
-  wchar_t host[64];wide(kind==2?history_host:kind?air_host:weather_host,host,64);
+  wchar_t host[64];wide(kind==2?history_host:kind?air_source_host():weather_host,host,64);
   HINTERNET conn=WinHttpConnect(session,host,INTERNET_DEFAULT_HTTPS_PORT,0);
   HINTERNET req=conn?WinHttpOpenRequest(conn,L"GET",path,NULL,WINHTTP_NO_REFERER,WINHTTP_DEFAULT_ACCEPT_TYPES,WINHTTP_FLAG_SECURE):NULL;
   if(req){DWORD features=WINHTTP_DISABLE_COOKIES|WINHTTP_DISABLE_AUTHENTICATION;WinHttpSetOption(req,WINHTTP_OPTION_DISABLE_FEATURE,&features,sizeof(features));}
@@ -428,7 +441,7 @@ static void fetch_air(void){   /* after the forecast: the air quality */
 }
 static void format_memo(int kind);
 static void check_update_now(void);static void install_update(void);
-static Platform desktop={save_plan,startup,clipboard_text,notify_user,set_mask,save_feeds,open_url,quit_app,apply_hotkey,export_text,import_text,fetch_fun,sync_stickies,format_memo,check_update_now,install_update,sync_widget,fetch_weather,open_file,sync_now};
+static Platform desktop={save_plan,startup,clipboard_text,notify_user,set_mask,save_feeds,open_url,quit_app,apply_hotkey,export_text,import_text,fetch_fun,sync_stickies,format_memo,check_update_now,install_update,sync_widget,fetch_weather,open_file,sync_now,paste_text};
 
 /* ---------- painting ---------- */
 /* Text fields cannot be translucent, so they paint their background with a
@@ -481,7 +494,7 @@ static void blend_transition(uint32_t *out,int w,int h){
 static void paint_window(HWND w,HDC target){
  planner.now_ms=GetTickCount();
  RECT rc;GetClientRect(w,&rc);if(rc.right<=0||rc.bottom<=0)return;
- if(w==board&&field_brush_stale&&needs_field_brush()){refresh_field_brush(target);for(int i=0;i<8;i++)if(fields[i])InvalidateRect(fields[i],NULL,TRUE);}
+ if(w==board&&field_brush_stale&&needs_field_brush()){refresh_field_brush(target);for(int i=0;i<16;i++)if(fields[i])InvalidateRect(fields[i],NULL,TRUE);}
  BITMAPINFO info={0};info.bmiHeader.biSize=sizeof(BITMAPINFOHEADER);info.bmiHeader.biWidth=rc.right;info.bmiHeader.biHeight=-rc.bottom;
  info.bmiHeader.biPlanes=1;info.bmiHeader.biBitCount=32;info.bmiHeader.biCompression=BI_RGB;
  HDC dc=CreateCompatibleDC(target);void *bits=NULL;HBITMAP bmp=CreateDIBSection(target,&info,DIB_RGB_COLORS,&bits,NULL,0);
@@ -508,10 +521,11 @@ static void round_corners(HWND w,int width,int height){
 }
 
 /* ---------- native text fields ---------- */
-static const int field_ids[]={QUERY_FIELD,TITLE_FIELD,CLOCK_FIELD,DATE_FIELD,FEEDS_FIELD,CITY_FIELD,MEMO_FIELD,LINK_FIELD};
+static const int field_ids[]={QUERY_FIELD,TITLE_FIELD,CLOCK_FIELD,DATE_FIELD,FEEDS_FIELD,CITY_FIELD,MEMO_FIELD,LINK_FIELD,NOTE_FIELD,LOAN_FIELD,CHECK_FIELD};
 /* Multi-line fields: shown by Windows itself, and Return makes a new line. */
 static bool multi_line(int id){return id==FEEDS_FIELD||id==MEMO_FIELD;}
 enum { FIELD_COUNT=sizeof(field_ids)/sizeof(field_ids[0]) };
+_Static_assert(FIELD_COUNT<=16,"fields[] holds 16");
 static int field_slot(int id){for(int i=0;i<FIELD_COUNT;i++)if(field_ids[i]==id)return i;return -1;}
 static const Part *field_part(int id){for(int i=0;i<planner.count;i++)if(planner.parts[i].kind==EDIT&&planner.parts[i].id==id)return &planner.parts[i];return NULL;}
 static void put_text(HWND w,const char *utf8){
@@ -591,7 +605,7 @@ static void sync_fields(void){
   Box b=on_screen((int)(a-planner.parts));
   bool hidden=(planner.fixed&&planner.scroll>0&&b.y<BAR_HEIGHT)||b.y+b.h>planner.height;   /* scrolled under the tabs or below the window */
   if(!fields[i]){
-   bool multi=a->flags&1,rtl=a->id==QUERY_FIELD||a->id==TITLE_FIELD||a->id==CITY_FIELD||a->id==MEMO_FIELD;
+   bool multi=a->flags&1,rtl=a->id==QUERY_FIELD||a->id==TITLE_FIELD||a->id==CITY_FIELD||a->id==MEMO_FIELD||a->id==NOTE_FIELD;
    DWORD style=WS_CHILD|WS_VISIBLE|WS_TABSTOP|(multi?ES_MULTILINE|ES_AUTOVSCROLL|ES_WANTRETURN|(a->id==MEMO_FIELD?0:WS_VSCROLL):ES_AUTOHSCROLL)|
     (a->align==CENTER?ES_CENTER:rtl?ES_RIGHT:ES_LEFT);
    bool rich=a->id==MEMO_FIELD;   /* the note editor: a rich edit control, showing bold, underline, strike and links as they are */
@@ -1321,7 +1335,7 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM wp,LPARAM lp){
  case WM_APP+4:fun_arrived((Download*)lp);refresh(1);if(IsWindowVisible(board))board_layout();return 0;
  case WM_APP+9:{char *body=(char*)lp;   /* the forecast (wp 0), then the air (wp 1) */
   if(!wp){weather_busy=false;if(body&&weather_arrived(body)){if(air_due())fetch_air();refresh(1);redraw_widgets();if(IsWindowVisible(board))board_layout();}}
-  else if(wp==1){if(body&&air_arrived(body)){refresh(1);if(IsWindowVisible(board))board_layout();}}
+  else if(wp==1){if(body&&air_arrived(body)){refresh(1);if(IsWindowVisible(board))board_layout();}else if(!body)air_failed();}
   else if(body&&history_arrived(history_asked,body)&&IsWindowVisible(board))board_layout();
   free(body);return 0;}
  case WM_HOTKEY:if(IsWindowVisible(board)&&anim_dir>=0)hide_board();else open_board(home_page());return 0;
