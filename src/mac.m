@@ -810,6 +810,7 @@ static void set_mask(unsigned value){
   fade.timingFunction=[CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseOut];[board.layer addAnimation:fade forKey:@"page"];
  }
  [self applyAppearance];[self layoutBoard];[self applyOpacity];
+ if(!planner.wide&&!in_small(planner.page)){[self enterFull];return;}   /* the rest of the app is in the full window */
  if(planner.page!=page){board.hover=-1;[self focusFirstField];}
  if(action>=BAR_FIRST&&action<BAR_FIRST+3)[self refresh:YES];   /* the menu bar text, now */
  if(planner.feedback[0]){[NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(clearFeedback) object:nil];[self performSelector:@selector(clearFeedback) withObject:nil afterDelay:FEEDBACK_MS/1000.0];}
@@ -843,6 +844,7 @@ static void set_mask(unsigned value){
  [self hideHover];
  planner.max_height=(int)(item.button.window.screen?:NSScreen.mainScreen).visibleFrame.size.height-70;
  if(planner.page!=page)open_page(page);   /* the same page as before keeps what was on it */
+ if(!in_small(page)){[self enterFull];return;}   /* a section of the full window */
  [self layoutBoard];
  if(planner.wide){[fullWindow makeKeyAndOrderFront:nil];[NSApp activateIgnoringOtherApps:YES];[self focusFirstField];return;}   /* the full window is open: bring it forward */
  if(!popover.shown)[popover showRelativeToRect:item.button.bounds ofView:item.button preferredEdge:NSRectEdgeMinY];

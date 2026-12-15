@@ -175,7 +175,7 @@ static void planner_action(Platform p,int id,unsigned mask){
  if(deleting&&v->confirm_id!=id){v->confirm_id=id;return;}
  v->confirm_id=0;
  if(id==GO_SETTINGS)open_page(GENERAL);
- else if(id>=TAB_MONTH&&id<=TAB_CONVERT)open_page(MONTH+id-TAB_MONTH);
+ else if(id>=TAB_MONTH&&id<=TAB_CONVERT){int day=v->day;bool from_month=v->page==MONTH;open_page(MONTH+id-TAB_MONTH);if(id==TAB_NOTES&&from_month)v->note_day=day;}   /* a new reminder on the day chosen in the calendar */
  else if(id==GO_BACK){int parent=parent_page(v->page);v->city_pick=0;open_page(parent<0?MONTH:parent);}
  else if(id==PREV_MONTH||id==NEXT_MONTH){if(v->week_view)v->day+=id==PREV_MONTH?-7:7;else shift_month(id==PREV_MONTH?-1:1);}
  else if(id==VIEW_FIRST||id==VIEW_FIRST+1)v->week_view=id-VIEW_FIRST;

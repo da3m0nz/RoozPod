@@ -239,7 +239,7 @@ static void segmented(Box b,int first,int n,const char *const *labels,int select
   Part *p=button(first+i,box(x0,b.y+2,x1-x0,b.h-4),labels[i],SEGMENT);p->on=i==selected;p->bold=i==selected;
  }
 }
-static const City *home_city(void);static void city_now_fa(const City *c,char *out,size_t n);
+static const City *home_city(void);static void city_now_fa(const City *c,char *out,size_t n);static int clock_cities(const City *list[3]);
 /* The full window's sidebar, right of the pages: the sections, search, today, and settings. */
 static void sidebar(void){
  Planner *v=&planner;int x=WIDTH,w=SIDEBAR_WIDTH,y=18,h=v->wide&&v->max_height>0&&v->max_height<FULL_HEIGHT?v->max_height:FULL_HEIGHT;
@@ -267,11 +267,16 @@ static void toolbar(void){
    if(parent!=MONTH){Part *back=button(GO_BACK,box(WIDTH-MARGIN-116,12,116,32),page_titles[parent],LINK);back->glyph=ICON_BACKWARD;back->align=LEADING;back->size=BODY;}
    text(box(100,10,WIDTH-200,34),page_titles[v->page],HEADLINE+1,SERIF,INK,CENTER);}
   return;}
- if(v->page<GENERAL){
-  static const char *tabs[]={"تقویم","پیش رو","جست‌وجو","یادآور","یادداشت","ابزار"};
-  segmented(box(MARGIN+70,12,WIDTH-2*MARGIN-70,32),TAB_MONTH,6,tabs,v->page);
-  icon_button(GO_SETTINGS,box(MARGIN+36,12,32,32),ICON_GEAR,"تنظیمات");
+ if(v->page<GENERAL){   /* the small window: a glance at the month; the rest is in the full window */
   icon_button(HIDE_BOARD,box(MARGIN,12,32,32),ICON_HIDE,"بستن پنجره");   /* puts the calendar away, as a click on the icon does */
+  icon_button(OPEN_FULL,box(MARGIN+36,12,32,32),ICON_EXPAND,"پنجرهٔ کامل");
+  icon_button(GO_SETTINGS,box(MARGIN+72,12,32,32),ICON_GEAR,"تنظیمات");
+  /* the clocks, on the reading side: the chosen city's, then up to two more */
+  if(!v->no_clocks){const City *list[3];int count=clock_cities(list);
+   char t[32],first[160],rest[240]="";city_now_fa(list[0],t,sizeof(t));snprintf(first,sizeof(first),"%s  %s",list[0]->fa,t);
+   for(int i=1;i<count;i++){char u[32];city_now_fa(list[i],u,sizeof(u));size_t w=strlen(rest);snprintf(rest+w,sizeof(rest)-w,"%s%s %s",i>1?"  ـ  ":"",list[i]->fa,u);}
+   if(count==1)text(box(MARGIN+116,12,CONTENT-116,32),first,BODY,BOLD,INK,LEADING);
+   else{text(box(MARGIN+116,6,CONTENT-116,22),first,BODY,BOLD,INK,LEADING);text(box(MARGIN+116,28,CONTENT-116,18),rest,CAPTION,REGULAR,MUTED,LEADING);}}
  }else{
   int parent=parent_page(v->page);
   Part *back=button(GO_BACK,box(WIDTH-MARGIN-116,12,116,32),page_titles[parent],LINK);
@@ -554,9 +559,8 @@ static int month_page(unsigned mask,int y){
   persian_text(raw,title,sizeof(title));}
  text(box(150,y-4,WIDTH-150-MARGIN,36),title,v->week_view?TITLE:LARGE,SERIF,INK,LEADING);
  {static const char *views[]={"ماه","هفته"};segmented(box(WIDTH/2-56,y+42+46,112,26),VIEW_FIRST,2,views,v->week_view);}
- if(!v->wide)icon_button(OPEN_FULL,box(MARGIN,y+42+43,32,32),ICON_EXPAND,"پنجرهٔ کامل");   /* the small window opens the full one */
  /* Clocks on the other side of the title: the chosen city's large, the others smaller. */
- if(!v->no_clocks){const City *list[3];int count=clock_cities(list);
+ if(!v->no_clocks&&v->wide){const City *list[3];int count=clock_cities(list);   /* the small window has them in its top row */
   char t[32],first[160],rest[240]="";city_now_fa(list[0],t,sizeof(t));snprintf(first,sizeof(first),"%s  %s",list[0]->fa,t);
   for(int i=1;i<count;i++){char u[32];city_now_fa(list[i],u,sizeof(u));size_t w=strlen(rest);snprintf(rest+w,sizeof(rest)-w,"%s%s %s",i>1?"  ـ  ":"",list[i]->fa,u);}
   if(count==1)text(box(MARGIN,y,150,26),first,HEADLINE,BOLD,INK,TRAILING);
@@ -671,6 +675,12 @@ static int month_page(unsigned mask,int y){
  y+=INSET-4;
  v->parts[card_index].bounds.h=y-top;
  y+=12;
+ if(!v->wide){   /* the small window: what to do next, in the full window */
+  int w3=(CONTENT-16)/3;
+  button(TAB_NOTES,box(WIDTH-MARGIN-w3,y,w3,34),"یادآور تازه",PLAIN);
+  button(TAB_MEMOS,box(MARGIN+w3+8,y,w3,34),"یادداشت تازه",PLAIN);
+  button(TAB_SEARCH,box(MARGIN,y,w3,34),"جست‌وجو",PLAIN);
+  return y+34+spare;}
  static const char *cals[]={"شمسی","میلادی","قمری"};
  segmented(box(WIDTH-MARGIN-150,y,150,32),COPY_CAL_FIRST,3,cals,v->cal);
  button(COPY_TEXT,box(MARGIN+86,y,82,32),"کپی متنی",PLAIN);
@@ -2390,7 +2400,9 @@ static int shortcut_action(int key){
 /* Closed by itself after a while away: it opens next on the calendar, at today. */
 static void idle_reset(void){if(planner.onboarded&&planner.page!=ONBOARD){planner.page=MONTH;planner.day=today();planner.scroll=0;}}
 /* The page the calendar reopens on: where it was left (the first-run setup until it is done). */
-static int reopen_page(void){return !planner.onboarded?ONBOARD:planner.page==ONBOARD?MONTH:planner.page;}
+static int reopen_page(void){return !planner.onboarded?ONBOARD:MONTH;}   /* the small window is the month's */
+/* Pages the small window shows; any other opens in the full window (all of them until the first-run setup is done). */
+static bool in_small(int page){return page==MONTH||page==ONBOARD||!planner.onboarded;}
 /* Paints the backdrop of the page the calendar opens on ahead of time, so opening it is quick. */
 static void warm_backdrop(Canvas *c,Palette p,unsigned mask){
  int page=planner.page;planner_layout(mask);int w,h;float was=art_time;

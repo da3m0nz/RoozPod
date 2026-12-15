@@ -968,6 +968,7 @@ static void perform(int id){
  bool changed=planner.page!=page||planner.onboard_step!=step;
  if(!changed&&trans_bits)end_transition();
  if(planner.page!=page)hover_part=-1;
+ if(!planner.wide&&!in_small(planner.page)){end_transition();full_window(1);return;}   /* the rest of the app is in the full window */
  board_layout();
  if(changed&&trans_bits){
   /* Forward (a tab further left, a deeper page, the next step) enters from the left, as the interface reads right to left. */
@@ -998,6 +999,7 @@ static void full_window(int on){
  SetFocus(board);
 }
 static void open_board(int page){
+ if(!in_small(page)){if(page!=planner.page)open_page(page);full_window(1);return;}   /* a section of the full window */
  bool visible=IsWindowVisible(board)&&anim_dir>=0;
  if(page!=planner.page)open_page(page);   /* the same page as before keeps what was on it */
  if(page==MONTH)planner.day=planner.day?planner.day:today();
