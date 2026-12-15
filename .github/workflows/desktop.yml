@@ -25,6 +25,11 @@ jobs:
           gcc -O1 -c src/feed.c -I build/ical -o feed.o
           g++ -O1 -c src/core.cpp -o core.o
           gcc tests/feed.c feed.o core.o duk.o -lm -o feedcheck && TZ=UTC ./feedcheck > /dev/null
+      - name: Rust engine matches the C++ engine
+        run: |
+          python tools/tables_rs.py && git diff --exit-code core/src/tables.rs
+          cargo test --release -q
+          python tools/golden.py 1
       - name: Render interface previews
         run: |
           sudo apt-get update -qq > /dev/null
