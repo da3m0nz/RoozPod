@@ -1,0 +1,87 @@
+//! What RoozPod 1 saved, read once on the first start of RoozPod 2: the registry
+//! (HKCU\Software\RoozPod) on Windows, the app's defaults on macOS.
+#![allow(dead_code)]
+
+/// RoozPod 1's saved values, by their Windows (registry) names.
+pub struct Old {
+    #[cfg(windows)]
+    key: winreg::RegKey,
+    #[cfg(target_os = "macos")]
+    dict: plist::Dictionary,
+}
+
+impl Old {
+    #[cfg(windows)]
+    pub fn open() -> Option<Old> {
+        use winreg::{enums::HKEY_CURRENT_USER, RegKey};
+        RegKey::predef(HKEY_CURRENT_USER).open_subkey(r"Software\RoozPod").ok().map(|key| Old { key })
+    }
+    #[cfg(target_os = "macos")]
+    pub fn open() -> Option<Old> {
+        // `defaults export` reads through the preferences cache, unlike the file itself.
+        let out = std::process::Command::new("/usr/bin/defaults").args(["export", "io.github.da3m0nz.RoozPod", "-"]).output().ok()?;
+        let value = plist::Value::from_reader_xml(&out.stdout[..]).ok()?;
+        let dict = value.into_dictionary()?;
+        (!dict.is_empty()).then_some(Old { dict })
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
+    pub fn open() -> Option<Old> { None }
+
+    #[cfg(target_os = "macos")]
+    fn mac_name(name: &str) -> &str {
+        match name {
+            "Reminders" => "localReminders", "Notes" => "notes", "NoteDays" => "noteDays", "ReminderNotes" => "reminderNotes",
+            "Display4" => "display4", "Theme" => "theme", "PrayerCity" => "prayerTimesCity", "SyncPath" => "syncFolder", "Sync" => "sync",
+            o => o,
+        }
+    }
+
+    pub fn bytes(&self, name: &str) -> Vec<u8> {
+        #[cfg(windows)]
+        return self.key.get_raw_value(name).map(|v| v.bytes).unwrap_or_default();
+        #[cfg(target_os = "macos")]
+        return self.dict.get(Self::mac_name(name)).and_then(|v| v.as_data()).map(|d| d.to_vec()).unwrap_or_default();
+        #[allow(unreachable_code)]
+        { let _ = name; Vec::new() }
+    }
+
+    /// A number: a DWORD on Windows; on macOS an integer or a boolean under its own name.
+    pub fn int(&self, name: &str) -> Option<i64> {
+        #[cfg(windows)]
+        return self.key.get_value::<u32, _>(name).ok().map(|v| v as i64);
+        #[cfg(target_os = "macos")]
+        return self.dict.get(Self::mac_name(name)).and_then(|v| v.as_signed_integer().or_else(|| v.as_boolean().map(|b| b as i64)));
+        #[allow(unreachable_code)]
+        { let _ = name; None }
+    }
+
+    pub fn string(&self, name: &str) -> Option<String> {
+        #[cfg(windows)]
+        return self.key.get_value::<String, _>(name).ok();
+        #[cfg(target_os = "macos")]
+        return self.dict.get(Self::mac_name(name)).and_then(|v| v.as_string()).map(str::to_string);
+        #[allow(unreachable_code)]
+        { let _ = name; None }
+    }
+
+    pub fn data(&self) -> crate::data::Data {
+        crate::data::from_v1(&self.bytes("Reminders"), &self.bytes("Notes"), &self.bytes("NoteDays"), &self.bytes("ReminderNotes"))
+    }
+
+    /// The settings RoozPod 2 has so far.
+    pub fn settings(&self, s: &mut crate::settings::Settings) {
+        if let Some(m) = self.int("Display4") { s.mask = m as u32 & roozpod_core::PREF_MASK; }
+        #[cfg(windows)]
+        if let Some(v) = self.int("Planner") {
+            s.appearance = ((v & 255) % 3) as u8;
+            s.hotkeys = (v >> 28) & 1 == 0;
+        }
+        #[cfg(windows)]
+        if let Some(v) = self.int("FullSize") { if v > 0 { s.full_size = (((v >> 16) & 0xffff) as f64, (v & 0xffff) as f64); } }
+        #[cfg(target_os = "macos")]
+        {
+            if let Some(v) = self.int("appearance") { s.appearance = (v.max(0) % 3) as u8; }
+            if let Some(v) = self.int("noHotkey") { s.hotkeys = v == 0; }
+        }
+    }
+}

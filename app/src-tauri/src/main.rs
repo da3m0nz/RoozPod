@@ -6,7 +6,12 @@
 // draws them; all calendar logic stays in roozpod-core.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod data;
+mod notes;
+mod reminders;
 mod settings;
+mod sync;
+mod v1;
 mod views;
 
 use settings::Settings;
@@ -26,8 +31,16 @@ pub const FULL_HEIGHT: f64 = 700.0;
 pub struct State {
     pub settings: Mutex<Settings>,
     pub engine: Mutex<roozpod_core::Engine>,
+    pub data: Mutex<data::Data>,
     /// Where the tray icon was last clicked, to place the small window beside it.
     tray_rect: Mutex<Option<Rect>>,
+}
+
+/// Minutes past local midnight.
+pub fn now_minute() -> i32 {
+    use chrono::Timelike;
+    let n = chrono::Local::now();
+    (n.hour() * 60 + n.minute()) as i32
 }
 
 // ---------- commands the interface calls ----------
@@ -44,7 +57,15 @@ fn month(state: tauri::State<State>, day: i32, wide: bool) -> views::Month {
 #[tauri::command]
 fn day(state: tauri::State<State>, day: i32) -> views::Day {
     let mask = state.settings.lock().unwrap().mask;
-    views::day(&state.engine.lock().unwrap(), day, mask)
+    let mut v = views::day(&state.engine.lock().unwrap(), day, mask);
+    // the notes put on this day, before the sky
+    let items: Vec<views::Item> = state.data.lock().unwrap().notes.iter().filter(|n| n.day == day)
+        .map(|n| views::Item { text: notes::excerpt(&notes::plain(&n.text), 140), phase: None }).collect();
+    if !items.is_empty() {
+        let at = v.groups.iter().position(|g| g.title == "آسمان").unwrap_or(v.groups.len());
+        v.groups.insert(at, views::Group { title: "یادداشت‌ها".into(), items });
+    }
+    v
 }
 
 #[tauri::command]
@@ -62,8 +83,28 @@ fn set_settings(app: AppHandle, state: tauri::State<State>, value: Settings) {
 
 /// Opens the full window from the small one (or the small one from the full one).
 #[tauri::command]
-fn switch_window(app: AppHandle, to_full: bool) {
+fn switch_window(app: AppHandle, to_full: bool, page: Option<String>) {
     if to_full { hide(&app, "board"); show_full(&app); } else { hide(&app, "full"); show_board(&app); }
+    if let Some(p) = page { let _ = app.emit_to(if to_full { "full" } else { "board" }, "goto", p); }
+}
+
+#[derive(serde::Serialize)]
+struct Ymd { y: i32, m: i32, d: i32, days: i32, months: Vec<&'static str> }
+
+/// A day's year, month and day in a calendar, the month's length and the month names.
+#[tauri::command]
+fn ymd(day: i32, cal: Option<usize>) -> Ymd {
+    let cal = cal.unwrap_or(0).min(2);
+    let d = roozpod_core::from_day(cal, day);
+    let days = (29..=31).rev().find(|&n| roozpod_core::to_day(cal, roozpod_core::Date { y: d.y, m: d.m, d: n }) != 0).unwrap_or(29);
+    Ymd { y: d.y, m: d.m, d: d.d, days, months: roozpod_core::MONTHS[cal].to_vec() }
+}
+
+/// The day of a year, month and day (the day kept inside the month); 0 if out of range.
+#[tauri::command]
+fn from_ymd(y: i32, m: i32, d: i32, cal: Option<usize>) -> i32 {
+    let cal = cal.unwrap_or(0).min(2);
+    (1..=d.clamp(1, 31)).rev().map(|d| roozpod_core::to_day(cal, roozpod_core::Date { y, m: m.clamp(1, 12), d })).find(|&j| j != 0).unwrap_or(0)
 }
 
 #[tauri::command]
@@ -274,6 +315,9 @@ fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, args, _| open_from_args(app, &args, true)))
         .plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, None))
+        .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init())
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
                 .with_handler(|app, shortcut, e| {
@@ -290,7 +334,10 @@ fn main() {
             let settings = Settings::load(&handle);
             let mut engine = roozpod_core::Engine::new();
             engine.display_mask = settings.mask;
-            app.manage(State { settings: Mutex::new(settings), engine: Mutex::new(engine), tray_rect: Mutex::new(None) });
+            let (data, migrated) = reminders::load(&handle);
+            engine.reminders = data.engine_reminders();
+            app.manage(State { settings: Mutex::new(settings), engine: Mutex::new(engine), data: Mutex::new(data), tray_rect: Mutex::new(None) });
+            if migrated { reminders::save(&handle); }
             build_tray(&handle)?;
             register_hotkeys(&handle);
             open_from_args(&handle, &std::env::args().collect::<Vec<_>>(), false);
@@ -299,6 +346,7 @@ fn main() {
                 let mut shown = roozpod_core::today();
                 loop {
                     std::thread::sleep(std::time::Duration::from_secs(20));
+                    reminders::tick(&handle);
                     let now = roozpod_core::today();
                     if now != shown {
                         shown = now;
@@ -309,7 +357,10 @@ fn main() {
             });
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![today, month, day, get_settings, set_settings, switch_window, hide_window, fit_board, quit])
+        .invoke_handler(tauri::generate_handler![today, month, day, get_settings, set_settings, switch_window, ymd, from_ymd, hide_window, fit_board, quit,
+            reminders::reminders, reminders::add_reminder, reminders::delete_reminder, reminders::toggle_countdown, reminders::quick_reminder,
+            reminders::export_reminders, reminders::import_reminders, reminders::reminder_to_calendar,
+            notes::notes, notes::save_note, notes::delete_note, notes::pin_note, notes::toggle_check])
         .run(tauri::generate_context!())
         .expect("RoozPod");
 }

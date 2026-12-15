@@ -19,6 +19,7 @@
   cursor: default;
 }
 * { box-sizing: border-box; }
+[hidden] { display: none !important; }
 html, body { margin: 0; height: 100%; overflow: hidden; background: var(--paper); }
 body.board { height: auto; }
 button { font: inherit; color: inherit; border: 0; background: none; padding: 0; cursor: default; }
@@ -115,7 +116,8 @@ body.full #app { display: grid; grid-template-columns: 208px 1fr; height: 100%; 
 .today-card .k { font-size: var(--caption); color: var(--muted); }
 .today-card .v { font-weight: 700; }
 
-.main { grid-column: 2; display: grid; grid-template-columns: 1fr 380px; gap: 24px; padding: 20px 24px 20px 24px; min-width: 0; min-height: 0; }
+.main { grid-column: 2; padding: 20px 28px 28px; min-width: 0; min-height: 0; overflow: auto; }
+.main.calendar { display: grid; grid-template-columns: 1fr 380px; gap: 24px; padding: 20px 24px; overflow: hidden; }
 .month { grid-column: 1; grid-row: 1; display: flex; flex-direction: column; min-height: 0; }
 .dayside { grid-column: 2; grid-row: 1; overflow: auto; min-height: 0; padding-left: 2px; }
 .dayside::-webkit-scrollbar { width: 0; }
@@ -158,5 +160,72 @@ body.full #app { display: grid; grid-template-columns: 208px 1fr; height: 100%; 
 .week .row .first { flex: 1; color: var(--muted); font-size: var(--footnote); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .week .row .more { color: var(--faint); font-size: var(--caption); }
 .board .week { min-height: 286px; }
+
+/* ---------- pages with forms and lists ---------- */
+h1.heading { font-size: 26px; margin: 0 0 14px; line-height: 1.4; }
+h2.section { font-size: var(--footnote); color: var(--muted); font-weight: 700; margin: 12px 4px 8px; }
+.page-head { display: flex; align-items: center; gap: 12px; }
+.two { display: grid; grid-template-columns: 400px 1fr; gap: 28px; align-items: start; }
+.two .list { padding-top: 46px; }
+.label-row { display: flex; justify-content: space-between; align-items: baseline; margin: 0 4px 6px; }
+.label { font-size: var(--caption); color: var(--muted); font-weight: 700; }
+.link { color: var(--accent); font-size: var(--footnote); font-weight: 700; }
+.link:hover { text-decoration: underline; }
+.card.pad { padding: 14px 16px; margin-bottom: 12px; }
+.card.rows { margin-bottom: 12px; }
+.card.rows > .row, .card.rows > .item { border-top: 1px solid var(--edge); }
+.card.rows > :first-child { border-top: 0; }
+.row { display: flex; align-items: center; gap: 12px; min-height: 50px; padding: 8px 16px; }
+.row > span:first-child { width: 52px; flex: none; }
+.row input:not(.switch) { flex: 1; }
+input, select, textarea { font: inherit; color: var(--ink); background: var(--control); border: 1px solid var(--edge); border-radius: 8px; height: 32px; padding: 0 10px; min-width: 0; }
+textarea { height: auto; padding: 8px 10px; resize: vertical; }
+input:focus, select:focus, textarea:focus { outline: 2px solid var(--tint); border-color: var(--accent); }
+input::placeholder { color: var(--faint); }
+select { padding: 0 6px; cursor: default; }
+.datepick { display: grid; grid-template-columns: 1fr 1.6fr 1.2fr; gap: 8px; }
+.timepick { display: inline-flex; align-items: center; gap: 6px; }
+.timepick select { width: 64px; text-align: center; }
+.row .segment { flex: 1; display: flex; }
+.row .segment button { flex: 1; padding: 0 6px; }
+.wide-btn { width: 100%; height: 40px; font-size: var(--body); }
+.feedback { min-height: 24px; margin: 8px 4px 0; font-size: var(--footnote); }
+.feedback.ok { color: var(--accent); }
+.item { display: flex; align-items: center; gap: 12px; padding: 10px 16px; }
+.item .text { flex: 1; min-width: 0; }
+.item .title { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.item .when { font-size: var(--caption); color: var(--muted); }
+.item .note { font-size: var(--caption); margin-top: 2px; }
+.actions { display: flex; gap: 2px; flex: none; }
+.plain-icon.on { color: var(--accent); }
+.plain-icon.danger:hover { color: var(--red); }
+.plain-icon.confirm { width: auto; padding: 0 10px; background: var(--red); color: var(--paper); font-size: var(--footnote); font-weight: 700; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.board .quick { margin-top: 12px; }
+
+/* notes */
+.editor-card { padding: 10px 0 0; margin-bottom: 12px; }
+.toolbar { display: flex; gap: 4px; padding: 0 12px 8px; border-bottom: 1px solid var(--edge); }
+.linkbar { display: flex; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--edge); }
+.linkbar input { flex: 1; }
+.editor { min-height: 150px; max-height: 320px; overflow: auto; padding: 12px 16px; line-height: 1.8; outline: none; user-select: text; -webkit-user-select: text; cursor: text; }
+.editor:has(> div:only-child > br:only-child)::before { content: attr(data-placeholder); color: var(--faint); position: absolute; pointer-events: none; }
+.editor a, .note-body a { color: #2f6fd6; text-decoration: underline; }
+.hint { font-size: var(--caption); padding: 0 16px 8px; }
+.editor-card .row { border-top: 1px solid var(--edge); }
+.grow-label { flex: 1; width: auto !important; }
+.switch { appearance: none; -webkit-appearance: none; width: 40px; height: 24px; border-radius: 12px; background: var(--off, var(--edge)); position: relative; border: 0; padding: 0; flex: none; transition: background .15s; }
+.switch::after { content: ""; position: absolute; top: 3px; right: 3px; width: 18px; height: 18px; border-radius: 50%; background: #fffdf8; box-shadow: 0 1px 2px rgb(0 0 0 / .2); transition: right .15s; }
+.switch:checked { background: var(--accent); }
+.switch:checked::after { right: 19px; }
+.note-card { border-radius: 14px; padding: 12px 16px 8px; margin-bottom: 10px; border: 1px solid var(--edge); color: var(--ink); }
+.note-card.c0 { background: var(--note0); } .note-card.c1 { background: var(--note1); } .note-card.c2 { background: var(--note2); } .note-card.c3 { background: var(--note3); }
+.note-body { line-height: 1.7; max-height: 7.2em; overflow: hidden; user-select: text; -webkit-user-select: text; }
+.note-body .li::before { content: "• "; }
+.note-body .check.done { color: var(--muted); text-decoration: line-through; }
+.note-body .box { font-size: 16px; margin-left: 4px; }
+.note-foot { display: flex; align-items: center; gap: 6px; margin-top: 6px; font-size: var(--caption); }
+.grow { flex: 1; }
+.btn.small { height: 28px; padding: 0 10px; font-size: var(--footnote); }
 
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }

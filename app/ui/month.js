@@ -1,0 +1,95 @@
+// The calendar: the month or week and the selected day's card, in both windows.
+'use strict';
+
+// ---------- pieces ----------
+function monthGrid(m) {
+  let h = `<div class="weekdays">${(wide ? WEEKDAYS : SHORT).map(w => `<span>${w}</span>`).join('')}</div><div class="grid" style="grid-template-rows:repeat(${wide ? m.rows : 6},1fr)">`;
+  const offset = m.cells[0].column;
+  for (let i = 0; i < offset; i++) h += `<div class="day blank"></div>`;
+  for (const c of m.cells) {
+    const cls = ['day', c.today && 'today', c.day === state.day && 'selected', c.holiday && 'holiday', c.column === 6 && 'fri'].filter(Boolean).join(' ');
+    let inner = `<span class="n">${c.number}</span>`;
+    if (wide) {
+      // as many events as fit; the last line says how many more
+      const slots = Math.max(1, Math.floor((cellHeight(m.rows) - 42) / 19));
+      const fit = c.chips.length > slots ? slots - 1 : slots;
+      inner += c.chips.slice(0, fit).map(x => `<div class="chip ${['', 'holiday', 'reminder'][x.role]}" title="${esc(x.text)}">${esc(x.text)}</div>`).join('');
+      if (c.chips.length > fit) inner += `<div class="chip more">${fa(c.chips.length - fit)} مورد دیگر</div>`;
+    } else if (c.reminder) inner += `<span class="dot"></span>`;
+    h += `<div class="${cls}" data-day="${c.day}" role="button" tabindex="-1" aria-label="${c.number}">${inner}</div>`;
+  }
+  // the small window always shows six weeks, so nothing under the grid moves from month to month
+  if (!wide) for (let i = offset + m.cells.length; i < 42; i++) h += `<div class="day blank"></div>`;
+  return h + '</div>';
+}
+function cellHeight(rows) {
+  const room = innerHeight - 20 - 20 - 64 - 30;
+  return room / rows;
+}
+
+async function weekList() {
+  const start = state.day - (state.day + 2) % 7;
+  const days = await Promise.all([...Array(7)].map((_, k) => invoke('day', { day: start + k })));
+  return `<div class="week">${days.map((d, k) => {
+    const items = d.groups.filter(g => g.title !== 'آسمان').flatMap(g => g.items);
+    const cls = ['row', d.today && 'today', d.day === state.day && 'selected', d.holiday && 'holiday'].filter(Boolean).join(' ');
+    return `<div class="${cls}" data-day="${d.day}" role="button" tabindex="-1"><span class="d">${esc(fa(d.date.split(' ')[0]))} ـ ${WEEKDAYS[k]}</span>
+      <span class="first">${items[0] ? esc(items[0].text) : ''}</span>${items.length > 1 ? `<span class="more">${fa(items.length - 1)}+</span>` : ''}</div>`;
+  }).join('')}</div>`;
+}
+
+function dayCard(d) {
+  let h = `<section class="card daycard"><div class="top"><h2 class="heading">${esc(d.weekday)}، ${esc(d.date)}</h2>
+    <span class="rel ${d.today ? 'now' : ''}">${esc(d.relative)}</span></div>
+    <div class="dates">${d.dates.map(x => esc(x[1])).join(' ـ ')}</div><hr class="rule">`;
+  const groups = d.groups.filter(g => g.items.length);
+  if (!groups.some(g => g.title !== 'آسمان')) h += `<div class="empty">رویدادی برای این روز ثبت نشده است.</div>`;
+  for (const g of groups) {
+    h += `<div class="group">${g.title ? `<h3>${esc(g.title)}</h3>` : ''}<ul>${g.items.map(i =>
+      i.phase != null ? `<li class="moon">${moon(i.phase)}${esc(i.text)}</li>` : `<li>${esc(i.text)}</li>`).join('')}</ul></div>`;
+  }
+  return h + '</section>';
+}
+
+function viewSwitch() {
+  return `<div class="segment" role="tablist"><button data-view="month" class="${state.week ? '' : 'on'}">ماه</button><button data-view="week" class="${state.week ? 'on' : ''}">هفته</button></div>`;
+}
+
+// ---------- the page ----------
+pages.month = async function (main) {
+  const [m, d] = await Promise.all([invoke('month', { day: state.day, wide }), invoke('day', { day: state.day })]);
+  const unit = state.week ? 'هفته' : 'ماه';
+  const title = state.week ? weekTitle() : m.title;
+  const body = state.week ? await weekList() : monthGrid(m);
+  if (wide) {
+    main.classList.add('calendar');
+    main.innerHTML = `
+      <div class="month"><div class="month-head" data-tauri-drag-region><div><div class="heading">${esc(await title)}</div><div class="sub">${esc(m.subtitle)}</div></div>
+        <span class="spacer"></span>${viewSwitch()}
+        <div class="arrows"><button class="btn round" data-go="-1" title="${unit} قبل" aria-label="${unit} قبل">${icon('chevron_right')}</button>
+        <button class="btn" data-go="0">امروز</button>
+        <button class="btn round" data-go="1" title="${unit} بعد" aria-label="${unit} بعد">${icon('chevron_left')}</button></div></div>
+        ${body}</div>
+      <div class="dayside">${dayCard(d)}</div>`;
+  } else {
+    main.innerHTML = `<div class="board-top"><span class="clock">تهران  ${clockText()}</span>
+      <span class="tools"><button class="btn round" data-act="settings" title="تنظیمات" aria-label="تنظیمات">${icon('settings')}</button>
+      <button class="btn round" data-act="full" title="پنجرهٔ بزرگ" aria-label="پنجرهٔ بزرگ">${icon('arrow_maximize')}</button>
+      <button class="btn round" data-act="hide" title="بستن" aria-label="بستن">${icon('subtract')}</button></span></div>
+      <div class="board-title heading">${esc(await title)}</div>
+      <div class="nav3"><button class="btn" data-go="-1">${icon('chevron_right')}<span style="flex:1">${unit} قبل</span></button>
+        <button class="btn prominent" data-go="0">امروز</button>
+        <button class="btn" data-go="1"><span style="flex:1">${unit} بعد</span>${icon('chevron_left')}</button></div>
+      <div class="views">${viewSwitch()}</div>
+      ${body}${dayCard(d)}
+      <div class="nav3 quick"><button class="btn" data-open="reminders">یادآور تازه</button><button class="btn" data-open="notes">یادداشت تازه</button><button class="btn" data-open="search">جست‌وجو</button></div>`;
+  }
+};
+async function weekTitle() {
+  const s = state.day - (state.day + 2) % 7;
+  const [a, b] = await Promise.all([invoke('day', { day: s }), invoke('day', { day: s + 6 })]);
+  const [ad, am, ay] = a.date.split(' '), last = b.date;
+  if (am === b.date.split(' ')[1]) return `${ad} تا ${last}`;
+  return `${ay === b.date.split(' ')[2] ? `${ad} ${am}` : a.date} تا ${last}`;
+}
+

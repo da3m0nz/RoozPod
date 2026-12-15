@@ -2,7 +2,10 @@
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
   "description": "What the RoozPod windows may call.",
-  "windows": ["board", "full"],
+  "windows": [
+    "board",
+    "full"
+  ],
   "permissions": [
     "core:default",
     "core:window:allow-start-dragging",
@@ -11,6 +14,8 @@
     "core:window:allow-is-maximized",
     "autostart:allow-enable",
     "autostart:allow-disable",
-    "autostart:allow-is-enabled"
+    "autostart:allow-is-enabled",
+    "opener:allow-open-url",
+    "notification:default"
   ]
 }

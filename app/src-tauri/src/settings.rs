@@ -26,8 +26,18 @@ impl Default for Settings {
 impl Settings {
     fn path(app: &AppHandle) -> Option<std::path::PathBuf> { app.path().app_config_dir().ok().map(|d| d.join("settings.json")) }
 
+    /// The saved settings; on the first start, RoozPod 1's.
     pub fn load(app: &AppHandle) -> Settings {
-        let mut s: Settings = Self::path(app).and_then(|p| std::fs::read(p).ok()).and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+        let saved: Option<Settings> = Self::path(app).and_then(|p| std::fs::read(p).ok()).and_then(|b| serde_json::from_slice(&b).ok());
+        let mut s = match saved {
+            Some(s) => s,
+            None => {
+                let mut s = Settings::default();
+                if let Some(old) = crate::v1::Old::open() { old.settings(&mut s); }
+                s.save(app);
+                s
+            }
+        };
         s.mask &= roozpod_core::PREF_MASK;
         s
     }

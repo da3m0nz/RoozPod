@@ -44,6 +44,8 @@ function palette(season, dark) {
     veil: rgba(0xf4f1ea, 215), sidebar: rgba(0xf4f1ea, 165), friday: rgba(0x2b2824, 8), 'hover-cell': rgba(0x2b2824, 6),
     tint: rgba(accent, 40), 'tint-soft': rgba(accent, 22),
   };
+  // notes: yellow, pink, blue, green
+  (dark ? [0x584a1f, 0x5a2f3b, 0x263b57, 0x2e4a2c] : [0xfbe9a6, 0xf8cdd6, 0xcfe0f6, 0xd3ecc9]).forEach((c, k) => { p['note' + k] = hex(c); });
   p.accent = hex(accent);
   p.field1 = hex(fields[season][0]);
   p.field2 = hex(fields[season][1]);
@@ -73,113 +75,50 @@ function moon(e) {
   return `<svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><circle cx="${c}" cy="${c}" r="${r}" fill="${dark}"/><path d="${d}" fill="${lit}" opacity=".85"/></svg>`;
 }
 
-// ---------- pieces ----------
-function monthGrid(m) {
-  let h = `<div class="weekdays">${(wide ? WEEKDAYS : SHORT).map(w => `<span>${w}</span>`).join('')}</div><div class="grid" style="grid-template-rows:repeat(${wide ? m.rows : 6},1fr)">`;
-  const offset = m.cells[0].column;
-  for (let i = 0; i < offset; i++) h += `<div class="day blank"></div>`;
-  for (const c of m.cells) {
-    const cls = ['day', c.today && 'today', c.day === state.day && 'selected', c.holiday && 'holiday', c.column === 6 && 'fri'].filter(Boolean).join(' ');
-    let inner = `<span class="n">${c.number}</span>`;
-    if (wide) {
-      // as many events as fit; the last line says how many more
-      const slots = Math.max(1, Math.floor((cellHeight(m.rows) - 42) / 19));
-      const fit = c.chips.length > slots ? slots - 1 : slots;
-      inner += c.chips.slice(0, fit).map(x => `<div class="chip ${['', 'holiday', 'reminder'][x.role]}" title="${esc(x.text)}">${esc(x.text)}</div>`).join('');
-      if (c.chips.length > fit) inner += `<div class="chip more">${fa(c.chips.length - fit)} مورد دیگر</div>`;
-    } else if (c.reminder) inner += `<span class="dot"></span>`;
-    h += `<div class="${cls}" data-day="${c.day}" role="button" tabindex="-1" aria-label="${c.number}">${inner}</div>`;
-  }
-  // the small window always shows six weeks, so nothing under the grid moves from month to month
-  if (!wide) for (let i = offset + m.cells.length; i < 42; i++) h += `<div class="day blank"></div>`;
-  return h + '</div>';
-}
-function cellHeight(rows) {
-  const room = innerHeight - 20 - 20 - 64 - 30;
-  return room / rows;
-}
-
-async function weekList() {
-  const start = state.day - (state.day + 2) % 7;
-  const days = await Promise.all([...Array(7)].map((_, k) => invoke('day', { day: start + k })));
-  return `<div class="week">${days.map((d, k) => {
-    const items = d.groups.filter(g => g.title !== 'آسمان').flatMap(g => g.items);
-    const cls = ['row', d.today && 'today', d.day === state.day && 'selected', d.holiday && 'holiday'].filter(Boolean).join(' ');
-    return `<div class="${cls}" data-day="${d.day}" role="button" tabindex="-1"><span class="d">${esc(fa(d.date.split(' ')[0]))} ـ ${WEEKDAYS[k]}</span>
-      <span class="first">${items[0] ? esc(items[0].text) : ''}</span>${items.length > 1 ? `<span class="more">${fa(items.length - 1)}+</span>` : ''}</div>`;
-  }).join('')}</div>`;
-}
-
-function dayCard(d) {
-  let h = `<section class="card daycard"><div class="top"><h2 class="heading">${esc(d.weekday)}، ${esc(d.date)}</h2>
-    <span class="rel ${d.today ? 'now' : ''}">${esc(d.relative)}</span></div>
-    <div class="dates">${d.dates.map(x => esc(x[1])).join(' ـ ')}</div><hr class="rule">`;
-  const groups = d.groups.filter(g => g.items.length);
-  if (!groups.some(g => g.title !== 'آسمان')) h += `<div class="empty">رویدادی برای این روز ثبت نشده است.</div>`;
-  for (const g of groups) {
-    h += `<div class="group">${g.title ? `<h3>${esc(g.title)}</h3>` : ''}<ul>${g.items.map(i =>
-      i.phase != null ? `<li class="moon">${moon(i.phase)}${esc(i.text)}</li>` : `<li>${esc(i.text)}</li>`).join('')}</ul></div>`;
-  }
-  return h + '</section>';
-}
-
-function viewSwitch() {
-  return `<div class="segment" role="tablist"><button data-view="month" class="${state.week ? '' : 'on'}">ماه</button><button data-view="week" class="${state.week ? 'on' : ''}">هفته</button></div>`;
-}
-
 function clockText() {
   const t = new Date();
   return fa(`${String(t.getHours()).padStart(2, '0')}:${String(t.getMinutes()).padStart(2, '0')}`);
 }
 
 // ---------- pages ----------
+// Each page file adds a function here that fills the page's element.
+const pages = {};
+const PAGE_TITLES = { month: 'تقویم', upcoming: 'پیش رو', search: 'جست‌وجو', reminders: 'یادآور', notes: 'یادداشت', tools: 'ابزار', settings: 'تنظیمات' };
+pages.soon = async main => { main.innerHTML = `<div class="page-head"><h1 class="heading">${PAGE_TITLES[state.page] || ''}</h1></div><p class="muted">این بخش هنوز به روزپاد ۲ منتقل نشده است.</p>`; };
+
 async function render() {
-  const [m, d] = await Promise.all([invoke('month', { day: state.day, wide }), invoke('day', { day: state.day })]);
   applyTheme(state.todayMonth);
-  const unit = state.week ? 'هفته' : 'ماه';
-  const title = state.week ? weekTitle() : m.title;
-  const body = state.week ? await weekList() : monthGrid(m);
   const app = document.getElementById('app');
+  const page = pages[state.page] || pages.soon;
   if (wide) {
-    app.innerHTML = `${sidebar()}<div class="main">
-      <div class="month"><div class="month-head" data-tauri-drag-region><div><div class="heading">${esc(await title)}</div><div class="sub">${esc(m.subtitle)}</div></div>
-        <span class="spacer"></span>${viewSwitch()}
-        <div class="arrows"><button class="btn round" data-go="-1" title="${unit} قبل" aria-label="${unit} قبل">${icon('chevron_right')}</button>
-        <button class="btn" data-go="0">امروز</button>
-        <button class="btn round" data-go="1" title="${unit} بعد" aria-label="${unit} بعد">${icon('chevron_left')}</button></div></div>
-        ${body}</div>
-      <div class="dayside">${dayCard(d)}</div></div>`;
+    const scroll = document.getElementById('main')?.scrollTop || 0;
+    app.innerHTML = sidebar() + `<div class="main page-${state.page}" id="main"></div>`;
+    const main = document.getElementById('main');
+    await page(main);
+    if (state.keepScroll) main.scrollTop = scroll;
+    state.keepScroll = false;
   } else {
-    app.innerHTML = `<div class="board-top"><span class="clock">تهران  ${clockText()}</span>
-      <span class="tools"><button class="btn round" data-act="settings" title="تنظیمات" aria-label="تنظیمات">${icon('settings')}</button>
-      <button class="btn round" data-act="full" title="پنجرهٔ بزرگ" aria-label="پنجرهٔ بزرگ">${icon('arrow_maximize')}</button>
-      <button class="btn round" data-act="hide" title="بستن" aria-label="بستن">${icon('subtract')}</button></span></div>
-      <div class="board-title heading">${esc(await title)}</div>
-      <div class="nav3"><button class="btn" data-go="-1">${icon('chevron_right')}<span style="flex:1">${unit} قبل</span></button>
-        <button class="btn prominent" data-go="0">امروز</button>
-        <button class="btn" data-go="1"><span style="flex:1">${unit} بعد</span>${icon('chevron_left')}</button></div>
-      <div class="views">${viewSwitch()}</div>
-      ${body}${dayCard(d)}`;
-    requestAnimationFrame(() => invoke('fit_board', { height: Math.ceil(document.getElementById('app').getBoundingClientRect().height) }));
+    if (state.page !== 'month' && state.page !== 'settings') state.page = 'month';
+    app.innerHTML = '';
+    const main = document.createElement('div');
+    app.append(main);
+    await page(main);
+    requestAnimationFrame(() => invoke('fit_board', { height: Math.ceil(app.getBoundingClientRect().height) }));
   }
 }
-async function weekTitle() {
-  const s = state.day - (state.day + 2) % 7;
-  const [a, b] = await Promise.all([invoke('day', { day: s }), invoke('day', { day: s + 6 })]);
-  const [ad, am, ay] = a.date.split(' '), last = b.date;
-  if (am === b.date.split(' ')[1]) return `${ad} تا ${last}`;
-  return `${ay === b.date.split(' ')[2] ? `${ad} ${am}` : a.date} تا ${last}`;
-}
+/** Re-renders, keeping the page where it was scrolled to. */
+function refresh() { state.keepScroll = true; return render(); }
+function open(page) { state.page = page; if (wide) { state.settings.page = page; } return render(); }
 
 function sidebar() {
   const rows = [['search', 'جست‌وجو', 'search'], ['month', 'تقویم', 'calendar_rtl'], ['upcoming', 'پیش رو', 'calendar_week_start'],
     ['reminders', 'یادآور', 'alert'], ['notes', 'یادداشت', 'note'], ['tools', 'ابزار', 'toolbox']];
   return `<aside class="sidebar"><div class="brand" data-tauri-drag-region><span class="heading" data-tauri-drag-region>روزپاد</span>
     <button class="btn round" data-act="hide" title="بستن" aria-label="بستن">${icon('dismiss')}</button></div>
-    ${rows.map(([id, name, ic]) => `<button class="side-row ${state.page === id ? 'on' : id === 'month' ? '' : 'soon'}" data-page="${id}">${icon(ic, state.page === id)}${name}</button>`).join('')}
+    ${rows.map(([id, name, ic]) => `<button class="side-row ${state.page === id ? 'on' : pages[id] ? '' : 'soon'}" data-page="${id}">${icon(ic, state.page === id)}${name}</button>`).join('')}
     <div class="grow" data-tauri-drag-region></div>
     <div class="card today-card"><div class="k">امروز</div><div class="v">${esc(state.todayLabel || '')}</div><div class="k">تهران ${clockText()}</div></div>
-    <button class="side-row soon" data-page="settings">${icon('settings')}تنظیمات</button></aside>`;
+    <button class="side-row ${state.page === 'settings' ? 'on' : pages.settings ? '' : 'soon'}" data-page="settings">${icon('settings')}تنظیمات</button></aside>`;
 }
 
 // ---------- input ----------
@@ -195,20 +134,25 @@ async function go(step) {
 }
 
 document.addEventListener('click', e => {
-  const t = e.target.closest('[data-day],[data-go],[data-view],[data-act],[data-page]');
+  const t = e.target.closest('[data-day],[data-go],[data-view],[data-act],[data-page],[data-open]');
   if (!t) return;
-  if (t.dataset.day) { state.day = Number(t.dataset.day); render(); }
+  if (t.dataset.day) { state.day = Number(t.dataset.day); if (state.page !== 'month') state.page = 'month'; render(); }
+  else if (t.dataset.page) open(t.dataset.page);
+  else if (t.dataset.open) invoke('switch_window', { toFull: true, page: t.dataset.open });
   else if (t.dataset.go) go(Number(t.dataset.go));
   else if (t.dataset.view) { state.week = t.dataset.view === 'week'; render(); }
   else if (t.dataset.act === 'hide') invoke('hide_window', { label });
   else if (t.dataset.act === 'full') invoke('switch_window', { toFull: true });
+  else if (t.dataset.act === 'settings') open('settings');
 });
 
 document.addEventListener('keydown', e => {
   const k = e.key;
-  if (k === 'Escape') invoke('hide_window', { label });
+  if (k === 'Escape') { if (!wide && state.page !== 'month') open('month'); else invoke('hide_window', { label }); return; }
+  // the calendar's keys, when not typing
+  if (state.page !== 'month' || e.target.closest('input,textarea,select,[contenteditable]')) return;
   // arrows move the selection; right is back in time in a right-to-left calendar
-  else if (k === 'ArrowLeft') { state.day += 1; render(); }
+  if (k === 'ArrowLeft') { state.day += 1; render(); }
   else if (k === 'ArrowRight') { state.day -= 1; render(); }
   else if (k === 'ArrowDown') { state.day += 7; render(); }
   else if (k === 'ArrowUp') { state.day -= 7; render(); }
@@ -221,7 +165,7 @@ document.addEventListener('keydown', e => {
 let idle;
 addEventListener('blur', () => { if (!wide) idle = setTimeout(() => { state.day = state.today; invoke('hide_window', { label }); }, 90000); });
 addEventListener('focus', () => clearTimeout(idle));
-if (wide) addEventListener('resize', () => { clearTimeout(window.rs); window.rs = setTimeout(render, 60); });
+if (wide) addEventListener('resize', () => { if (state.page !== 'month') return; clearTimeout(window.rs); window.rs = setTimeout(render, 60); });
 
 async function refreshToday() {
   state.today = await invoke('today');
@@ -231,13 +175,3 @@ async function refreshToday() {
   state.todayMonth = m.month;
 }
 
-(async () => {
-  state.settings = await invoke('get_settings');
-  await refreshToday();
-  state.day = state.today;
-  await render();
-  tauri.event.listen('shown', () => render());
-  tauri.event.listen('new-day', async () => { const was = state.day === state.today; await refreshToday(); if (was) state.day = state.today; render(); });
-  tauri.event.listen('settings', async () => { state.settings = await invoke('get_settings'); render(); });
-  setInterval(() => { for (const c of document.querySelectorAll('.clock')) c.textContent = `تهران  ${clockText()}`; }, 15000);
-})();

@@ -43,7 +43,7 @@ pub struct Event {
     pub nth: i32, pub weekday: i32, pub offset: i32, pub holiday: i32, pub primary: i32, pub title: &'static str,
 }
 
-/// A reminder. `repeat`: 0 once, 1 every year, 2 every month, 3 every day, 4 every week.
+/// A reminder. `repeat`: 0 once, 1 every month, 2 every year, 3 every day, 4 every week.
 /// `lead`: the early alert in its low two bits (0 none, 1 an hour, 2 a day); REMINDER_COUNTDOWN marks «شمارش معکوس».
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Reminder { pub day: i32, pub repeat: i32, pub minute: i32, pub last: i32, pub title: String, pub lead: i32, pub lead_last: i32 }
