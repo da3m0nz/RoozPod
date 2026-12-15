@@ -224,3 +224,13 @@ pub fn check_number(text: String) -> Checked {
 /// The cities, for pickers: (Persian name, English name).
 #[tauri::command]
 pub fn cities() -> Vec<(&'static str, &'static str)> { CITIES.iter().map(|c| (c.fa, c.en)).collect() }
+
+/// The clocks: your city's, then the others chosen in settings (when the clocks are shown).
+#[tauri::command]
+pub fn clocks(state: tauri::State<State>) -> Vec<(&'static str, String)> {
+    let s = state.settings.lock().unwrap().clone();
+    let now = now_unix();
+    let mut list = vec![s.city];
+    if s.show_clocks { list.extend(s.clocks.iter().filter(|&&c| c > 0).map(|c| c - 1)); }
+    list.into_iter().map(|i| { let c = &CITIES[i]; (c.fa, hhmm((now + geo::city_offset(c, now) as i64 * 60).rem_euclid(86400) / 60)) }).collect()
+}

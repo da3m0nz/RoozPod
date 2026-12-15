@@ -75,9 +75,11 @@ function moon(e) {
   return `<svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><circle cx="${c}" cy="${c}" r="${r}" fill="${dark}"/><path d="${d}" fill="${lit}" opacity=".85"/></svg>`;
 }
 
-function clockText() {
-  const t = new Date();
-  return fa(`${String(t.getHours()).padStart(2, '0')}:${String(t.getMinutes()).padStart(2, '0')}`);
+/** "تهران ۱۹:۰۷ ـ لندن ۱۵:۳۷": your city's clock, then the others chosen in settings. */
+function clockText() { return (state.clocks || []).map(([c, t]) => `${c} ${t}`).join(' ـ '); }
+async function refreshClocks() {
+  state.clocks = await invoke('clocks');
+  for (const c of document.querySelectorAll('.clock')) c.textContent = clockText();
 }
 
 // ---------- pages ----------
@@ -117,7 +119,7 @@ function sidebar() {
     <button class="btn round" data-act="hide" title="بستن" aria-label="بستن">${icon('dismiss')}</button></div>
     ${rows.map(([id, name, ic]) => `<button class="side-row ${state.page === id ? 'on' : pages[id] ? '' : 'soon'}" data-page="${id}">${icon(ic, state.page === id)}${name}</button>`).join('')}
     <div class="grow" data-tauri-drag-region></div>
-    <div class="card today-card"><div class="k">امروز</div><div class="v">${esc(state.todayLabel || '')}</div><div class="k">تهران ${clockText()}</div></div>
+    <div class="card today-card"><div class="k">امروز</div><div class="v">${esc(state.todayLabel || '')}</div><div class="k clock">${clockText()}</div></div>
     <button class="side-row ${state.page === 'settings' ? 'on' : pages.settings ? '' : 'soon'}" data-page="settings">${icon('settings')}تنظیمات</button></aside>`;
 }
 

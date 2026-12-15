@@ -77,3 +77,50 @@ impl Settings {
         false
     }
 }
+
+/// What the settings page shows besides the settings themselves.
+#[derive(Serialize)]
+pub struct Info {
+    version: &'static str,
+    autostart: bool,
+    cities: Vec<(&'static str, &'static str)>,
+    methods: Vec<(&'static str, bool)>,
+    fun: String,
+}
+
+#[tauri::command]
+pub fn settings_info(app: AppHandle, state: tauri::State<crate::State>) -> Info {
+    use tauri_plugin_autostart::ManagerExt;
+    let mask = state.settings.lock().unwrap().mask;
+    let fun = {
+        let f = state.fun.lock().unwrap();
+        let count = state.engine.lock().unwrap().releases.len();
+        if mask & roozpod_core::FUN_ALL == 0 { "همهٔ دسته‌ها خاموش است.".to_string() }
+        else if f.busy { "در حال دریافت فهرست…".into() }
+        else if count == 0 { if f.failed { "دریافت فهرست ناموفق بود. اتصال اینترنت را بررسی کنید.".into() } else { "فهرست هنوز دریافت نشده است.".into() } }
+        else {
+            let days = f.time.and_then(|t| t.elapsed().ok()).map(|d| (d.as_secs() / 86400) as i32);
+            let when = days.map(|d| format!(" ـ دریافت: {}", crate::views::relative(-d))).unwrap_or_default();
+            roozpod_core::persian_text(&format!("{count} اثر در فهرست{when}{}", if f.failed { " ـ آخرین تلاش ناموفق بود" } else { "" }))
+        }
+    };
+    Info {
+        version: env!("CARGO_PKG_VERSION"),
+        autostart: app.autolaunch().is_enabled().unwrap_or(false),
+        cities: roozpod_core::CITIES.iter().map(|c| (c.fa, c.en)).collect(),
+        methods: roozpod_core::geo::METHODS.iter().map(|m| (m.name, m.shia)).collect(),
+        fun,
+    }
+}
+
+/// Opens RoozPod at sign-in, or stops doing so.
+#[tauri::command]
+pub fn set_autostart(app: AppHandle, on: bool) -> bool {
+    use tauri_plugin_autostart::ManagerExt;
+    let l = app.autolaunch();
+    let _ = if on { l.enable() } else { l.disable() };
+    l.is_enabled().unwrap_or(false)
+}
+
+#[tauri::command]
+pub fn refresh_fun(app: AppHandle) { crate::online::maybe_fetch_fun(&app, true); }

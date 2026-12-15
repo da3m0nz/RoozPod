@@ -1,0 +1,153 @@
+// «تنظیمات»: sections in a list (beside the section in the full window, before it in the small one).
+'use strict';
+
+const OPTION_NAMES = ['شمسی', 'میلادی', 'قمری', 'نمایش رویدادها', 'رویدادهای تقویم رسمی ایران',
+  'رویدادهای ایران باستان', 'رویدادهای بین‌المللی', 'تعطیلات رسمی', 'رویدادهای شخصی', 'رویدادهای شیعی',
+  'اصناف و مشاغل', 'نام دری ماه‌های شمسی', 'نام انگلیسی ماه‌های میلادی', 'اطلاعات نجومی'];
+const FUN_OPTION_NAMES = ['بازی‌های ویدیویی', 'فیلم‌های سینمایی', 'سریال‌ها', 'آلبوم‌های موسیقی',
+  'رویدادهای فناوری و بازی', 'جشنواره‌ها و مراسم', 'رویدادهای ورزشی'];
+const SECTIONS = [
+  ['general', 'عمومی', 'settings'],
+  ['calendars', 'تقویم و رویداد', 'calendar_rtl'],
+  ['fun', 'دنیای سرگرمی', 'sparkle'],
+  ['place', 'شهر و اوقات شرعی', 'globe_clock'],
+  ['about', 'درباره', 'note'],
+];
+const IS_MAC = navigator.userAgent.includes('Mac');
+
+state.pref = { section: '', pick: '', query: '' };
+
+const sw = (key, label, on, enabled = true) => `<label class="row switch-row ${enabled ? '' : 'off'}"><span class="grow-label">${label}</span>
+  <input type="checkbox" class="switch" data-s="${key}" ${on ? 'checked' : ''} ${enabled ? '' : 'disabled'}></label>`;
+const navRow = (key, label, value) => `<button class="row nav" data-s="${key}"><span class="grow-label">${label}</span>
+  <span class="muted">${esc(value)}</span>${icon('chevron_left')}</button>`;
+const bit = (mask, i) => (mask >> i & 1) === 1;
+
+/** Saves a change to the settings; the page draws again when Rust sends "settings". */
+async function saveSettings(change) {
+  Object.assign(state.settings, change);
+  await invoke('set_settings', { value: state.settings });
+}
+
+const prefs = {
+  general(s, info) {
+    const key = IS_MAC ? '⌃⌥R' : 'Ctrl + Alt + R';
+    return `<h2 class="section">ظاهر</h2>
+      <div class="card rows"><div class="row"><span>حالت نمایش</span>${segmented('appearance', [[0, 'سیستم'], [1, 'روشن'], [2, 'تیره']], s.appearance)}</div></div>
+      <h2 class="section">سیستم</h2>
+      <div class="card rows">${sw('autostart', 'اجرا هنگام ورود به سیستم', info.autostart)}
+        ${sw('hotkeys', `باز کردن تقویم با <span dir="ltr">${key}</span>`, s.hotkeys)}</div>
+      <p class="caption">پنجرهٔ کامل با <span dir="ltr">${IS_MAC ? '⌃⌥⇧R' : 'Ctrl + Alt + Shift + R'}</span> باز می‌شود.</p>`;
+  },
+  calendars(s) {
+    const m = s.mask, events = bit(m, 3);
+    const group = (title, list) => `<h2 class="section">${title}</h2><div class="card rows">${list.join('')}</div>`;
+    return group('نمایش تاریخ', [0, 1, 2].map(i => sw('bit' + i, OPTION_NAMES[i], bit(m, i))))
+      + group('نام ماه‌ها', [11, 12].map(i => sw('bit' + i, OPTION_NAMES[i], bit(m, i))))
+      + group('تعطیلات و آسمان', [sw('bit7', OPTION_NAMES[7], bit(m, 7)), sw('sky', OPTION_NAMES[13], !bit(m, 13))])
+      + group('رویدادها', [sw('bit3', OPTION_NAMES[3], events), ...[8, 4, 5, 6, 9, 10].map(i => sw('bit' + i, OPTION_NAMES[i], bit(m, i), events))]);
+  },
+  fun(s, info) {
+    const m = s.mask, any = (m >> 14 & 127) !== 0;
+    return `<p class="caption intro">تاریخ انتشار آثار مهم و رویدادهای بزرگ جهان، در کارت هر روز، در «پیش رو» و در جست‌وجو. فهرست هر روز به‌روز می‌شود و تأخیرها هم در آن می‌آید. برای دریافت، اینترنت لازم است و پس از آن بدون اینترنت هم دیده می‌شود.</p>
+      <h2 class="section">تاریخ انتشار</h2><div class="card rows">${[0, 1, 2, 3].map(c => sw('bit' + (14 + c), FUN_OPTION_NAMES[c], bit(m, 14 + c))).join('')}</div>
+      <h2 class="section">رویدادها</h2><div class="card rows">${[4, 5, 6].map(c => sw('bit' + (14 + c), FUN_OPTION_NAMES[c], bit(m, 14 + c))).join('')}</div>
+      <div class="label-row"><span class="caption">${esc(info.fun)}</span>${any ? '<button class="link" data-s="refresh">به‌روزرسانی</button>' : ''}</div>
+      <p class="caption center faint">داده‌ها از TMDB، IGDB، و Wikidata<br><span dir="ltr">This product uses the TMDB API but is not endorsed or certified by TMDB</span></p>`;
+  },
+  place(s, info) {
+    const city = i => info.cities[i][0];
+    const shia = info.methods[s.method][1];
+    return `<h2 class="section">شهر شما</h2>
+      <div class="card rows">${navRow('pick-city', 'شهر', city(s.city))}</div>
+      <p class="caption">ساعت اول، آب‌وهوا و اوقات شرعی از این شهر است.</p>
+      <h2 class="section">ساعت</h2>
+      <div class="card rows">${sw('show_clocks', 'نمایش ساعت‌ها', s.show_clocks)}
+        ${navRow('pick-clock0', 'ساعت دوم', s.clocks[0] ? city(s.clocks[0] - 1) : 'انتخاب نشده')}
+        ${navRow('pick-clock1', 'ساعت سوم', s.clocks[1] ? city(s.clocks[1] - 1) : 'انتخاب نشده')}</div>
+      <h2 class="section">اوقات شرعی</h2>
+      <div class="card rows">${navRow('pick-prayer', 'شهر اوقات شرعی', s.prayer_city ? city(s.prayer_city - 1) : 'همان شهر شما')}</div>
+      <h2 class="section">روش محاسبه</h2>
+      <div class="card rows">${info.methods.map(([name], i) => `<button class="row nav radio ${i === s.method ? 'on' : ''}" data-s="method" data-i="${i}" role="radio" aria-checked="${i === s.method}">
+        <span class="grow-label">${esc(name)}</span>${i === s.method ? icon('checkmark') : ''}</button>`).join('')}</div>
+      ${shia ? '' : `<h2 class="section">وقت عصر</h2><div class="wide-seg">${segmented('hanafi', [[0, 'شافعی، مالکی، حنبلی'], [1, 'حنفی']], s.hanafi ? 1 : 0)}</div>`}
+      <p class="caption">اوقات به وقت محلی همان شهر و با احتساب ساعت تابستانی است. روش‌های شیعه سه وقت اذان و نیمه‌شب شرعی، و روش‌های اهل سنت پنج وقت نماز را نشان می‌دهند.</p>`;
+  },
+  about(s, info) {
+    return `<div class="card pad about"><div class="heading">روزپاد</div><div class="muted">نسخهٔ ${fa(info.version)}</div>
+      <p class="caption">تقویم فارسی برای ویندوز و مک. این نرم‌افزار آزاد است و تحت مجوز GPL نسخهٔ ۳ منتشر می‌شود.</p>
+      <p class="caption">© YoRHa Software ـ طراحی: Da3m0nZ</p></div>
+      <button class="btn wide-btn" data-s="github">صفحهٔ روزپاد در GitHub</button>
+      <button class="btn wide-btn danger" data-s="quit">خروج از روزپاد</button>`;
+  },
+};
+
+/** The city list, with a search field; `pick` says which setting it fills. */
+function cityRows(s, info) {
+  const p = state.pref, q = p.query.trim().toLowerCase();
+  const current = p.pick === 'city' ? s.city : p.pick === 'prayer' ? s.prayer_city - 1 : s.clocks[Number(p.pick.slice(5))] - 1;
+  const none = p.pick === 'city' ? '' : p.pick === 'prayer' ? `همان شهر شما (${info.cities[s.city][0]})` : 'بدون این ساعت';
+  const rows = [];
+  if (none && !q) rows.push([-1, none]);
+  info.cities.forEach(([f, e], i) => { if (!q || f.includes(q) || e.toLowerCase().includes(q)) rows.push([i, f]); });
+  return rows.slice(0, 80).map(([i, name]) => `<button class="row nav radio ${i === current ? 'on' : ''}" data-s="city" data-i="${i}">
+    <span class="grow-label">${esc(name)}</span>${i === current ? icon('checkmark') : ''}</button>`).join('') || '<div class="row muted">شهری پیدا نشد.</div>';
+}
+const cityPicker = (s, info) => `<label class="search-well">${icon('search')}<input id="city-q" dir="auto" placeholder="نام شهر به فارسی یا انگلیسی" value="${esc(state.pref.query)}" aria-label="جست‌وجوی شهر"></label>
+  <div class="card rows" id="city-list">${cityRows(s, info)}</div>`;
+
+pages.settings = async function (main) {
+  const s = state.settings, p = state.pref;
+  const info = await invoke('settings_info');
+  if (wide && !p.section) p.section = 'general';
+  const title = p.pick ? 'انتخاب شهر' : p.section ? SECTIONS.find(x => x[0] === p.section)[1] : 'تنظیمات';
+  const body = p.pick ? cityPicker(s, info) : p.section ? prefs[p.section](s, info)
+    : `<div class="card rows">${SECTIONS.map(([id, name, ic]) => `<button class="row nav" data-s="section" data-i="${id}">${icon(ic)}<span class="grow-label">${name}</span>${icon('chevron_left')}</button>`).join('')}</div>`;
+  const back = p.pick || (!wide && p.section) || !wide
+    ? `<button class="btn round" data-s="back" title="بازگشت" aria-label="بازگشت">${icon('chevron_right')}</button>` : '';
+  const head = `<div class="page-head">${back}<h1 class="heading">${title}</h1></div>`;
+  main.innerHTML = wide
+    ? `<div class="tools"><nav class="card tool-list" aria-label="بخش‌های تنظیمات">${SECTIONS.map(([id, name, ic]) =>
+        `<button class="side-row ${p.section === id ? 'on' : ''}" data-s="section" data-i="${id}">${icon(ic, p.section === id)}${name}</button>`).join('')}</nav>
+       <section class="tool prefs">${head}${body}</section></div>`
+    : `<div class="prefs board-prefs">${head}${body}</div>`;
+
+  const q = main.querySelector('#city-q');
+  if (q) {
+    q.addEventListener('input', () => { p.query = q.value; main.querySelector('#city-list').innerHTML = cityRows(s, info); });
+    q.focus();
+  }
+  for (const seg of main.querySelectorAll('[data-seg]')) seg.addEventListener('pick', e => {
+    if (seg.dataset.seg === 'appearance') saveSettings({ appearance: e.detail });
+    else if (seg.dataset.seg === 'hanafi') saveSettings({ hanafi: e.detail === 1 });
+  });
+  main.onchange = async e => {
+    const k = e.target.dataset.s;
+    if (!k) return;
+    const on = e.target.checked;
+    if (k === 'autostart') { e.target.checked = await invoke('set_autostart', { on }); return; }
+    if (k === 'hotkeys' || k === 'show_clocks') return saveSettings({ [k]: on });
+    if (k === 'sky') return saveSettings({ mask: on ? s.mask & ~(1 << 13) : s.mask | 1 << 13 });
+    if (k.startsWith('bit')) { const i = Number(k.slice(3)); return saveSettings({ mask: on ? s.mask | 1 << i : s.mask & ~(1 << i) }); }
+  };
+  main.onclick = async e => {
+    const b = e.target.closest('button[data-s]');
+    if (!b) return;
+    e.stopPropagation();
+    const k = b.dataset.s, i = b.dataset.i;
+    if (k === 'section') { p.section = i; p.pick = ''; render(); }
+    else if (k === 'back') { if (p.pick) p.pick = ''; else if (p.section && !wide) p.section = ''; else open('month'); render(); }
+    else if (k.startsWith('pick-')) { p.pick = k.slice(5); p.query = ''; render(); }
+    else if (k === 'city') {
+      const n = Number(i), w = p.pick;
+      p.pick = '';
+      if (w === 'city') await saveSettings({ city: n });
+      else if (w === 'prayer') await saveSettings({ prayer_city: n + 1 });
+      else { const c = [...s.clocks]; c[Number(w.slice(5))] = n + 1; await saveSettings({ clocks: c }); }
+    }
+    else if (k === 'method') saveSettings({ method: Number(i) });
+    else if (k === 'refresh') { await invoke('refresh_fun'); refresh(); }
+    else if (k === 'github') invoke('plugin:opener|open_url', { url: 'https://github.com/da3m0nz/RoozPod' });
+    else if (k === 'quit') invoke('quit');
+  };
+};

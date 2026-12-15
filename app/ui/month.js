@@ -72,7 +72,7 @@ pages.month = async function (main) {
         ${body}</div>
       <div class="dayside">${dayCard(d)}</div>`;
   } else {
-    main.innerHTML = `<div class="board-top"><span class="clock">تهران  ${clockText()}</span>
+    main.innerHTML = `<div class="board-top"><span class="clock">${clockText()}</span>
       <span class="tools"><button class="btn round" data-act="settings" title="تنظیمات" aria-label="تنظیمات">${icon('settings')}</button>
       <button class="btn round" data-act="full" title="پنجرهٔ بزرگ" aria-label="پنجرهٔ بزرگ">${icon('arrow_maximize')}</button>
       <button class="btn round" data-act="hide" title="بستن" aria-label="بستن">${icon('subtract')}</button></span></div>

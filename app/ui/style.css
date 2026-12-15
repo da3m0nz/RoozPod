@@ -213,7 +213,7 @@ select { padding: 0 6px; cursor: default; }
 .editor a, .note-body a { color: #2f6fd6; text-decoration: underline; }
 .hint { font-size: var(--caption); padding: 0 16px 8px; }
 .editor-card .row { border-top: 1px solid var(--edge); }
-.grow-label { flex: 1; width: auto !important; }
+.grow-label { flex: 1 !important; width: auto !important; }
 .switch { appearance: none; -webkit-appearance: none; width: 40px; height: 24px; border-radius: 12px; background: var(--off, var(--edge)); position: relative; border: 0; padding: 0; flex: none; transition: background .15s; }
 .switch::after { content: ""; position: absolute; top: 3px; right: 3px; width: 18px; height: 18px; border-radius: 50%; background: #fffdf8; box-shadow: 0 1px 2px rgb(0 0 0 / .2); transition: right .15s; }
 .switch:checked { background: var(--accent); }
@@ -287,5 +287,25 @@ input.num { flex: 1; text-align: center; }
 .buttons { display: flex; gap: 8px; align-items: center; }
 .buttons .spacer { flex: 1; }
 .buttons .btn { gap: 6px; }
-.tool .row > span:first-child { flex: none; white-space: nowrap; }
+.tool .row > span:first-child:not(.grow-label), .prefs .row > span:first-child:not(.grow-label):not(.icon) { flex: none; width: auto; white-space: nowrap; }
 .tool .row input.num { max-width: none; }
+
+/* ---------- settings ---------- */
+.prefs .page-head h1 { margin: 0; }
+.prefs .page-head { margin-bottom: 14px; }
+.row.nav { width: 100%; text-align: right; gap: 10px; }
+.row.nav:hover { background: var(--control); }
+.row.nav .muted { font-size: var(--footnote); }
+.row.nav .icon { color: var(--faint); }
+.row.nav.radio.on .icon, .row.nav.radio.on { color: var(--accent); }
+.row.nav.radio.on { font-weight: 700; }
+.switch-row.off { color: var(--faint); }
+.caption.intro { margin-bottom: 8px; }
+.wide-seg .segment { display: flex; margin-bottom: 8px; }
+.wide-seg .segment button { flex: 1; }
+.btn.danger { color: var(--red); font-weight: 700; }
+.prefs .wide-btn { margin-bottom: 10px; }
+.about { text-align: center; display: grid; gap: 4px; }
+.about .heading { font-size: 26px; }
+.board-prefs { padding: 4px 2px; }
+#city-list { max-height: none; }
