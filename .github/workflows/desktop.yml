@@ -27,7 +27,7 @@ jobs:
           gcc tests/feed.c feed.o core.o duk.o -lm -o feedcheck && TZ=UTC ./feedcheck > /dev/null
       - name: Rust engine matches the C++ engine
         run: |
-          python tools/tables_rs.py && git diff --exit-code core/src/tables.rs
+          python tools/tables_rs.py && python tools/geo_rs.py && git diff --exit-code core/src/tables.rs core/src/places.rs core/src/banks.rs
           cargo test --release -q
           python tools/golden.py 1
       - name: Render interface previews

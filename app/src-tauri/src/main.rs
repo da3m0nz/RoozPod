@@ -8,9 +8,11 @@
 
 mod data;
 mod notes;
+mod online;
 mod reminders;
 mod settings;
 mod sync;
+mod tools;
 mod v1;
 mod views;
 
@@ -32,6 +34,7 @@ pub struct State {
     pub settings: Mutex<Settings>,
     pub engine: Mutex<roozpod_core::Engine>,
     pub data: Mutex<data::Data>,
+    pub fun: Mutex<online::FunState>,
     /// Where the tray icon was last clicked, to place the small window beside it.
     tray_rect: Mutex<Option<Rect>>,
 }
@@ -69,6 +72,34 @@ fn day(state: tauri::State<State>, day: i32) -> views::Day {
 }
 
 #[tauri::command]
+fn upcoming(state: tauri::State<State>, start: i32, filter: usize) -> views::Upcoming {
+    let mask = state.settings.lock().unwrap().mask;
+    let fun = state.fun.lock().unwrap().clone();
+    let e = state.engine.lock().unwrap();
+    let mut v = views::upcoming(&e, start, filter, mask, !e.releases.is_empty());
+    if v.state == 2 && !fun.busy { v.state = 4; }   // not here, and not on its way: no connection
+    v
+}
+
+#[derive(serde::Serialize)]
+struct SearchResult { events: Vec<views::Found>, message: String, notes: Vec<(usize, String)> }
+
+/// Events in the next two years, and notes whose words hold the query.
+#[tauri::command]
+fn search(state: tauri::State<State>, query: String) -> SearchResult {
+    let mask = state.settings.lock().unwrap().mask;
+    let (events, message) = views::search(&state.engine.lock().unwrap(), &query, mask);
+    let q = query.trim().to_lowercase();
+    let notes = if q.is_empty() { Vec::new() } else {
+        state.data.lock().unwrap().notes.iter().enumerate().filter_map(|(i, n)| {
+            let p = notes::plain(&n.text);
+            p.to_lowercase().contains(&q).then(|| (i, notes::excerpt(&p, 110)))
+        }).collect()
+    };
+    SearchResult { events, message, notes }
+}
+
+#[tauri::command]
 fn get_settings(state: tauri::State<State>) -> Settings { state.settings.lock().unwrap().clone() }
 
 #[tauri::command]
@@ -77,6 +108,8 @@ fn set_settings(app: AppHandle, state: tauri::State<State>, value: Settings) {
     value.save(&app);
     *state.settings.lock().unwrap() = value;
     if hotkeys_changed { register_hotkeys(&app); }
+    state.engine.lock().unwrap().display_mask = state.settings.lock().unwrap().mask;
+    online::maybe_fetch_fun(&app, false);
     let _ = app.emit("settings", ());
     refresh_tray(&app);
 }
@@ -336,8 +369,10 @@ fn main() {
             engine.display_mask = settings.mask;
             let (data, migrated) = reminders::load(&handle);
             engine.reminders = data.engine_reminders();
-            app.manage(State { settings: Mutex::new(settings), engine: Mutex::new(engine), data: Mutex::new(data), tray_rect: Mutex::new(None) });
+            app.manage(State { settings: Mutex::new(settings), engine: Mutex::new(engine), data: Mutex::new(data), fun: Mutex::new(Default::default()), tray_rect: Mutex::new(None) });
             if migrated { reminders::save(&handle); }
+            online::load_fun_cache(&handle);
+            online::maybe_fetch_fun(&handle, false);
             build_tray(&handle)?;
             register_hotkeys(&handle);
             open_from_args(&handle, &std::env::args().collect::<Vec<_>>(), false);
@@ -347,6 +382,7 @@ fn main() {
                 loop {
                     std::thread::sleep(std::time::Duration::from_secs(20));
                     reminders::tick(&handle);
+                    online::maybe_fetch_fun(&handle, false);
                     let now = roozpod_core::today();
                     if now != shown {
                         shown = now;
@@ -357,7 +393,7 @@ fn main() {
             });
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![today, month, day, get_settings, set_settings, switch_window, ymd, from_ymd, hide_window, fit_board, quit,
+        .invoke_handler(tauri::generate_handler![today, month, tools::convert_date, tools::distance, tools::age, tools::shift, tools::world_time, tools::loan, tools::fix_text, tools::check_number, tools::cities, day, upcoming, search, get_settings, set_settings, switch_window, ymd, from_ymd, hide_window, fit_board, quit,
             reminders::reminders, reminders::add_reminder, reminders::delete_reminder, reminders::toggle_countdown, reminders::quick_reminder,
             reminders::export_reminders, reminders::import_reminders, reminders::reminder_to_calendar,
             notes::notes, notes::save_note, notes::delete_note, notes::pin_note, notes::toggle_check])

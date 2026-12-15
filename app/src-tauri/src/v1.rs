@@ -75,6 +75,15 @@ impl Old {
         if let Some(v) = self.int("Planner") {
             s.appearance = ((v & 255) % 3) as u8;
             s.hotkeys = (v >> 28) & 1 == 0;
+            s.city = ((v >> 9) & 255) as usize;
+            s.method = ((v >> 17) & 7) as usize;
+            s.hanafi = (v >> 20) & 1 == 1;
+        }
+        #[cfg(windows)]
+        {
+            if let Some(v) = self.int("City") { s.city = v.max(0) as usize; }
+            if let Some(v) = self.int("PrayerCity") { s.prayer_city = v.max(0) as usize; }
+            if let Some(v) = self.int("Clocks") { s.clocks = [(v & 511) as usize, ((v >> 9) & 511) as usize]; s.show_clocks = (v >> 18) & 1 == 0; }
         }
         #[cfg(windows)]
         if let Some(v) = self.int("FullSize") { if v > 0 { s.full_size = (((v >> 16) & 0xffff) as f64, (v & 0xffff) as f64); } }
@@ -82,6 +91,13 @@ impl Old {
         {
             if let Some(v) = self.int("appearance") { s.appearance = (v.max(0) % 3) as u8; }
             if let Some(v) = self.int("noHotkey") { s.hotkeys = v == 0; }
+            if let Some(v) = self.int("prayerCity") { s.city = v.max(0) as usize; }
+            if let Some(v) = self.int("prayerMethod") { s.method = v.max(0) as usize; }
+            if let Some(v) = self.int("prayerAsr") { s.hanafi = v & 1 == 1; }
+            if let Some(v) = self.int("prayerTimesCity") { s.prayer_city = v.max(0) as usize; }
+            if let Some(v) = self.int("clock2") { s.clocks[0] = v.max(0) as usize; }
+            if let Some(v) = self.int("clock3") { s.clocks[1] = v.max(0) as usize; }
+            if let Some(v) = self.int("hideClocks") { s.show_clocks = v == 0; }
         }
     }
 }

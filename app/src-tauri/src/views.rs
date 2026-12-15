@@ -165,3 +165,116 @@ pub fn day(e: &Engine, j: i32, mask: u32) -> Day {
         groups,
     }
 }
+
+// ---------- «پیش رو» ----------
+
+#[derive(Serialize)]
+pub struct Countdown { pub day: i32, pub name: String, pub left: String }
+
+/// Nowruz, Yalda, the next official holiday and the reminders marked for it, nearest first.
+pub fn countdowns(e: &Engine, mask: u32, max: usize) -> Vec<Countdown> {
+    let now = today();
+    let d = from_day(PERSIAN, now);
+    let mut out: Vec<(i32, String)> = Vec::new();
+    let next = |m: i32, dd: i32| { let j = to_day(PERSIAN, Date { y: d.y, m, d: dd }); if j < now { to_day(PERSIAN, Date { y: d.y + 1, m, d: dd }) } else { j } };
+    let nowruz = next(1, 1);
+    out.push((nowruz, persian_text(&format!("نوروز {}", from_day(PERSIAN, nowruz).y))));
+    out.push((next(9, 30), "شب یلدا".into()));
+    if let Some(j) = (now + 1..now + 200).find(|&j| day_holiday(j) == 1 && weekday(j) != 6) {
+        let s = e.summary(j, (mask & !FUN_ALL) | NO_SKY);
+        let first = event_lines(&s).first().map(|t| format!(": {t}")).unwrap_or_default();
+        out.push((j, format!("تعطیلی بعدی{first}")));
+    }
+    let mut marked: Vec<(i32, String)> = e.reminders.iter().filter(|r| r.lead & REMINDER_COUNTDOWN != 0).filter_map(|r| {
+        let j = (now..now + 370).find(|&j| r.matches(j))?;
+        let a = from_day(PERSIAN, r.day).y;
+        let years = if r.repeat == 2 && from_day(PERSIAN, j).y > a { from_day(PERSIAN, j).y - a } else { 0 };
+        Some((j, if years > 0 { persian_text(&format!("{} ـ {} سال", r.title, years)) } else { r.title.clone() }))
+    }).collect();
+    marked.sort_by_key(|m| m.0);
+    for m in marked { if !out.iter().any(|o| o.1.contains(&m.1)) { out.push(m); } }
+    out.sort_by_key(|o| o.0);
+    out.truncate(max);
+    out.into_iter().map(|(day, name)| Countdown { day, name, left: match day - now { 0 => "امروز".into(), 1 => "فردا".into(), n => persian_text(&format!("{n} روز دیگر")) } }).collect()
+}
+
+#[derive(Serialize)]
+pub struct Release { pub title: String, pub status: String, pub postponed: bool, pub reminder: bool }
+#[derive(Serialize)]
+pub struct Kind { pub label: &'static str, pub items: Vec<Release> }
+#[derive(Serialize)]
+pub struct UpDay { pub day: i32, pub head: String, pub relative: String, pub today: bool, pub kinds: Vec<Kind> }
+#[derive(Serialize)]
+pub struct Upcoming {
+    pub title: String,
+    pub start: i32,
+    /// 0 no kind is on in the settings, 1 the filter's kinds are off, 2 the list is not here yet, 3 shown
+    pub state: u8,
+    pub days: Vec<UpDay>,
+    pub countdowns: Vec<Countdown>,
+}
+
+/// "۴ تا ۱۰ دی ۱۴۰۵", or across two months "۲۸ آذر تا ۴ دی ۱۴۰۵".
+pub fn range_title(e: &Engine, from: i32, to: i32) -> String {
+    let (a, b) = (from_day(PERSIAN, from), from_day(PERSIAN, to));
+    let last = e.date_label(PERSIAN, to, false);
+    if a.m == b.m && a.y == b.y { return persian_text(&format!("{} تا {}", a.d, last)); }
+    let first = e.date_label(PERSIAN, from, false);
+    let first = if a.y == b.y { first.rsplit_once(' ').map(|(f, _)| f.to_string()).unwrap_or(first) } else { first };
+    format!("{} تا {}", first, last)
+}
+
+pub fn entertainment_status(flags: i32) -> String {
+    let mut s = Vec::new();
+    if flags & FUN_FIRST_DAY != 0 { s.push("آغاز"); }
+    if flags & FUN_LAST_DAY != 0 { s.push("روز پایانی"); }
+    if flags & FUN_ESTIMATED != 0 { s.push("تاریخ تقریبی"); }
+    if flags & FUN_POSTPONED != 0 { s.push("به تعویق افتاد"); }
+    s.join(" ـ ")
+}
+
+pub fn upcoming(e: &Engine, start: i32, filter: usize, mask: u32, loaded: bool) -> Upcoming {
+    let now = today();
+    let to = start + 6;
+    const FILTERS: [u32; 6] = [FUN_ALL, FUN_TECH | FUN_SHOWS | FUN_SPORTS, FUN_FILMS, FUN_SERIES, FUN_GAMES, FUN_MUSIC];
+    let want = mask & FILTERS[filter.min(5)];
+    let state = if mask & FUN_ALL == 0 { 0 } else if want == 0 { 1 } else if !loaded { 2 } else { 3 };
+    let mut days: Vec<UpDay> = Vec::new();
+    if state == 3 {
+        for (j, cat, flags, title) in e.entertainment_upcoming(want, start, 600) {
+            if j > to { break; }
+            if days.last().map(|d| d.day) != Some(j) {
+                let weekday_name = WEEK[weekday(j)];
+                days.push(UpDay { day: j, head: format!("{}، {}", weekday_name, e.date_label(PERSIAN, j, false)), relative: relative(j - now), today: j == now, kinds: Vec::new() });
+            }
+            let day = days.last_mut().unwrap();
+            // events (all three kinds), films, series, games, albums
+            let group = cat.min(4);
+            let label = FUN_LABELS[group];
+            let reminder = e.reminders.iter().any(|r| r.day == j && r.title == title);
+            let item = Release { title, status: entertainment_status(flags), postponed: flags & FUN_POSTPONED != 0, reminder };
+            match day.kinds.iter_mut().find(|k| k.label == label) { Some(k) => k.items.push(item), None => day.kinds.push(Kind { label, items: vec![item] }) }
+        }
+        const ORDER: [usize; 5] = [4, 1, 2, 0, 3];
+        for d in &mut days { d.kinds.sort_by_key(|k| ORDER.iter().position(|&o| FUN_LABELS[o] == k.label).unwrap_or(9)); }
+    }
+    Upcoming { title: range_title(e, start, to), start, state, days, countdowns: countdowns(e, mask, 5) }
+}
+
+// ---------- search ----------
+
+#[derive(Serialize)]
+pub struct Found { pub title: String, pub date: String, pub relative: String }
+
+/// The engine's search, as rows: the title, its date line and how far it is.
+pub fn search(e: &Engine, query: &str, mask: u32) -> (Vec<Found>, String) {
+    let text = e.event_search(query, today(), mask);
+    let mut rows = Vec::new();
+    for line in text.lines() {
+        let Some((date, title)) = line.split_once(" — ") else { continue };
+        let (date, rel) = match date.rsplit_once(" ـ ") { Some((d, r)) => (d.to_string(), r.to_string()), None => (date.to_string(), String::new()) };
+        rows.push(Found { title: title.to_string(), date, relative: rel });
+    }
+    let message = if rows.is_empty() { text.trim().to_string() } else { String::new() };
+    (rows, message)
+}

@@ -37,4 +37,12 @@ for tz in ["UTC", "Europe/London", "America/New_York", "Asia/Tehran"]:
     for d in bad[:10]:
         print("  ", d)
     failed |= bool(bad) or phase > 20
+# City time zones and prayer times (core/src/geo.rs against src/cities.h and src/prayer.h).
+g = os.path.join(out, "geo_c")
+subprocess.check_call(["cc", "-O2", "-w", "-x", "c", "tests/geo.c", "-x", "c++", "src/core.cpp", "-o", g, "-lstdc++", "-lm"], cwd=root)
+subprocess.check_call(["cargo", "build", "-q", "--release", "--example", "geo"], cwd=root)
+a = subprocess.run([g], capture_output=True, text=True, check=True).stdout
+b = subprocess.run([os.path.join(root, "target", "release", "examples", "geo")], capture_output=True, text=True, check=True).stdout
+print(f"cities and prayer times: {len(a.splitlines())} lines, {'same' if a == b else 'DIFFERENT'}")
+failed |= a != b
 sys.exit(1 if failed else 0)

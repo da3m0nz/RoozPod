@@ -12,6 +12,8 @@ fn main() {
     let out = Path::new("../ui/assets");
     for dir in ["fonts", "icons", "weather"] { fs::create_dir_all(out.join(dir)).unwrap(); }
     for f in ["Vazirmatn.ttf", "Doran-Bold.ttf"] { copy(&assets.join(f), &out.join("fonts").join(f)); }
+    // new files in these folders run the copy again
+    for dir in ["fluent", "meteocons"] { println!("cargo:rerun-if-changed={}", assets.join(dir).display()); }
     for e in fs::read_dir(assets.join("fluent")).unwrap().flatten() {
         let p = e.path();
         if p.extension().is_some_and(|x| x == "svg") { copy(&p, &out.join("icons").join(p.file_name().unwrap())); }

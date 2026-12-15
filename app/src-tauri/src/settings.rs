@@ -15,11 +15,20 @@ pub struct Settings {
     pub full_size: (f64, f64),
     /// The full window's last page.
     pub page: String,
+    /// Your city (an index into roozpod_core::CITIES): the first clock, the weather and prayer times.
+    pub city: usize,
+    /// The second and third clocks: a city index + 1, or 0 for none.
+    pub clocks: [usize; 2],
+    pub show_clocks: bool,
+    /// Prayer times: another city (index + 1, 0 for your city), the method, and Hanafi asr.
+    pub prayer_city: usize,
+    pub method: usize,
+    pub hanafi: bool,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { mask: roozpod_core::ALL_OPTIONS, appearance: 0, hotkeys: true, full_size: (crate::FULL_WIDTH, crate::FULL_HEIGHT), page: "month".into() }
+        Settings { mask: roozpod_core::ALL_OPTIONS, appearance: 0, hotkeys: true, full_size: (crate::FULL_WIDTH, crate::FULL_HEIGHT), page: "month".into(), city: 0, clocks: [0, 0], show_clocks: true, prayer_city: 0, method: 0, hanafi: false }
     }
 }
 
@@ -39,6 +48,11 @@ impl Settings {
             }
         };
         s.mask &= roozpod_core::PREF_MASK;
+        let n = roozpod_core::CITIES.len();
+        if s.city >= n { s.city = 0; }
+        for c in s.clocks.iter_mut() { if *c > n { *c = 0; } }
+        if s.prayer_city > n { s.prayer_city = 0; }
+        if s.method >= roozpod_core::geo::METHODS.len() { s.method = 0; }
         s
     }
 

@@ -5,6 +5,11 @@
 
 pub mod sky;
 mod tables;
+pub mod geo;
+mod places;
+pub mod banks;
+pub mod tools;
+pub use places::CITIES;
 use chrono::{Datelike, Local, LocalResult, NaiveDate, TimeZone, Timelike};
 use tables::{EVENTS, LUNAR, SOLAR};
 
