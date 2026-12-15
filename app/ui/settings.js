@@ -65,8 +65,13 @@ const prefs = {
       <div class="card rows">${sw('show_clocks', 'نمایش ساعت‌ها', s.show_clocks)}
         ${navRow('pick-clock0', 'ساعت دوم', s.clocks[0] ? city(s.clocks[0] - 1) : 'انتخاب نشده')}
         ${navRow('pick-clock1', 'ساعت سوم', s.clocks[1] ? city(s.clocks[1] - 1) : 'انتخاب نشده')}</div>
+      <h2 class="section">آب‌وهوا</h2>
+      <div class="card rows">${sw('weather', 'آب‌وهوا و کیفیت هوای شهر شما', s.weather)}
+        ${sw('weather_alert', 'اعلان باران، برف، یخبندان، و هوای ناسالم', s.weather && s.weather_alert, s.weather)}</div>
+      <p class="caption">${s.weather ? 'از Open-Meteo.com و ایستگاه‌های سنجش WAQI (aqicn.org). فقط مختصات شهر فرستاده می‌شود.' : 'خاموش است. چیزی فرستاده نمی‌شود.'}</p>
       <h2 class="section">اوقات شرعی</h2>
-      <div class="card rows">${navRow('pick-prayer', 'شهر اوقات شرعی', s.prayer_city ? city(s.prayer_city - 1) : 'همان شهر شما')}</div>
+      <div class="card rows">${sw('prayers', 'نمایش اوقات شرعی در کارت روز', s.prayers)}
+        ${navRow('pick-prayer', 'شهر اوقات شرعی', s.prayer_city ? city(s.prayer_city - 1) : 'همان شهر شما')}</div>
       <h2 class="section">روش محاسبه</h2>
       <div class="card rows">${info.methods.map(([name], i) => `<button class="row nav radio ${i === s.method ? 'on' : ''}" data-s="method" data-i="${i}" role="radio" aria-checked="${i === s.method}">
         <span class="grow-label">${esc(name)}</span>${i === s.method ? icon('checkmark') : ''}</button>`).join('')}</div>
@@ -126,7 +131,7 @@ pages.settings = async function (main) {
     if (!k) return;
     const on = e.target.checked;
     if (k === 'autostart') { e.target.checked = await invoke('set_autostart', { on }); return; }
-    if (k === 'hotkeys' || k === 'show_clocks') return saveSettings({ [k]: on });
+    if (['hotkeys', 'show_clocks', 'weather', 'weather_alert', 'prayers'].includes(k)) return saveSettings({ [k]: on });
     if (k === 'sky') return saveSettings({ mask: on ? s.mask & ~(1 << 13) : s.mask | 1 << 13 });
     if (k.startsWith('bit')) { const i = Number(k.slice(3)); return saveSettings({ mask: on ? s.mask | 1 << i : s.mask & ~(1 << i) }); }
   };

@@ -38,17 +38,40 @@ async function weekList() {
   }).join('')}</div>`;
 }
 
-function dayCard(d) {
+const weatherIcon = (name, size = 28) => `<img class="wx-icon" src="assets/weather/${name}.svg" width="${size}" height="${size}" alt="">`;
+
+/** The day's weather: now (today) or the forecast, then the next hours and the air (today, in the full window). */
+function weatherBlock(w) {
+  if (!w?.day) return '';
+  const d = w.day;
+  let h = `<div class="wx">${weatherIcon(d.icon, 40)}<div><b class="wx-temp">${d.temp}</b> <span>${esc(d.words)}</span>
+    <div class="muted small-text">${esc(w.city)} ـ بیشینه ${d.high}، کمینه ${d.low}</div></div></div>`;
+  if (wide && state.day === state.today && w.hours.length) {
+    h += `<div class="wx-hours">${w.hours.map(x => `<div><span class="muted">${x.hour}</span>${weatherIcon(x.icon, 26)}<b>${x.temp}</b></div>`).join('')}
+      ${w.aqi ? `<div class="aqi" title="شاخص کیفیت هوا"><span class="muted">هوا</span><b style="color:${w.aqi[2]}">${w.aqi[0]}</b><span class="muted">${esc(w.aqi[1])}</span></div>` : ''}</div>`;
+  }
+  return h;
+}
+
+/** The day's prayer times, in a grid; today's next one in the accent. */
+function prayerGroup(p) {
+  if (!p) return '';
+  return `<div class="group"><h3>اوقات شرعی ـ ${esc(p.city)}</h3><div class="prayers">${p.rows.map(([n, t, next]) =>
+    `<div class="${next ? 'next' : ''}"><span>${esc(n)}</span><b>${t}</b></div>`).join('')}</div></div>`;
+}
+
+function dayCard(d, w, p) {
   let h = `<section class="card daycard"><div class="top"><h2 class="heading">${esc(d.weekday)}، ${esc(d.date)}</h2>
     <span class="rel ${d.today ? 'now' : ''}">${esc(d.relative)}</span></div>
-    <div class="dates">${d.dates.map(x => esc(x[1])).join(' ـ ')}</div><hr class="rule">`;
+    <div class="dates">${d.dates.map(x => esc(x[1])).join(' ـ ')}</div>${weatherBlock(w)}<hr class="rule">`;
   const groups = d.groups.filter(g => g.items.length);
   if (!groups.some(g => g.title !== 'آسمان')) h += `<div class="empty">رویدادی برای این روز ثبت نشده است.</div>`;
   for (const g of groups) {
+    if (g.title === 'آسمان') { h += prayerGroup(p); p = null; }
     h += `<div class="group">${g.title ? `<h3>${esc(g.title)}</h3>` : ''}<ul>${g.items.map(i =>
       i.phase != null ? `<li class="moon">${moon(i.phase)}${esc(i.text)}</li>` : `<li>${esc(i.text)}</li>`).join('')}</ul></div>`;
   }
-  return h + '</section>';
+  return h + prayerGroup(p) + '</section>';
 }
 
 function viewSwitch() {
@@ -57,7 +80,8 @@ function viewSwitch() {
 
 // ---------- the page ----------
 pages.month = async function (main) {
-  const [m, d] = await Promise.all([invoke('month', { day: state.day, wide }), invoke('day', { day: state.day })]);
+  const [m, d, w, p] = await Promise.all([invoke('month', { day: state.day, wide }), invoke('day', { day: state.day }),
+    invoke('weather', { day: state.day }), state.settings.prayers ? invoke('prayers', { day: state.day }) : null]);
   const unit = state.week ? 'هفته' : 'ماه';
   const title = state.week ? weekTitle() : m.title;
   const body = state.week ? await weekList() : monthGrid(m);
@@ -70,7 +94,7 @@ pages.month = async function (main) {
         <button class="btn" data-go="0">امروز</button>
         <button class="btn round" data-go="1" title="${unit} بعد" aria-label="${unit} بعد">${icon('chevron_left')}</button></div></div>
         ${body}</div>
-      <div class="dayside">${dayCard(d)}</div>`;
+      <div class="dayside">${dayCard(d, w, p)}</div>`;
   } else {
     main.innerHTML = `<div class="board-top"><span class="clock">${clockText()}</span>
       <span class="tools"><button class="btn round" data-act="settings" title="تنظیمات" aria-label="تنظیمات">${icon('settings')}</button>
@@ -81,7 +105,7 @@ pages.month = async function (main) {
         <button class="btn prominent" data-go="0">امروز</button>
         <button class="btn" data-go="1"><span style="flex:1">${unit} بعد</span>${icon('chevron_left')}</button></div>
       <div class="views">${viewSwitch()}</div>
-      ${body}${dayCard(d)}
+      ${body}${dayCard(d, w, p)}
       <div class="nav3 quick"><button class="btn" data-open="reminders">یادآور تازه</button><button class="btn" data-open="notes">یادداشت تازه</button><button class="btn" data-open="search">جست‌وجو</button></div>`;
   }
 };

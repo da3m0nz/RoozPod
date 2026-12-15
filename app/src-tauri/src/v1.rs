@@ -78,10 +78,12 @@ impl Old {
             s.city = ((v >> 9) & 255) as usize;
             s.method = ((v >> 17) & 7) as usize;
             s.hanafi = (v >> 20) & 1 == 1;
+            s.prayers = (v >> 21) & 1 == 0;
         }
         #[cfg(windows)]
         {
             if let Some(v) = self.int("City") { s.city = v.max(0) as usize; }
+            if let Some(v) = self.int("Widget") { s.weather = (v >> 1) & 1 == 0; s.weather_alert = (v >> 2) & 1 == 0; }
             if let Some(v) = self.int("PrayerCity") { s.prayer_city = v.max(0) as usize; }
             if let Some(v) = self.int("Clocks") { s.clocks = [(v & 511) as usize, ((v >> 9) & 511) as usize]; s.show_clocks = (v >> 18) & 1 == 0; }
         }
@@ -97,6 +99,9 @@ impl Old {
             if let Some(v) = self.int("prayerTimesCity") { s.prayer_city = v.max(0) as usize; }
             if let Some(v) = self.int("clock2") { s.clocks[0] = v.max(0) as usize; }
             if let Some(v) = self.int("clock3") { s.clocks[1] = v.max(0) as usize; }
+            if let Some(v) = self.int("prayerHidden") { s.prayers = v == 0; }
+            if let Some(v) = self.int("noWeather") { s.weather = v == 0; }
+            if let Some(v) = self.int("noWeatherAlert") { s.weather_alert = v == 0; }
             if let Some(v) = self.int("hideClocks") { s.show_clocks = v == 0; }
         }
     }

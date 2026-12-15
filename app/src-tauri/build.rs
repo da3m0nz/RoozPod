@@ -22,5 +22,6 @@ fn main() {
         let p = e.path();
         if p.extension().is_some_and(|x| x == "svg") { copy(&p, &out.join("weather").join(p.file_name().unwrap())); }
     }
+    println!("cargo:rerun-if-env-changed=WAQI_TOKEN");
     tauri_build::build()
 }

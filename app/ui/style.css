@@ -59,7 +59,7 @@ body.full #backdrop::after { content: ""; position: absolute; inset: 0; backgrou
 .rule { height: 1px; background: var(--edge); margin: 0; border: 0; }
 
 /* ---------- month grid ---------- */
-.weekdays, .grid { display: grid; grid-template-columns: repeat(7, 1fr); }
+.weekdays, .grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); }
 .weekdays span { text-align: center; font-size: var(--caption); color: var(--muted); padding: 0 0 6px; }
 .weekdays span:last-child { color: var(--red); }
 
@@ -117,11 +117,12 @@ body.full #app { display: grid; grid-template-columns: 208px 1fr; height: 100%; 
 .today-card .v { font-weight: 700; }
 
 .main { grid-column: 2; padding: 20px 28px 28px; min-width: 0; min-height: 0; overflow: auto; }
-.main.calendar { display: grid; grid-template-columns: 1fr 380px; gap: 24px; padding: 20px 24px; overflow: hidden; }
+.main.calendar { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 24px; padding: 20px 24px; overflow: hidden; }
 .month { grid-column: 1; grid-row: 1; display: flex; flex-direction: column; min-height: 0; }
 .dayside { grid-column: 2; grid-row: 1; overflow: auto; min-height: 0; padding-left: 2px; }
 .dayside::-webkit-scrollbar { width: 0; }
-.month-head { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; }
+.month { min-width: 0; }
+.month-head { flex-wrap: wrap; row-gap: 8px; display: flex; align-items: center; gap: 10px; margin-bottom: 14px; }
 .month-head .heading { font-size: 30px; line-height: 1.2; }
 .month-head .sub { font-size: var(--caption); color: var(--muted); white-space: nowrap; }
 .month-head .spacer { flex: 1; }
@@ -309,3 +310,24 @@ input.num { flex: 1; text-align: center; }
 .about .heading { font-size: 26px; }
 .board-prefs { padding: 4px 2px; }
 #city-list { max-height: none; }
+
+/* ---------- weather and prayer times ---------- */
+.wx { display: flex; align-items: center; gap: 10px; margin-top: 10px; }
+.wx-temp { font-size: 20px; }
+.wx-icon { flex: none; display: block; }
+.wx-hours { display: flex; gap: 4px; margin-top: 10px; padding: 8px; border-radius: 12px; background: var(--control); }
+.wx-hours > div { flex: 1; display: grid; justify-items: center; gap: 2px; font-size: var(--caption); }
+.wx-hours .aqi { border-inline-start: 1px solid var(--edge); }
+.wx-hours .aqi b { font-size: 16px; }
+.prayers { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.prayers > div { display: grid; gap: 0; padding: 6px 10px; border-radius: 10px; background: var(--control); font-size: var(--caption); }
+.prayers > div span { color: var(--muted); }
+.prayers > div b { font-size: var(--footnote); }
+.prayers > .next { background: var(--tint); }
+.prayers > .next span, .prayers > .next b { color: var(--accent); }
+.today-wx { display: flex; align-items: center; gap: 6px; margin-top: 6px; font-size: var(--footnote); }
+.dayside, .daycard { min-width: 0; }
+.prayers { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.prayers > div { min-width: 0; padding: 6px 8px; }
+.prayers > div span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wx-hours > div { min-width: 0; }

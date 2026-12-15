@@ -15,6 +15,7 @@ mod sync;
 mod tools;
 mod v1;
 mod views;
+mod weather;
 
 use settings::Settings;
 use std::sync::Mutex;
@@ -35,6 +36,7 @@ pub struct State {
     pub engine: Mutex<roozpod_core::Engine>,
     pub data: Mutex<data::Data>,
     pub fun: Mutex<online::FunState>,
+    pub weather: Mutex<weather::Weather>,
     /// Where the tray icon was last clicked, to place the small window beside it.
     tray_rect: Mutex<Option<Rect>>,
 }
@@ -110,6 +112,7 @@ fn set_settings(app: AppHandle, state: tauri::State<State>, value: Settings) {
     if hotkeys_changed { register_hotkeys(&app); }
     state.engine.lock().unwrap().display_mask = state.settings.lock().unwrap().mask;
     online::maybe_fetch_fun(&app, false);
+    weather::maybe_fetch(&app);
     let _ = app.emit("settings", ());
     refresh_tray(&app);
 }
@@ -369,10 +372,11 @@ fn main() {
             engine.display_mask = settings.mask;
             let (data, migrated) = reminders::load(&handle);
             engine.reminders = data.engine_reminders();
-            app.manage(State { settings: Mutex::new(settings), engine: Mutex::new(engine), data: Mutex::new(data), fun: Mutex::new(Default::default()), tray_rect: Mutex::new(None) });
+            app.manage(State { settings: Mutex::new(settings), engine: Mutex::new(engine), data: Mutex::new(data), fun: Mutex::new(Default::default()), weather: Mutex::new(Default::default()), tray_rect: Mutex::new(None) });
             if migrated { reminders::save(&handle); }
             online::load_fun_cache(&handle);
             online::maybe_fetch_fun(&handle, false);
+            weather::maybe_fetch(&handle);
             build_tray(&handle)?;
             register_hotkeys(&handle);
             open_from_args(&handle, &std::env::args().collect::<Vec<_>>(), false);
@@ -383,6 +387,7 @@ fn main() {
                     std::thread::sleep(std::time::Duration::from_secs(20));
                     reminders::tick(&handle);
                     online::maybe_fetch_fun(&handle, false);
+                    weather::maybe_fetch(&handle);
                     let now = roozpod_core::today();
                     if now != shown {
                         shown = now;
@@ -393,7 +398,7 @@ fn main() {
             });
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![today, month, settings::settings_info, settings::set_autostart, settings::refresh_fun, tools::convert_date, tools::distance, tools::age, tools::shift, tools::world_time, tools::loan, tools::fix_text, tools::check_number, tools::cities, tools::clocks, day, upcoming, search, get_settings, set_settings, switch_window, ymd, from_ymd, hide_window, fit_board, quit,
+        .invoke_handler(tauri::generate_handler![today, month, settings::settings_info, settings::set_autostart, settings::refresh_fun, tools::convert_date, tools::distance, tools::age, tools::shift, tools::world_time, tools::loan, tools::fix_text, tools::check_number, tools::cities, tools::clocks, weather::weather, weather::prayers, day, upcoming, search, get_settings, set_settings, switch_window, ymd, from_ymd, hide_window, fit_board, quit,
             reminders::reminders, reminders::add_reminder, reminders::delete_reminder, reminders::toggle_countdown, reminders::quick_reminder,
             reminders::export_reminders, reminders::import_reminders, reminders::reminder_to_calendar,
             notes::notes, notes::save_note, notes::delete_note, notes::pin_note, notes::toggle_check])

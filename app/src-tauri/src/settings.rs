@@ -24,11 +24,15 @@ pub struct Settings {
     pub prayer_city: usize,
     pub method: usize,
     pub hanafi: bool,
+    pub prayers: bool,
+    /// The weather and air quality of your city, and alerts for rain, snow, frost and unhealthy air.
+    pub weather: bool,
+    pub weather_alert: bool,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { mask: roozpod_core::ALL_OPTIONS, appearance: 0, hotkeys: true, full_size: (crate::FULL_WIDTH, crate::FULL_HEIGHT), page: "month".into(), city: 0, clocks: [0, 0], show_clocks: true, prayer_city: 0, method: 0, hanafi: false }
+        Settings { mask: roozpod_core::ALL_OPTIONS, appearance: 0, hotkeys: true, full_size: (crate::FULL_WIDTH, crate::FULL_HEIGHT), page: "month".into(), city: 0, clocks: [0, 0], show_clocks: true, prayer_city: 0, method: 0, hanafi: false, prayers: true, weather: true, weather_alert: true }
     }
 }
 

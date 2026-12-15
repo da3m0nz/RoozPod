@@ -180,6 +180,7 @@ jobs:
       - name: Build RoozPod 2
         shell: bash
         working-directory: app
+        env: {WAQI_TOKEN: '${{ secrets.WAQI_TOKEN }}'}   # the air quality key; empty on forks
         run: |
           npm ci --silent || npm install --silent
           npx tauri build --ci

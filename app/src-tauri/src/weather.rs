@@ -1,0 +1,280 @@
+//! Weather for your city from Open-Meteo (free, no key; data CC BY 4.0), air quality from the
+//! nearest WAQI station (aqicn.org; its key is given at build time from the WAQI_TOKEN secret)
+//! or from Open-Meteo, and prayer times. Only the city's coordinates are sent.
+use crate::State;
+use roozpod_core::{geo, persian_text, CITIES};
+use serde::Serialize;
+use serde_json::Value;
+use std::time::{Duration, SystemTime};
+use tauri::{AppHandle, Emitter, Manager};
+
+const WAQI_TOKEN: &str = match option_env!("WAQI_TOKEN") { Some(t) => t, None => "" };
+
+#[derive(Clone, Default)]
+pub struct Weather {
+    pub ok: bool,
+    pub city: usize,
+    temp: f64,
+    code: i32,
+    is_day: bool,
+    first_day: i32,
+    days: Vec<(f64, f64, i32)>,          // high, low, code; from first_day
+    hours: Vec<(i32, f64, i32, bool)>,   // hour of day, temperature, code, daytime
+    aqi: Option<i32>,
+    aqi_at: Option<SystemTime>,
+    at: Option<SystemTime>,
+    tried: Option<SystemTime>,
+    air_tried: Option<SystemTime>,
+    waqi_resting: Option<SystemTime>,
+    busy: bool,
+    alerted: i32,
+}
+
+fn older(t: Option<SystemTime>, secs: u64) -> bool { t.and_then(|t| t.elapsed().ok()).map_or(true, |d| d > Duration::from_secs(secs)) }
+
+/// The kind of sky for a WMO code: 0 clear, 1 partly cloudy, 2 cloudy, 3 fog, 4 rain, 5 snow, 6 thunder.
+fn kind(code: i32) -> i32 {
+    match code {
+        0 | 1 => 0, 2 => 1, 3 => 2, 45 | 48 => 3,
+        71..=77 | 85 | 86 => 5,
+        c if c >= 95 => 6,
+        c if c >= 51 => 4,
+        _ => 2,
+    }
+}
+fn words(code: i32) -> &'static str {
+    match code {
+        0 => "صاف", 1 => "کمی ابری", 2 => "نیمه‌ابری", 3 => "ابری", 45 | 48 => "مه",
+        51 | 53 | 55 | 56 | 57 => "نم‌نم باران", 61 | 63 | 66 => "باران", 65 | 67 => "باران شدید",
+        71 | 73 | 77 => "برف", 75 => "برف سنگین", 80 | 81 => "رگبار", 82 => "رگبار شدید",
+        85 | 86 => "بارش برف", 95 => "رعد و برق", 96 | 99 => "رعد و برق و تگرگ", _ => "",
+    }
+}
+/// The Meteocons icon for a code, by day or night.
+fn icon(code: i32, day: bool) -> &'static str {
+    let dn = |d: &'static str, n: &'static str| if day { d } else { n };
+    match kind(code) {
+        0 => dn("clear-day", "clear-night"),
+        1 => dn("partly-cloudy-day", "partly-cloudy-night"),
+        2 => "overcast",
+        3 => dn("fog-day", "fog-night"),
+        4 if (80..=82).contains(&code) => dn("partly-cloudy-day-rain", "partly-cloudy-night-rain"),
+        4 if (51..=57).contains(&code) => "drizzle",
+        4 => "rain",
+        5 => "snow",
+        _ => dn("thunderstorms-day-rain", "thunderstorms-night-rain"),
+    }
+}
+/// "۱۲°" or "−۳°".
+fn degrees(t: f64) -> String { let v = t.round() as i64; persian_text(&format!("{}{}°", if v < 0 { "−" } else { "" }, v.abs())) }
+fn aqi_words(a: i32) -> &'static str {
+    match a { ..=50 => "پاک", 51..=100 => "قابل قبول", 101..=150 => "ناسالم برای حساس‌ها", 151..=200 => "ناسالم", 201..=300 => "بسیار ناسالم", _ => "خطرناک" }
+}
+fn aqi_color(a: i32) -> &'static str {
+    match a { ..=50 => "#3fb950", 51..=100 => "#d6a01d", 101..=150 => "#f0883e", 151..=200 => "#e5534b", 201..=300 => "#a371f7", _ => "#8b1a3a" }
+}
+
+fn get(url: &str) -> Option<Value> {
+    crate::online::agent().get(url).timeout(Duration::from_secs(20)).call().ok()?.into_string().ok().and_then(|s| serde_json::from_str(&s).ok())
+}
+
+fn parse_forecast(v: &Value, w: &mut Weather) -> bool {
+    let (Some(cur), Some(daily)) = (v.get("current"), v.get("daily")) else { return false };
+    let Some(temp) = cur["temperature_2m"].as_f64() else { return false };
+    let num = |a: &Value, i: usize| a.get(i).and_then(Value::as_f64);
+    let (hi, lo, codes) = (&daily["temperature_2m_max"], &daily["temperature_2m_min"], &daily["weather_code"]);
+    let n = codes.as_array().map_or(0, |a| a.len());
+    if n == 0 { return false; }
+    w.temp = temp;
+    w.code = cur["weather_code"].as_i64().unwrap_or(0) as i32;
+    w.is_day = cur["is_day"].as_i64().unwrap_or(1) == 1;
+    w.days = (0..n).map(|i| (num(hi, i).unwrap_or(-999.0), num(lo, i).unwrap_or(-999.0), num(codes, i).map_or(-1, |c| c as i32))).collect();
+    let h = &v["hourly"];
+    let times = h["time"].as_array().cloned().unwrap_or_default();
+    w.hours = times.iter().enumerate().filter_map(|(i, t)| {
+        let t = t.as_str()?;
+        let hour: i32 = t.get(11..13)?.parse().ok()?;
+        Some((hour, num(&h["temperature_2m"], i)?, num(&h["weather_code"], i)? as i32, num(&h["is_day"], i).unwrap_or(1.0) == 1.0))
+    }).take(24).collect();
+    true
+}
+
+/// The US EPA's breakpoints: a concentration (µg/m³) to an index, linear in each band.
+fn epa(c: f64, bands: &[(f64, f64, f64, f64)]) -> i32 {
+    for (i, &(lo, hi, ilo, ihi)) in bands.iter().enumerate() {
+        if c <= hi || i == bands.len() - 1 { let x = c.min(hi); return ((ihi - ilo) * (x - lo) / (hi - lo) + ilo).round() as i32; }
+    }
+    -1
+}
+fn parse_air(v: &Value) -> Option<i32> {
+    if v.get("status").is_some() {   // WAQI: {"status":"ok","data":{"aqi":57}}; "-" when the station is silent
+        return if v["status"] == "ok" { v["data"]["aqi"].as_f64().filter(|a| *a >= 0.0).map(|a| a.round() as i32) } else { None };
+    }
+    let cur = v.get("current")?;
+    if let Some(a) = cur["us_aqi"].as_f64().filter(|a| *a >= 0.0) { return Some(a.round() as i32); }
+    // no index this hour: work it out from the particles, as the US EPA does
+    const PM25: [(f64, f64, f64, f64); 6] = [(0.0, 9.0, 0.0, 50.0), (9.1, 35.4, 51.0, 100.0), (35.5, 55.4, 101.0, 150.0), (55.5, 125.4, 151.0, 200.0), (125.5, 225.4, 201.0, 300.0), (225.5, 325.4, 301.0, 500.0)];
+    const PM10: [(f64, f64, f64, f64); 6] = [(0.0, 54.0, 0.0, 50.0), (55.0, 154.0, 51.0, 100.0), (155.0, 254.0, 101.0, 150.0), (255.0, 354.0, 151.0, 200.0), (355.0, 424.0, 201.0, 300.0), (425.0, 604.0, 301.0, 500.0)];
+    let a = cur["pm2_5"].as_f64().map(|c| epa(c, &PM25)).unwrap_or(-1).max(cur["pm10"].as_f64().map(|c| epa(c, &PM10)).unwrap_or(-1));
+    (a >= 0).then_some(a)
+}
+
+/// Asks for the forecast when there is none, it is for another city or older than half an hour
+/// (not more than every ten minutes), and for the air every half hour.
+pub fn maybe_fetch(app: &AppHandle) {
+    let st = app.state::<State>();
+    let s = st.settings.lock().unwrap().clone();
+    if !s.weather { return; }
+    let (forecast, air, waqi) = {
+        let mut w = st.weather.lock().unwrap();
+        if w.busy { return; }
+        let forecast = older(w.tried, 600) && (!w.ok || w.city != s.city || older(w.at, 1800));
+        let air = !forecast && w.ok && older(w.air_tried, 600) && older(w.aqi_at, 1800);
+        if !forecast && !air { return; }
+        w.busy = true;
+        if forecast { w.tried = Some(SystemTime::now()); } else { w.air_tried = Some(SystemTime::now()); }
+        (forecast, air, !WAQI_TOKEN.is_empty() && older(w.waqi_resting, 0))
+    };
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let c = &CITIES[s.city];
+        let st = app.state::<State>();
+        if forecast {
+            let url = format!("https://api.open-meteo.com/v1/forecast?latitude={:.2}&longitude={:.2}&current=temperature_2m,weather_code,is_day\
+                &daily=weather_code,temperature_2m_max,temperature_2m_min&hourly=temperature_2m,weather_code,is_day&forecast_hours=24&timezone=auto&forecast_days=16", c.lat, c.lon);
+            let mut n = st.weather.lock().unwrap().clone();
+            if get(&url).is_some_and(|v| parse_forecast(&v, &mut n)) {
+                if n.city != s.city { n.aqi = None; n.aqi_at = None; n.air_tried = None; }
+                n.ok = true; n.city = s.city; n.first_day = roozpod_core::today(); n.at = Some(SystemTime::now());
+                let mut w = st.weather.lock().unwrap();
+                let (tried, air_tried) = (w.tried, w.air_tried);
+                *w = Weather { tried, air_tried, busy: true, ..n };
+            }
+        }
+        if air || forecast {
+            let url = if waqi { format!("https://api.waqi.info/feed/geo:{:.4};{:.4}/?token={}", c.lat, c.lon, WAQI_TOKEN) }
+                else { format!("https://air-quality-api.open-meteo.com/v1/air-quality?latitude={:.2}&longitude={:.2}&current=us_aqi,pm2_5,pm10", c.lat, c.lon) };
+            let a = get(&url).and_then(|v| parse_air(&v));
+            let mut w = st.weather.lock().unwrap();
+            w.air_tried = Some(SystemTime::now());
+            match a {
+                Some(a) => { w.aqi = Some(a); w.aqi_at = Some(SystemTime::now()); }
+                None if waqi => { w.waqi_resting = Some(SystemTime::now() + Duration::from_secs(3600)); w.air_tried = None; }   // Open-Meteo next time
+                None => {}
+            }
+        }
+        st.weather.lock().unwrap().busy = false;
+        let _ = app.emit("weather", ());
+        alert(&app);
+    });
+}
+
+/// Once a day: rain, snow, thunder or frost tomorrow, or unhealthy air today.
+fn alert(app: &AppHandle) {
+    let st = app.state::<State>();
+    let s = st.settings.lock().unwrap().clone();
+    let j = roozpod_core::today();
+    let (title, body) = {
+        let mut w = st.weather.lock().unwrap();
+        if !s.weather || !s.weather_alert || !w.ok || w.city != s.city || w.alerted == j { return; }
+        let city = CITIES[s.city].fa;
+        let mut out = None;
+        if let Some(&(hi, lo, code)) = w.days.get((j + 1 - w.first_day) as usize) {
+            let t = match kind(code) { 4 => "فردا باران می‌بارد", 5 => "فردا برف می‌بارد", 6 => "فردا رعد و برق و رگبار", _ if lo <= 0.0 && lo > -900.0 => "فردا یخبندان است", _ => "" };
+            if !t.is_empty() { out = Some((t.to_string(), format!("{city} ـ {} ـ بیشینه {} کمینه {}", words(code), degrees(hi), degrees(lo)))); }
+        }
+        if out.is_none() {
+            if let Some(a) = w.aqi.filter(|&a| a > 150 && !older(w.aqi_at, 3 * 3600)) {
+                out = Some((format!("هوای امروز {} است", aqi_words(a)), persian_text(&format!("{city} ـ شاخص کیفیت هوا {a}"))));
+            }
+        }
+        let Some(o) = out else { return };
+        w.alerted = j;
+        o
+    };
+    use tauri_plugin_notification::NotificationExt;
+    let _ = app.notification().builder().title(title).body(body).show();
+}
+
+#[derive(Serialize)]
+pub struct DayWeather { temp: String, words: String, icon: String, high: String, low: String }
+#[derive(Serialize)]
+pub struct Hour { hour: String, temp: String, icon: String }
+#[derive(Serialize)]
+pub struct WeatherView { city: String, today: Option<DayWeather>, day: Option<DayWeather>, hours: Vec<Hour>, aqi: Option<(String, String, String)>, week: Vec<(i32, DayWeather)> }
+
+fn day_weather(w: &Weather, j: i32, now: bool) -> Option<DayWeather> {
+    let &(hi, lo, code) = w.days.get(usize::try_from(j - w.first_day).ok()?)?;
+    if hi < -900.0 || code < 0 { return None; }
+    let (t, c, d) = if now { (w.temp, w.code, w.is_day) } else { (hi, code, true) };
+    Some(DayWeather { temp: degrees(t), words: words(c).into(), icon: icon(c, d).into(), high: degrees(hi), low: degrees(lo) })
+}
+
+/// The weather for the day card (`day`), now, the next hours, the air and the coming days.
+#[tauri::command]
+pub fn weather(state: tauri::State<State>, day: i32) -> Option<WeatherView> {
+    let s = state.settings.lock().unwrap().clone();
+    let w = state.weather.lock().unwrap();
+    if !s.weather || !w.ok || w.city != s.city { return None; }
+    let today = roozpod_core::today();
+    Some(WeatherView {
+        city: CITIES[s.city].fa.into(),
+        today: day_weather(&w, today, true),
+        day: day_weather(&w, day, day == today),
+        hours: w.hours.iter().step_by(3).take(6).map(|&(h, t, c, d)| Hour { hour: persian_text(&format!("{:02}", h)), temp: degrees(t), icon: icon(c, d).into() }).collect(),
+        aqi: w.aqi.filter(|_| !older(w.aqi_at, 3 * 3600)).map(|a| (persian_text(&a.to_string()), aqi_words(a).into(), aqi_color(a).into())),
+        week: (today..today + 7).filter_map(|j| day_weather(&w, j, false).map(|d| (j, d))).collect(),
+    })
+}
+
+#[derive(Serialize)]
+pub struct Prayers { city: String, rows: Vec<(String, String, bool)> }
+
+/// A day's six prayer times in the prayer city (the next one marked, today).
+#[tauri::command]
+pub fn prayers(state: tauri::State<State>, day: i32) -> Prayers {
+    let s = state.settings.lock().unwrap().clone();
+    let c = &CITIES[if s.prayer_city > 0 { s.prayer_city - 1 } else { s.city }];
+    let g = roozpod_core::from_day(roozpod_core::GREGORIAN, day);
+    let t = geo::prayer_times(g.y, g.m, g.d, c.lat, c.lon, s.method, if s.hanafi { 2 } else { 1 });
+    let shia = geo::METHODS[s.method].shia;
+    let (ids, names): ([usize; 6], [&str; 6]) = if shia {
+        ([geo::FAJR, geo::SUNRISE, geo::DHUHR, geo::SUNSET, geo::MAGHRIB, geo::MIDNIGHT], ["اذان صبح", "طلوع خورشید", "اذان ظهر", "غروب خورشید", "اذان مغرب", "نیمه‌شب شرعی"])
+    } else {
+        ([geo::FAJR, geo::SUNRISE, geo::DHUHR, geo::ASR, geo::MAGHRIB, geo::ISHA], ["فجر", "طلوع خورشید", "ظهر", "عصر", "مغرب", "عشا"])
+    };
+    let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
+    let next = if day == roozpod_core::today() { ids.iter().position(|&k| t[k] > now) } else { None };
+    Prayers {
+        city: c.fa.into(),
+        rows: ids.iter().zip(names).enumerate().map(|(i, (&k, n))| {
+            let local = t[k] + geo::city_offset(c, t[k]) as i64 * 60;
+            (n.to_string(), crate::tools::hhmm(local.rem_euclid(86400) / 60), next == Some(i))
+        }).collect(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn forecast_and_air() {
+        let v: Value = serde_json::from_str(r#"{"current":{"temperature_2m":12.4,"weather_code":61,"is_day":0},
+            "hourly":{"time":["2026-12-15T19:00","2026-12-15T20:00"],"temperature_2m":[12.1,11.0],"weather_code":[61,3],"is_day":[0,0]},
+            "daily":{"time":["2026-12-15","2026-12-16"],"weather_code":[61,71],"temperature_2m_max":[14.2,6.0],"temperature_2m_min":[7.9,-1.5]}}"#).unwrap();
+        let mut w = Weather::default();
+        assert!(parse_forecast(&v, &mut w));
+        assert_eq!(w.code, 61);
+        assert!(!w.is_day);
+        assert_eq!(w.days[1], (6.0, -1.5, 71));
+        assert_eq!(w.hours[1], (20, 11.0, 3, false));
+        assert_eq!(degrees(-1.5), "−۲°");
+        assert_eq!(icon(61, false), "rain");
+        let waqi: Value = serde_json::from_str(r#"{"status":"ok","data":{"aqi":157}}"#).unwrap();
+        assert_eq!(parse_air(&waqi), Some(157));
+        let silent: Value = serde_json::from_str(r#"{"status":"ok","data":{"aqi":"-"}}"#).unwrap();
+        assert_eq!(parse_air(&silent), None);
+        let om: Value = serde_json::from_str(r#"{"current":{"us_aqi":null,"pm2_5":35.4,"pm10":20}}"#).unwrap();
+        assert_eq!(parse_air(&om), Some(100));
+    }
+}
