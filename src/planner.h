@@ -12,7 +12,7 @@
 #include "tools.h"
 
 enum { MONTH, UPCOMING, SEARCH, NOTES, MEMOS, CONVERT, GENERAL, CALENDARS, EVENTS, FEEDS, PRAYER, CITIES, FUN, ONBOARD, THEMES, PAGE_COUNT };
-enum { TEXT, BUTTON, EDIT, CARD, RULE, DAY, SWITCH, TRACK, DETAILS, GLYPH, WHEEL, TILE, DOTS, THUMB, WEATHER, HOURS, FORECAST, QIBLA };
+enum { TEXT, BUTTON, EDIT, CARD, RULE, DAY, SWITCH, TRACK, DETAILS, GLYPH, WHEEL, TILE, DOTS, THUMB, WEATHER, HOURS, FORECAST, QIBLA, CHIP };   /* CHIP: an event inside a day of the full window's month (role: 0 event, 1 holiday, 2 reminder) */
 enum { PLAIN, PROMINENT, TINTED, LINK, DANGER, SEGMENT, NAV_ROW, ICON_BUTTON, SIDE_ROW };   /* SIDE_ROW: a section in the full window's sidebar */
 enum { INK, MUTED, ACCENT, RED, FAINT };
 
@@ -168,7 +168,7 @@ static int parent_page(int page){
  if(page==CITIES)return planner.city_pick==4?PRAYER:planner.city_pick>=2?GENERAL:planner.onboarded?GENERAL:ONBOARD;
  return page>GENERAL?GENERAL:-1;
 }
-static int board_width(void){return planner.wide?FULL_WIDTH:POPOVER_WIDTH;}
+static int board_width(void){return planner.wide?full_w:POPOVER_WIDTH;}
 static void set_page(int page){
  if(page!=planner.page)planner.scroll=0;
  planner.page=page;planner.feedback[0]=0;
@@ -242,7 +242,7 @@ static void segmented(Box b,int first,int n,const char *const *labels,int select
 static const City *home_city(void);static void city_now_fa(const City *c,char *out,size_t n);static int clock_cities(const City *list[3]);
 /* The full window's sidebar, right of the pages: the sections, search, today, and settings. */
 static void sidebar(void){
- Planner *v=&planner;int x=WIDTH,w=SIDEBAR_WIDTH,y=18,h=v->wide&&v->max_height>0&&v->max_height<FULL_HEIGHT?v->max_height:FULL_HEIGHT;
+ Planner *v=&planner;int x=WIDTH,w=SIDEBAR_WIDTH,y=18,h=v->wide&&v->max_height>0&&v->max_height<full_h?v->max_height:full_h;
  text(box(x+16,y,w-60,28),"روزپاد",TITLE,SERIF,INK,LEADING);y+=48;
  {Part *b=button(TAB_SEARCH,box(x+12,y,w-24,34),"جست‌وجو",SIDE_ROW);b->glyph=ICON_SEARCH;b->on=v->page==SEARCH;}y+=46;
  static const int pages[]={MONTH,UPCOMING,NOTES,MEMOS,CONVERT},ids[]={TAB_MONTH,TAB_UPCOMING,TAB_NOTES,TAB_MEMOS,TAB_CONVERT},glyphs[]={ICON_CALENDAR,ICON_WEEK,ICON_BELL,ICON_NOTE,ICON_TOOLS};
@@ -573,7 +573,7 @@ static int month_page(unsigned mask,int y){
   Part *next=button(NEXT_MONTH,box(MARGIN,y,w3,32),v->week_view?"هفتهٔ بعد":"ماه بعد",PLAIN);next->glyph=ICON_FORWARD;}
  y+=46;
  y+=34;   /* «ماه» / «هفته», centred under the buttons */
- const int CELL=v->cal==PERSIAN?40:48;
+ const int CELL=v->wide?(v->cal==PERSIAN?74:80):v->cal==PERSIAN?40:48;   /* the full window's days hold their events */
  int spare=0;   /* the rows a short month leaves empty: kept at the bottom of the page, so the day card sits 16 under the grid and the page keeps its height */
  if(v->week_view){   /* a row a day, in the room of the month's grid, so nothing else moves */
   int s=v->day-(v->day+2)%7,area=24+6*CELL,rh=area/7;
@@ -607,6 +607,16 @@ static int month_page(unsigned mask,int y){
   if(j==v->day)p->flags|=DAY_SELECTED;
   if((mask&128)&&day_holiday(j))p->flags|=DAY_HOLIDAY;
   if(day_has_reminder(j))p->flags|=DAY_REMINDER;
+  if(v->wide){   /* up to two of the day's events, and how many more */
+   char buf[RP_TEXT];summary(j,mask&~(unsigned)FUN_ALL,buf);{char *sky=strstr(buf,"\n# آسمان");if(sky)*sky=0;}
+   int shown=0,more=0,cy=y+row*CELL+(v->cal==PERSIAN?36:42),cw=CONTENT/7;
+   for(char *line=strtok(buf,"\n");line;line=strtok(NULL,"\n")){if(strncmp(line,"• ",strlen("• ")))continue;
+    const char *t=line+strlen("• ");if(shown==2){more++;continue;}
+    int role=0;for(int i=0;i<MAX_REMINDERS;i++)if(reminders[i].title[0]&&!strcmp(reminders[i].title,t)&&reminder_matches(&reminders[i],j))role=2;
+    if(!role&&(mask&128)&&day_holiday(j)==1&&(j+2)%7!=6&&!shown)role=1;   /* the first event of a holiday is why */
+    Part *ch=add(CHIP,0,box(x+3,cy+shown*18,cw-6,16));snprintf(ch->text,sizeof(ch->text),"%s",t);ch->role=role;shown++;}
+   if(more){char raw[16],fa[32];snprintf(raw,sizeof(raw),"+%d",more);persian_text(raw,fa,sizeof(fa));text(box(x+6,y+row*CELL+8,cw/2-12,14),fa,CAPTION,REGULAR,MUTED,TRAILING);   /* in the corner across from the number */}
+  }
  }
  spare=(6-rows)*CELL;y+=rows*CELL+16;   /* the page is always six weeks tall (spare goes at the end), so the buttons above stay in place from month to month */
  }
@@ -937,7 +947,7 @@ static int memos_body(unsigned mask,int y){
   button(MEMO_SAVE,box(WIDTH-MARGIN-w2,y,w2,40),"ذخیرهٔ تغییرات",PROMINENT);button(MEMO_CANCEL,box(MARGIN,y,w2,40),"انصراف",PLAIN);}
  else button(MEMO_SAVE,box(MARGIN,y,CONTENT,40),"افزودن یادداشت",PROMINENT);
  y+=52;
- if(v->wide){int full=FULL_WIDTH-SIDEBAR_WIDTH;planner_form_end=y;shift_parts(memo_split_first,full-FORM_COLUMN);ui_width=full-FORM_COLUMN;y=memo_split_top+6;}
+ if(v->wide){int full=full_w-SIDEBAR_WIDTH;planner_form_end=y;shift_parts(memo_split_first,full-FORM_COLUMN);ui_width=full-FORM_COLUMN;y=memo_split_top+6;}
  int ids[MAX_MEMOS],n=0;for(int i=0;i<MAX_MEMOS;i++)if(memos[i].text[0])ids[n++]=i;
  section(&y,"یادداشت‌ها");
  if(!n){int top=y;card(box(MARGIN,y,CONTENT,0));int ci=planner.count-1;y+=12;
@@ -1602,9 +1612,9 @@ static int general_page(unsigned mask,int y){
 #endif
  {Part *w=wrapped(MARGIN+INSET,y+4,CONTENT-2*INSET,   /* the shortcuts inside the calendar */
 #ifdef __APPLE__
-  "میانبرها: \u202a⌘\u00a0+\u00a01\u202c تا \u202a⌘\u00a0+\u00a06\u202c تب‌ها، \u202a⌘\u00a0+\u00a0,\u202c تنظیمات، \u202a⌘\u00a0+\u00a0F\u202c جست‌وجو، \u202a⌘\u00a0+\u00a0T\u202c امروز، و \u202a⌘\u00a0+\u00a0N\u202c یادداشت تازه.",
+  "میانبرها: \u202a⌘\u00a0+\u00a01\u202c تا \u202a⌘\u00a0+\u00a06\u202c تب‌ها، \u202a⌘\u00a0+\u00a0,\u202c تنظیمات، \u202a⌘\u00a0+\u00a0F\u202c جست‌وجو، \u202a⌘\u00a0+\u00a0T\u202c امروز، و \u202a⌘\u00a0+\u00a0N\u202c یادداشت تازه. پنجرهٔ کامل با \u202a⌃⌥⇧R\u202c باز می‌شود.",
 #else
-  "میانبرها: Ctrl\u00a0+\u00a01 تا Ctrl\u00a0+\u00a06 تب‌ها، Ctrl\u00a0+\u00a0,\u200e تنظیمات، Ctrl\u00a0+\u00a0F جست‌وجو، Ctrl\u00a0+\u00a0T امروز، و Ctrl\u00a0+\u00a0N یادداشت تازه.",
+  "میانبرها: Ctrl\u00a0+\u00a01 تا Ctrl\u00a0+\u00a06 تب‌ها، Ctrl\u00a0+\u00a0,\u200e تنظیمات، Ctrl\u00a0+\u00a0F جست‌وجو، Ctrl\u00a0+\u00a0T امروز، و Ctrl\u00a0+\u00a0N یادداشت تازه. پنجرهٔ کامل با Ctrl\u00a0+\u00a0Alt\u00a0+\u00a0Shift\u00a0+\u00a0R باز می‌شود.",
 #endif
   CAPTION,MUTED);y+=w->bounds.h+8;}
 #ifdef __APPLE__
@@ -1973,7 +1983,7 @@ static void planner_layout(unsigned mask){
  Planner *v=&planner;v->count=0;v->marquee=false;v->marquee_part=-1;
  if(!v->day)v->day=today();
  if(v->page==ONBOARD)v->wide=0;   /* the first-run setup is the small window's */
- ui_width=v->wide?FULL_WIDTH-SIDEBAR_WIDTH:POPOVER_WIDTH;   /* pages fill the room beside the sidebar */
+ ui_width=v->wide?full_w-SIDEBAR_WIDTH:POPOVER_WIDTH;   /* pages fill the room beside the sidebar */
  toolbar();v->fixed=v->count;
  int y=v->page==ONBOARD?14:v->wide?(v->page<GENERAL?20:60):60,end;
 #ifdef __APPLE__
@@ -2007,7 +2017,7 @@ static void planner_layout(unsigned mask){
 }
  v->height=v->max_height>0&&v->content_height>v->max_height?v->max_height:v->content_height;
  if(v->page==UPCOMING&&month_height&&v->height>month_height&&!v->wide)v->height=month_height;   /* never taller than the calendar */
- if(v->wide){int h=v->max_height>0&&v->max_height<FULL_HEIGHT?v->max_height:FULL_HEIGHT;   /* the full window keeps its size; pages scroll in it */
+ if(v->wide){int h=v->max_height>0&&v->max_height<full_h?v->max_height:full_h;   /* the full window keeps its size; pages scroll in it */
   if(v->content_height<h)v->content_height=h;v->height=h;}
  {int most=v->content_height-v->height;if(v->scroll>most)v->scroll=most;if(v->scroll<0)v->scroll=0;}
  v->focus=-1;
@@ -2054,6 +2064,8 @@ static void paint_part(Canvas *c,Palette p,const Part *a,int hover){
  case FORECAST:paint_forecast(c,b,p,planner.up_start);break;
  case QIBLA:paint_qibla(c,b,p);break;
  case GLYPH:fill(c,b,b.h/2,p.tint);type(c,b,a->text,a->size,a->bold,p.accent,CENTER,false);break;
+ case CHIP:{int bg=a->role==2?p.tint:a->role==1?p.redTint:p.glassThin,fg=a->role==2?p.accent:a->role==1?p.red:p.ink;
+  fill(c,b,4,bg);clip_begin(c,b);type(c,box(b.x+4,b.y,b.w-8,b.h),a->text,CAPTION-1,REGULAR,fg,LEADING,false);clip_end(c);break;}
  case DETAILS:details_quiet=a->flags&1;details_block(c,b.x,b.y,b.w,planner.details,p,true,b.h);details_quiet=false;break;
  case TILE:   /* an app-icon tile: accent square with a white glyph, or a glass square with Doran digits */
   if(a->glyph){fill(c,b,b.w*5/18,p.accent);icon_drawn(c,a->glyph,b.x+b.w/2,b.y+b.h/2,b.w*11/20,p.onAccent,true);}
@@ -2092,7 +2104,7 @@ static void paint_part(Canvas *c,Palette p,const Part *a,int hover){
    type(c,box(cx-18,cy-15,36,22),a->text,BODY,weight,color,CENTER,false);
    type(c,box(cx-18,cy+3,36,16),a->text+strlen(a->text)+1,CAPTION,REGULAR,sub,CENTER,false);
   }else type(c,box(cx-16,cy-16,32,32),a->text,BODY,weight,color,CENTER,false);
-  if(f&DAY_REMINDER)circle(c,cx,b.y+b.h-5,2,p.accent);
+  if((f&DAY_REMINDER)&&b.h<60)circle(c,cx,b.y+b.h-5,2,p.accent);   /* the full window shows the reminder itself */
   break;}
  case BUTTON:if(a->style==99){if(hover)fill(c,a->bounds,6,p.spot);break;}
 {

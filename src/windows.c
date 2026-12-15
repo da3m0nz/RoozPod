@@ -155,6 +155,7 @@ static int save_plan(void){
    DWORD x=(DWORD)planner.widget_x[k],y=(DWORD)planner.widget_y[k];RegSetKeyValueW(HKEY_CURRENT_USER,feed_key,nx,REG_DWORD,&x,sizeof(x));RegSetKeyValueW(HKEY_CURRENT_USER,feed_key,ny,REG_DWORD,&y,sizeof(y));}}
  RegSetKeyValueW(HKEY_CURRENT_USER,feed_key,L"Clocks",REG_DWORD,&clocks,sizeof(clocks));
  DWORD look=(DWORD)planner.theme;RegSetKeyValueW(HKEY_CURRENT_USER,feed_key,L"Theme",REG_DWORD,&look,sizeof(look));
+ {DWORD size=(DWORD)full_w<<16|(DWORD)full_h;RegSetKeyValueW(HKEY_CURRENT_USER,feed_key,L"FullSize",REG_DWORD,&size,sizeof(size));}   /* the full window's size */
  /* Cities by number, past the 255 the Planner value has room for. */
  DWORD home=(DWORD)planner.city,pray=(DWORD)planner.prayer_city;RegSetKeyValueW(HKEY_CURRENT_USER,feed_key,L"City",REG_DWORD,&home,sizeof(home));
  RegSetKeyValueW(HKEY_CURRENT_USER,feed_key,L"PrayerCity",REG_DWORD,&pray,sizeof(pray));
@@ -179,6 +180,7 @@ static void restore_plan(void){
  planner.login=RegGetValueW(HKEY_CURRENT_USER,runkey,L"RoozPod",RRF_RT_REG_SZ,NULL,NULL,NULL)==ERROR_SUCCESS;
  if(RegGetValueW(HKEY_CURRENT_USER,feed_key,L"Reminders",RRF_RT_REG_BINARY,NULL,reminders,&n)!=ERROR_SUCCESS||n!=sizeof(reminders))memset(reminders,0,sizeof(reminders));
  reminders_loaded();
+ {DWORD size=0,n2=sizeof(size);if(RegGetValueW(HKEY_CURRENT_USER,feed_key,L"FullSize",RRF_RT_REG_DWORD,NULL,&size,&n2)==ERROR_SUCCESS&&size)set_full_size((int)(size>>16),(int)(size&0xffff));}
  {DWORD size=sizeof(memos);if(RegGetValueW(HKEY_CURRENT_USER,feed_key,L"Notes",RRF_RT_REG_BINARY,NULL,memos,&size)!=ERROR_SUCCESS||size!=sizeof(memos))memset(memos,0,sizeof(memos));
   for(int i=0;i<MAX_MEMOS;i++){memos[i].text[MEMO_TEXT-1]=0;memos[i].color&=3;}}
  {DWORD size=sizeof(memo_day);if(RegGetValueW(HKEY_CURRENT_USER,feed_key,L"NoteDays",RRF_RT_REG_BINARY,NULL,memo_day,&size)!=ERROR_SUCCESS||size!=sizeof(memo_day))memset(memo_day,0,sizeof(memo_day));}
@@ -240,7 +242,8 @@ static void open_file(const char *name,const char *utf8){
 static void read_reduce_motion(void){BOOL on=TRUE;if(SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION,0,&on,0))planner.reduce_motion=!on;}
 static void apply_hotkey(void){
  UnregisterHotKey(owner,1);
- if(!planner.no_hotkey)RegisterHotKey(owner,1,MOD_CONTROL|MOD_ALT|0x4000 /* MOD_NOREPEAT */,'R');
+ UnregisterHotKey(owner,2);
+ if(!planner.no_hotkey){RegisterHotKey(owner,1,MOD_CONTROL|MOD_ALT|0x4000 /* MOD_NOREPEAT */,'R');RegisterHotKey(owner,2,MOD_CONTROL|MOD_ALT|MOD_SHIFT|0x4000,'R');}   /* with Shift: the full window */
 }
 /* The common open and save dialogs, loaded when first needed. */
 static bool dialog_open;   /* the board stays open while a dialog has the focus */
@@ -852,6 +855,7 @@ static int anim_dir;          /* 1 opening, -1 closing, 0 idle */
 static DWORD anim_start;
 static int board_x,board_y,slide_x,slide_y;
 static int full_x=-1,full_y=-1;   /* where the full window was left */
+static int sizing;static POINT size_from;static RECT size_rect;   /* the edge being dragged, from where */
 static void place_board(void){
  int width=scale(board_width()),height=scale(planner.height);
  if(trans_bits){float e=transition_ease();height=(int)(trans_from_height+(height-trans_from_height)*e);}
@@ -1033,6 +1037,8 @@ static LRESULT CALLBACK board_proc(HWND w,UINT msg,WPARAM wp,LPARAM lp){
  case WM_PAINT:{PAINTSTRUCT ps;HDC dc=BeginPaint(w,&ps);paint_window(w,dc);EndPaint(w,&ps);return 0;}
  case WM_NCHITTEST:if(planner.wide){   /* the full window moves by its sidebar, and by the strip along its top */
   POINT pt={GET_X_LPARAM(lp),GET_Y_LPARAM(lp)};ScreenToClient(w,&pt);int x=unscale(pt.x),y=unscale(pt.y);
+  {RECT rc;GetClientRect(w,&rc);int e=scale(6),l=pt.x<e,r=pt.x>=rc.right-e,t=pt.y<e,b=pt.y>=rc.bottom-e;   /* its edges resize it */
+   if(t&&l)return HTTOPLEFT;if(t&&r)return HTTOPRIGHT;if(b&&l)return HTBOTTOMLEFT;if(b&&r)return HTBOTTOMRIGHT;if(l)return HTLEFT;if(r)return HTRIGHT;if(t)return HTTOP;if(b)return HTBOTTOM;}
   if((x>=WIDTH||y<12)&&planner_hit(x,y)<0)return HTCAPTION;}
   break;
  case WM_ACTIVATE:
@@ -1061,7 +1067,20 @@ static LRESULT CALLBACK board_proc(HWND w,UINT msg,WPARAM wp,LPARAM lp){
    if(done){KillTimer(w,1);anim_dir=0;place_board();}
   }
   return 0;
+ case WM_NCLBUTTONDOWN:if(planner.wide&&wp>=HTLEFT&&wp<=HTBOTTOMRIGHT){   /* resizing, by hand: the board has no frame for Windows to size */
+  sizing=(int)wp;GetCursorPos(&size_from);GetWindowRect(w,&size_rect);SetCapture(w);return 0;}
+  break;
+ case WM_CAPTURECHANGED:sizing=0;break;
  case WM_MOUSEMOVE:{
+  if(sizing){POINT c;GetCursorPos(&c);int dx=c.x-size_from.x,dy=c.y-size_from.y;RECT r=size_rect;
+   bool left=sizing==HTLEFT||sizing==HTTOPLEFT||sizing==HTBOTTOMLEFT,right=sizing==HTRIGHT||sizing==HTTOPRIGHT||sizing==HTBOTTOMRIGHT;
+   bool top=sizing==HTTOP||sizing==HTTOPLEFT||sizing==HTTOPRIGHT,bottom=sizing==HTBOTTOM||sizing==HTBOTTOMLEFT||sizing==HTBOTTOMRIGHT;
+   if(left)r.left+=dx;if(right)r.right+=dx;if(top)r.top+=dy;if(bottom)r.bottom+=dy;
+   int mw=scale(MIN_FULL_WIDTH),mh=scale(MIN_FULL_HEIGHT),mx=scale(planner.max_height>0?planner.max_height:4000);
+   if(r.right-r.left<mw){if(left)r.left=r.right-mw;else r.right=r.left+mw;}
+   if(r.bottom-r.top<mh){if(top)r.top=r.bottom-mh;else r.bottom=r.top+mh;}
+   if(r.bottom-r.top>mx){if(top)r.top=r.bottom-mx;else r.bottom=r.top+mx;}
+   set_full_size(unscale(r.right-r.left),unscale(r.bottom-r.top));full_x=r.left;full_y=r.top;board_layout();UpdateWindow(w);return 0;}
   track_mouse(w,lp);
   /* Dragging a date column: the faster the drag, the more it rolls. */
   if((wp&MK_LBUTTON)&&pressed_part>=0&&pressed_part<planner.count&&planner.parts[pressed_part].kind==WHEEL){
@@ -1089,6 +1108,7 @@ static LRESULT CALLBACK board_proc(HWND w,UINT msg,WPARAM wp,LPARAM lp){
   drag_active=false;drag_from=y;if(pressed_part>=0&&planner.parts[pressed_part].kind==WHEEL)SetCapture(w);
   return 0;}
  case WM_LBUTTONUP:{
+  if(sizing){sizing=0;ReleaseCapture();save_plan();return 0;}
   if(GetCapture()==w)ReleaseCapture();
   int hit=planner_hit(unscale(GET_X_LPARAM(lp)),unscale(GET_Y_LPARAM(lp)));
   if(drag_active){drag_active=false;pressed_part=-1;return 0;}   /* a drag, not a click */
@@ -1369,7 +1389,9 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM wp,LPARAM lp){
   else if(wp==1){if(body&&air_arrived(body)){refresh(1);if(IsWindowVisible(board))board_layout();}else if(!body)air_failed();}
   else if(body&&history_arrived(history_asked,body)&&IsWindowVisible(board))board_layout();
   free(body);return 0;}
- case WM_HOTKEY:if(IsWindowVisible(board)&&anim_dir>=0)hide_board();else open_board(home_page());return 0;
+ case WM_HOTKEY:
+  if(wp==2){if(!planner.onboarded)open_board(home_page());else if(planner.wide&&IsWindowVisible(board)&&anim_dir>=0)hide_board();else if(planner.wide){ShowWindow(board,SW_RESTORE);SetForegroundWindow(board);}else full_window(1);return 0;}   /* Ctrl+Alt+Shift+R: the full window */
+  if(IsWindowVisible(board)&&anim_dir>=0)hide_board();else open_board(home_page());return 0;
  case WM_APP+3:{char *body=(char*)lp;if(release_checked(body))announce_update(desktop);free(body);if(IsWindowVisible(board))board_layout();return 0;}
  case WM_APP+5:planner.update_progress=(int)wp;if(IsWindowVisible(board))board_layout();return 0;
  case WM_APP+6:{wchar_t *path=(wchar_t*)lp;

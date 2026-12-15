@@ -182,14 +182,19 @@ extern OSStatus RegisterEventHotKey(UInt32,UInt32,EventHotKeyID,EventTargetRef,U
 extern OSStatus UnregisterEventHotKey(EventHotKeyRef);
 extern EventTargetRef GetApplicationEventTarget(void);
 extern OSStatus InstallEventHandler(EventTargetRef,EventHandlerUPP,unsigned long,const EventTypeSpec*,void*,EventHandlerRef*);
+extern OSStatus GetEventParameter(EventRef,UInt32,UInt32,UInt32*,unsigned long,unsigned long*,void*);
 static OSStatus hotkey_pressed(EventHandlerCallRef h,EventRef e,void *u){
- (void)h;(void)e;(void)u;dispatch_async(dispatch_get_main_queue(),^{[(id)NSApp.delegate performSelector:NSSelectorFromString(@"toggleBoard")];});return noErr;
+ (void)h;(void)u;EventHotKeyID key={0,1};GetEventParameter(e,'----','hkid',NULL,sizeof(key),NULL,&key);
+ NSString *what=key.id==2?@"toggleFull":@"toggleBoard";   /* with Shift: the full window */
+ dispatch_async(dispatch_get_main_queue(),^{[(id)NSApp.delegate performSelector:NSSelectorFromString(what)];});return noErr;
 }
 static void apply_hotkey(void){
- static EventHotKeyRef ref;static bool installed;
+ static EventHotKeyRef ref,full;static bool installed;
  if(!installed){EventTypeSpec t={'keyb',5 /* kEventHotKeyPressed */};InstallEventHandler(GetApplicationEventTarget(),hotkey_pressed,1,&t,NULL,NULL);installed=true;}
  if(ref){UnregisterEventHotKey(ref);ref=NULL;}
- if(!planner.no_hotkey)RegisterEventHotKey(15 /* R */,0x1000|0x0800 /* control, option */,(EventHotKeyID){'RzPd',1},GetApplicationEventTarget(),0,&ref);
+ if(full){UnregisterEventHotKey(full);full=NULL;}
+ if(!planner.no_hotkey){RegisterEventHotKey(15 /* R */,0x1000|0x0800 /* control, option */,(EventHotKeyID){'RzPd',1},GetApplicationEventTarget(),0,&ref);
+  RegisterEventHotKey(15,0x1000|0x0800|0x0200 /* and shift */,(EventHotKeyID){'RzPd',2},GetApplicationEventTarget(),0,&full);}
 }
 /* Open and save panels for the reminder backup. */
 static int export_text(const char *utf8){
@@ -524,6 +529,7 @@ static BOOL is_dark(NSAppearance *a){return [[a bestMatchFromAppearancesWithName
 @public
  NSStatusItem *item;NSPanel *hover;NSPopover *popover;Board *board;NSMenu *menu;
  NSWindow *fullWindow;   /* the full window, holding the same board when open */
+ BOOL resizing;          /* the full window is being laid out for its new size */
  NSView *fields[MAC_FIELDS];int fieldPage;
  unsigned mask;int lastDay;BOOL lastDark,menuOpen;char snapshot[RP_TEXT];NSMenuItem *todayItem;
 }
@@ -823,15 +829,29 @@ static void set_mask(unsigned value){
  if(planner.page==ONBOARD||planner.wide)return;
  popover.animates=NO;[popover close];popover.animates=YES;[self hideHover];   /* at once: its board moves to the window */
  if(!fullWindow){
-  fullWindow=[[NSWindow alloc] initWithContentRect:NSMakeRect(0,0,FULL_WIDTH,FULL_HEIGHT) styleMask:NSWindowStyleMaskTitled|NSWindowStyleMaskClosable|NSWindowStyleMaskMiniaturizable|NSWindowStyleMaskFullSizeContentView backing:NSBackingStoreBuffered defer:NO];
+  fullWindow=[[NSWindow alloc] initWithContentRect:NSMakeRect(0,0,FULL_WIDTH,FULL_HEIGHT) styleMask:NSWindowStyleMaskTitled|NSWindowStyleMaskClosable|NSWindowStyleMaskMiniaturizable|NSWindowStyleMaskResizable|NSWindowStyleMaskFullSizeContentView backing:NSBackingStoreBuffered defer:NO];
   fullWindow.titlebarAppearsTransparent=YES;fullWindow.titleVisibility=NSWindowTitleHidden;fullWindow.title=@"روزپاد";fullWindow.releasedWhenClosed=NO;fullWindow.delegate=self;
+  fullWindow.contentMinSize=NSMakeSize(MIN_FULL_WIDTH,MIN_FULL_HEIGHT);
   [fullWindow center];[fullWindow setFrameAutosaveName:@"RoozPodFull"];}
+ {NSSize size=[fullWindow contentRectForFrameRect:fullWindow.frame].size;set_full_size((int)size.width,(int)size.height);}   /* the size it was left at */
  planner.wide=1;fieldPage=-1;
  planner.max_height=(int)(fullWindow.screen?:NSScreen.mainScreen).visibleFrame.size.height-40;
  fullWindow.contentView=board;board.hover=-1;
  [self layoutBoard];
  [NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
  [fullWindow makeKeyAndOrderFront:nil];[NSApp activateIgnoringOtherApps:YES];[fullWindow makeFirstResponder:board];[self focusFirstField];
+}
+-(void)windowDidResize:(NSNotification*)n{   /* dragging its edges: the pages fill the new size */
+ if(n.object!=fullWindow||!planner.wide||resizing)return;
+ NSSize size=[fullWindow contentRectForFrameRect:fullWindow.frame].size;
+ if((int)size.width==full_w&&(int)size.height==full_h)return;
+ set_full_size((int)size.width,(int)size.height);resizing=YES;[self layoutBoard];resizing=NO;
+}
+-(void)toggleFull{   /* Control-Option-Shift-R */
+ if(!planner.onboarded){[self openBoard:ONBOARD];return;}
+ if(planner.wide&&fullWindow.visible&&fullWindow.keyWindow){[self closeBoard];return;}
+ if(planner.wide){[fullWindow makeKeyAndOrderFront:nil];[NSApp activateIgnoringOtherApps:YES];return;}
+ [self enterFull];
 }
 -(void)windowWillClose:(NSNotification*)n{
  if(n.object!=fullWindow)return;

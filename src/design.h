@@ -19,7 +19,9 @@
 
 /* The width pages are laid out in: the small window's, or in the full window the room beside its sidebar.
    The small window is wide enough for the six tabs, the gear and – with room around each. */
-enum { POPOVER_WIDTH=472, FULL_WIDTH=960, FULL_HEIGHT=640, SIDEBAR_WIDTH=208 };
+enum { POPOVER_WIDTH=472, FULL_WIDTH=1120, FULL_HEIGHT=700, MIN_FULL_WIDTH=960, MIN_FULL_HEIGHT=600, SIDEBAR_WIDTH=208 };   /* the full window's size when first opened, and the smallest it can be dragged to */
+static int full_w=FULL_WIDTH,full_h=FULL_HEIGHT;   /* the full window's size now (it can be resized) */
+static void set_full_size(int w,int h){full_w=w<MIN_FULL_WIDTH?MIN_FULL_WIDTH:w;full_h=h<MIN_FULL_HEIGHT?MIN_FULL_HEIGHT:h;}
 static int ui_width=POPOVER_WIDTH;
 #define WIDTH ui_width
 #define CONTENT (ui_width-2*MARGIN)
