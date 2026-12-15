@@ -20,7 +20,8 @@ typedef struct {
  void (*fetch_weather)(void);              /* ask for the forecast (weather_request), then weather_arrived() */
  void (*open_file)(const char *name,const char *utf8);
  void (*sync)(int what);                   /* reminders and notes through a cloud folder: 0 turned on or off, 1 choose the folder */   /* write a temporary file and open it with its app (an .ics in the calendar) */
- bool (*paste)(char *out,size_t n);        /* the text on the clipboard, as UTF-8 (the tools change it and copy it back) */
+ bool (*paste)(char *out,size_t n);
+ void (*full)(int on);                     /* the full window (1) or the small one (0) */        /* the text on the clipboard, as UTF-8 (the tools change it and copy it back) */
 } Platform;
 
 static void feedback(const char *s){snprintf(planner.feedback,sizeof(planner.feedback),"%s",s);}
@@ -325,6 +326,7 @@ static void planner_action(Platform p,int id,unsigned mask){
  else if(id==TODAY_NOTE)v->note_day=today();
  else if((id>=WHEEL_FIRST&&id<WHEEL_FIRST+9)||time_wheel(id))wheel_roll(id,1);   /* Space or Return on a column */
  else if(id>=MODE_FIRST&&id<MODE_FIRST+3){v->diff_mode=id-MODE_FIRST;if(v->diff_mode&&!v->conv_day2)v->conv_day2=today();}
+ else if(id==OPEN_FULL){if(p.full)p.full(1);}
  else if(id>=MODE2_FIRST&&id<MODE2_FIRST+8){v->diff_mode=id<MODE2_FIRST+5?tool_row1[id-MODE2_FIRST]:tool_row2[id-MODE2_FIRST-5];if(v->diff_mode&&!v->conv_day2)v->conv_day2=today();
   if(v->diff_mode==5&&!v->loan_rate&&v->loan_kind==0)v->loan_rate=23;}
  else if(id>=SHIFT_DIR_FIRST&&id<SHIFT_DIR_FIRST+2)v->shift_back=id-SHIFT_DIR_FIRST;

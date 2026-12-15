@@ -99,7 +99,7 @@ int main(int argc,char **argv){
   if(getenv("RP_CLOCKS"))sscanf(getenv("RP_CLOCKS"),"%d,%d",&planner.clock2,&planner.clock3);
   char snap[RP_TEXT];day_snapshot(mask,snap);
   FILE *log=c.log;c.log=NULL;h=hover_page(&c,snap,p,false);c.log=log;
-  c.r.w=WIDTH*2;c.r.h=h*2;c.r.px=calloc((size_t)c.r.w*c.r.h,4);hover_page(&c,snap,p,true);
+  c.r.w=POPOVER_WIDTH*2;c.r.h=h*2;c.r.px=calloc((size_t)c.r.w*c.r.h,4);hover_page(&c,snap,p,true);
  }else{
   static const char *names[]={"month","upcoming","search","notes","memos","convert","general","calendars","events","feeds","prayer","cities","fun","onboard","themes"};
   int pg=MONTH;for(int i=0;i<PAGE_COUNT;i++)if(!strcmp(page,names[i]))pg=i;
@@ -114,6 +114,7 @@ int main(int argc,char **argv){
   if(getenv("RP_DIFF")){planner.diff_mode=1;planner.conv_day=start-atoi(getenv("RP_DIFF"));planner.conv_day2=start;}
   if(getenv("RP_AGE")){planner.diff_mode=2;planner.birth_day=start-atoi(getenv("RP_AGE"));}
   if(getenv("RP_STEP"))planner.onboard_step=atoi(getenv("RP_STEP"));
+  if(getenv("RP_WIDE"))planner.wide=1;   /* the full window */
   if(getenv("RP_WORLD"))planner.diff_mode=3;   /* the converter's world time */
   if(getenv("RP_TOOL")){planner.diff_mode=atoi(getenv("RP_TOOL"));planner.loan_rate=23;planner.loan_months=12;   /* a tool, with something typed */
    snprintf(draft_loan,sizeof(draft_loan),"100000000");snprintf(draft_check,sizeof(draft_check),"6219861034529007");}
@@ -128,7 +129,7 @@ int main(int argc,char **argv){
   if(pg==NOTES)snprintf(draft_title,sizeof(draft_title),"قرار دندان‌پزشکی");
   if(pg==UPCOMING){int keep=planner.page;planner.page=MONTH;planner_layout(mask);planner.page=keep;}   /* as in the app: «پیش رو» takes the calendar's height */
   FILE *log=c.log;c.log=NULL;planner_layout(mask);c.log=log;
-  c.r.w=WIDTH*2;c.r.h=planner.height*2;c.r.px=calloc((size_t)c.r.w*c.r.h,4);
+  c.r.w=board_width()*2;c.r.h=planner.height*2;c.r.px=calloc((size_t)c.r.w*c.r.h,4);
   if(getenv("RP_TIME"))planner.now_ms=atol(getenv("RP_TIME"));   /* moment of the moving backdrop, in ms */
   if(getenv("RP_STILL"))planner.still=1;
   /* RP_MOTION=frames,ms: the backdrop alone at one point per pixel, frame after frame, as raw RGB in <prefix>.rgb */

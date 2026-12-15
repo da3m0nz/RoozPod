@@ -441,7 +441,8 @@ static void fetch_air(void){   /* after the forecast: the air quality */
 }
 static void format_memo(int kind);
 static void check_update_now(void);static void install_update(void);
-static Platform desktop={save_plan,startup,clipboard_text,notify_user,set_mask,save_feeds,open_url,quit_app,apply_hotkey,export_text,import_text,fetch_fun,sync_stickies,format_memo,check_update_now,install_update,sync_widget,fetch_weather,open_file,sync_now,paste_text};
+static void full_window(int on);
+static Platform desktop={save_plan,startup,clipboard_text,notify_user,set_mask,save_feeds,open_url,quit_app,apply_hotkey,export_text,import_text,fetch_fun,sync_stickies,format_memo,check_update_now,install_update,sync_widget,fetch_weather,open_file,sync_now,paste_text,full_window};
 
 /* ---------- painting ---------- */
 /* Text fields cannot be translucent, so they paint their background with a
@@ -454,7 +455,7 @@ static void paint_window(HWND w,HDC target);
 static bool needs_field_brush(void);
 static void refresh_field_brush(HDC target){
  /* The whole page at its final size, even while the window is still easing to it. */
- RECT rc={0,0,scale(WIDTH),scale(planner.height)};if(rc.right<=0||rc.bottom<=0)return;
+ RECT rc={0,0,scale(board_width()),scale(planner.height)};if(rc.right<=0||rc.bottom<=0)return;
  BITMAPINFO info={0};info.bmiHeader.biSize=sizeof(BITMAPINFOHEADER);info.bmiHeader.biWidth=rc.right;info.bmiHeader.biHeight=-rc.bottom;
  info.bmiHeader.biPlanes=1;info.bmiHeader.biBitCount=32;info.bmiHeader.biCompression=BI_RGB;
  void *bits=NULL;HBITMAP bmp=CreateDIBSection(target,&info,DIB_RGB_COLORS,&bits,NULL,0);if(!bmp)return;
@@ -850,15 +851,20 @@ enum { OPEN_MS=200, CLOSE_MS=140, SLIDE=14 };
 static int anim_dir;          /* 1 opening, -1 closing, 0 idle */
 static DWORD anim_start;
 static int board_x,board_y,slide_x,slide_y;
+static int full_x=-1,full_y=-1;   /* where the full window was left */
 static void place_board(void){
- int width=scale(WIDTH),height=scale(planner.height);
+ int width=scale(board_width()),height=scale(planner.height);
  if(trans_bits){float e=transition_ease();height=(int)(trans_from_height+(height-trans_from_height)*e);}
- anchored(width,height,&board_x,&board_y,&slide_x,&slide_y);
+ if(planner.wide){   /* the full window: where it was left, or centred on the screen of the tray icon; it fades, without sliding */
+  HMONITOR mon=MonitorFromRect(&anchor,MONITOR_DEFAULTTONEAREST);MONITORINFO mi={.cbSize=sizeof(mi)};GetMonitorInfoW(mon,&mi);
+  if(full_x<0){full_x=(mi.rcWork.left+mi.rcWork.right-width)/2;full_y=(mi.rcWork.top+mi.rcWork.bottom-height)/2;}
+  board_x=full_x;board_y=full_y;slide_x=slide_y=0;
+ }else anchored(width,height,&board_x,&board_y,&slide_x,&slide_y);
  float t=1;
  if(anim_dir){t=(GetTickCount()-anim_start)/(float)(anim_dir>0?OPEN_MS:CLOSE_MS);if(t>1)t=1;if(anim_dir<0)t=1-t;}
  float ease=1-(1-t)*(1-t)*(1-t);
  int off=(int)((1-ease)*scale(SLIDE));
- SetWindowPos(board,HWND_TOPMOST,board_x-slide_x*off,board_y-slide_y*off,width,height,SWP_NOACTIVATE);
+ SetWindowPos(board,planner.wide?HWND_NOTOPMOST:HWND_TOPMOST,board_x-slide_x*off,board_y-slide_y*off,width,height,SWP_NOACTIVATE);
  SetLayeredWindowAttributes(board,0,(BYTE)(opacity_step(planner.board_alpha)*ease),LWA_ALPHA);
  round_corners(board,width,height);
 }
@@ -966,7 +972,7 @@ static void perform(int id){
  if(changed&&trans_bits){
   /* Forward (a tab further left, a deeper page, the next step) enters from the left, as the interface reads right to left. */
   trans_dir=planner.page>page||(planner.page==page&&planner.onboard_step>step)?1:-1;
-  next_w=scale(WIDTH);next_h=scale(planner.height);trans_next=render_board(next_w,next_h);
+  next_w=scale(board_width());next_h=scale(planner.height);trans_next=render_board(next_w,next_h);
   if(!trans_next)end_transition();else{trans_start=GetTickCount();SetTimer(board,2,10,NULL);}
  }
  if(planner.page!=page){
@@ -975,6 +981,22 @@ static void perform(int id){
  }
 }
 static void hidepop(void);
+/* The full window: the same board, larger, as an ordinary window (in the taskbar and Alt+Tab, not above the others). */
+static void board_style(bool full){
+ LONG_PTR ex=GetWindowLongPtrW(board,GWL_EXSTYLE);
+ ex=full?(ex&~(WS_EX_TOOLWINDOW|WS_EX_TOPMOST))|WS_EX_APPWINDOW:(ex&~WS_EX_APPWINDOW)|WS_EX_TOOLWINDOW|WS_EX_TOPMOST;
+ SetWindowLongPtrW(board,GWL_EXSTYLE,ex);
+}
+static void full_window(int on){
+ if(on&&planner.page==ONBOARD)return;
+ bool was=IsWindowVisible(board);if(was&&!planner.wide)ShowWindow(board,SW_HIDE);   /* the small window gives way */
+ planner.wide=on?1:0;board_style(on);field_page=-1;anim_dir=0;
+ if(!on)return;
+ update_anchor();hidepop();planner.mouse_x=planner.mouse_y=-1;
+ anim_dir=1;anim_start=GetTickCount();board_layout();ShowWindow(board,SW_SHOW);SetForegroundWindow(board);SetTimer(board,1,10,NULL);
+ for(int i=0;i<FIELD_COUNT;i++)if(fields[i]){SetFocus(fields[i]);return;}
+ SetFocus(board);
+}
 static void open_board(int page){
  bool visible=IsWindowVisible(board)&&anim_dir>=0;
  if(page!=planner.page)open_page(page);   /* the same page as before keeps what was on it */
@@ -1007,9 +1029,13 @@ static LRESULT CALLBACK board_proc(HWND w,UINT msg,WPARAM wp,LPARAM lp){
  switch(msg){
  case WM_ERASEBKGND:return 1;
  case WM_PAINT:{PAINTSTRUCT ps;HDC dc=BeginPaint(w,&ps);paint_window(w,dc);EndPaint(w,&ps);return 0;}
+ case WM_NCHITTEST:if(planner.wide){   /* the full window moves by its sidebar, and by the strip along its top */
+  POINT pt={GET_X_LPARAM(lp),GET_Y_LPARAM(lp)};ScreenToClient(w,&pt);int x=unscale(pt.x),y=unscale(pt.y);
+  if((x>=WIDTH||y<12)&&planner_hit(x,y)<0)return HTCAPTION;}
+  break;
  case WM_ACTIVATE:
   /* A click elsewhere: closes the calendar if asked to; otherwise it stays, and closes itself after 90 seconds away. */
-  if(LOWORD(wp)==WA_INACTIVE&&!dialog_open){if(planner.close_outside)hide_board();else SetTimer(w,12,90000,NULL);}
+  if(LOWORD(wp)==WA_INACTIVE&&!dialog_open&&!planner.wide){if(planner.close_outside)hide_board();else SetTimer(w,12,90000,NULL);}   /* the full window stays, like any window */
   else if(LOWORD(wp)!=WA_INACTIVE)KillTimer(w,12);
   return 0;
  case WM_TIMER:
@@ -1026,7 +1052,9 @@ static LRESULT CALLBACK board_proc(HWND w,UINT msg,WPARAM wp,LPARAM lp){
   }
   if(wp==1){
    DWORD length=anim_dir>0?OPEN_MS:CLOSE_MS;bool done=GetTickCount()-anim_start>=length;
-   if(done&&anim_dir<0){KillTimer(w,1);anim_dir=0;ShowWindow(w,SW_HIDE);SetLayeredWindowAttributes(w,0,255,LWA_ALPHA);return 0;}
+   if(done&&anim_dir<0){KillTimer(w,1);anim_dir=0;ShowWindow(w,SW_HIDE);SetLayeredWindowAttributes(w,0,255,LWA_ALPHA);
+    if(planner.wide){RECT r;GetWindowRect(w,&r);full_x=r.left;full_y=r.top;planner.wide=0;board_style(false);field_page=-1;}   /* closed: the tray icon opens the small one again */
+    return 0;}
    place_board();
    if(done){KillTimer(w,1);anim_dir=0;place_board();}
   }
@@ -1287,7 +1315,7 @@ static void trayadd(void){
 static char menu_today[160];
 static struct {int id;const char *label;} menu_items[]={
  {20,menu_today},{0,NULL},
- {1,"تقویم"},{4,"پیش رو"},{5,"یادآور تازه"},{2,"تبدیل تاریخ"},{6,"جست‌وجو"},{0,NULL},
+ {11,"پنجرهٔ کامل"},{1,"تقویم"},{4,"پیش رو"},{5,"یادآور تازه"},{2,"ابزار"},{6,"جست‌وجو"},{0,NULL},
  {7,"کپی تاریخ امروز"},{8,"کپی تاریخ عددی امروز"},{0,NULL},
  {3,"تنظیمات"},{10,"دریافت نسخهٔ تازه"},{0,NULL},{9,"خروج از روزپاد"}};
 enum { MENU_ITEMS=sizeof(menu_items)/sizeof(menu_items[0]) };
@@ -1307,6 +1335,7 @@ static void context_menu(void){
  if(cmd==9)DestroyWindow(owner);
  else if(cmd==7||cmd==8){char text[200];date_label(PERSIAN,today(),cmd==8,text,sizeof(text));clipboard_text(text);}
  else if(cmd==10)open_url(releases_url);
+ else if(cmd==11){if(!planner.onboarded)open_board(ONBOARD);else{if(planner.page==ONBOARD)open_page(MONTH);full_window(1);}}   /* the full window */
  else if(cmd&&cmd!=20)open_board(!planner.onboarded?ONBOARD:cmd==1?MONTH:cmd==4?UPCOMING:cmd==5?NOTES:cmd==2?CONVERT:cmd==6?SEARCH:GENERAL);
 }
 static void measure_menu_item(MEASUREITEMSTRUCT *m){
