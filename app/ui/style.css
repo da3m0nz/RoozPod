@@ -1,0 +1,162 @@
+/* RoozPod 2. Colours come from the season (app.js sets the variables), as in RoozPod 1:
+   a warm paper base, two soft colour fields behind it, flat cards, Doran for headings
+   and Vazirmatn for everything else. */
+@font-face { font-family: Vazirmatn; src: url(assets/fonts/Vazirmatn.ttf); font-weight: 100 900; }
+@font-face { font-family: Doran; src: url(assets/fonts/Doran-Bold.ttf); font-weight: 700; }
+
+:root {
+  --radius: 16px;
+  --radius-small: 10px;
+  --body: 15px;
+  --footnote: 13.5px;
+  --caption: 12.5px;
+  font-family: Vazirmatn, system-ui, sans-serif;
+  font-size: var(--body);
+  color: var(--ink);
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: default;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: var(--paper); }
+body.board { height: auto; }
+button { font: inherit; color: inherit; border: 0; background: none; padding: 0; cursor: default; }
+button:focus-visible, [tabindex]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.heading { font-family: Doran, Vazirmatn, serif; font-weight: 700; }
+.muted { color: var(--muted); }
+.faint { color: var(--faint); }
+.red { color: var(--red); }
+
+/* the colour fields behind everything, under a paper veil */
+#backdrop { position: fixed; inset: 0; z-index: -1; overflow: hidden; }
+#backdrop i { position: absolute; width: 80vmax; height: 80vmax; border-radius: 50%; filter: blur(90px); opacity: var(--field-alpha); }
+#backdrop i:first-child { background: var(--field1); top: -40vmax; right: -30vmax; }
+#backdrop i:last-child { background: var(--field2); bottom: -45vmax; left: -30vmax; }
+body.full #backdrop::after { content: ""; position: absolute; inset: 0; background: var(--veil); }
+
+/* icons: Fluent SVGs used as masks, so they take the text colour */
+.icon { display: inline-block; width: 20px; height: 20px; flex: none; background: currentColor;
+  -webkit-mask: var(--src) center / contain no-repeat; mask: var(--src) center / contain no-repeat; }
+
+/* ---------- controls ---------- */
+.btn { height: 32px; padding: 0 14px; border-radius: var(--radius-small); background: var(--control); border: 1px solid var(--edge);
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px; white-space: nowrap; transition: background .15s; }
+.btn:hover { background: var(--control-hover); }
+.btn:active { transform: translateY(.5px); }
+.btn.prominent { background: var(--accent); color: var(--on-accent); border-color: transparent; font-weight: 700; }
+.btn.prominent:hover { filter: brightness(1.06); }
+.btn.round { width: 32px; padding: 0; border-radius: 50%; }
+.btn.plain-icon { width: 32px; padding: 0; border: 0; background: transparent; border-radius: 8px; }
+.btn.plain-icon:hover { background: var(--control); }
+
+.segment { display: inline-flex; padding: 2px; border-radius: 9px; background: var(--control); border: 1px solid var(--edge); }
+.segment button { height: 24px; padding: 0 16px; border-radius: 7px; color: var(--muted); font-size: var(--footnote); }
+.segment button.on { background: var(--raised); color: var(--ink); font-weight: 700; box-shadow: 0 1px 2px rgb(0 0 0 / .08); }
+
+.card { background: var(--card); border: 1px solid var(--edge); border-radius: var(--radius); }
+.rule { height: 1px; background: var(--edge); margin: 0; border: 0; }
+
+/* ---------- month grid ---------- */
+.weekdays, .grid { display: grid; grid-template-columns: repeat(7, 1fr); }
+.weekdays span { text-align: center; font-size: var(--caption); color: var(--muted); padding: 0 0 6px; }
+.weekdays span:last-child { color: var(--red); }
+
+.day { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+.day .n { width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; font-size: 16px; transition: background .15s; }
+.day:hover .n { background: var(--control); }
+.day.holiday .n { color: var(--red); }
+.day.today .n { background: var(--tint); color: var(--accent); font-weight: 800; }
+.day.selected .n { background: var(--ink); color: var(--paper); font-weight: 700; }
+.day .dot { position: absolute; bottom: 3px; width: 4px; height: 4px; border-radius: 50%; background: var(--accent); }
+.day .alt { position: absolute; bottom: 0; font-size: 10px; color: var(--faint); }
+
+/* ---------- the day card ---------- */
+.daycard { padding: 18px 22px; }
+.daycard .top { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.daycard h2 { margin: 0; font-size: 23px; line-height: 1.4; }
+.daycard .rel { font-size: var(--caption); color: var(--muted); }
+.daycard .rel.now { color: var(--accent); background: var(--tint); padding: 1px 10px; border-radius: 99px; font-weight: 700; }
+.daycard .dates { margin-top: 2px; color: var(--muted); font-size: var(--footnote); }
+.daycard .rule { margin: 14px -22px 10px 0; }
+.group h3 { margin: 12px 0 4px; font-size: var(--footnote); color: var(--muted); font-weight: 700; }
+.group ul { list-style: none; margin: 0; padding: 0; }
+.group li { position: relative; padding: 3px 18px 3px 0; line-height: 1.6; }
+.group li::before { content: ""; position: absolute; right: 2px; top: 13px; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
+.group li.moon::before { display: none; }
+.group li.moon svg { position: absolute; right: -2px; top: 6px; }
+.empty { color: var(--muted); font-size: var(--footnote); margin-top: 10px; }
+
+/* ---------- the small window ---------- */
+body.board #app { padding: 14px 16px 16px; }
+.board-top { display: flex; align-items: center; justify-content: space-between; height: 32px; }
+.board-top .clock { font-weight: 700; font-size: var(--footnote); }
+.board-top .tools { display: flex; gap: 6px; }
+.board-title { font-size: 30px; margin: 6px 0 8px; line-height: 1.3; }
+.nav3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.nav3 .btn { height: 34px; }
+.board .views { display: flex; justify-content: center; margin: 12px 0 10px; }
+.board .grid .day { height: 40px; }
+.board .daycard { margin-top: 14px; }
+
+/* ---------- the full window ---------- */
+body.full #app { display: grid; grid-template-columns: 208px 1fr; height: 100%; }
+.sidebar { grid-column: 1; grid-row: 1; order: 0; border-left: 1px solid var(--edge); background: var(--sidebar);
+  display: flex; flex-direction: column; padding: 16px 12px 14px; }
+.sidebar .brand { display: flex; align-items: center; justify-content: space-between; padding: 0 8px 18px; }
+.sidebar .brand .heading { font-size: 24px; }
+.side-row { display: flex; align-items: center; gap: 10px; height: 38px; padding: 0 12px; border-radius: 9px; width: 100%; text-align: right; }
+.side-row:hover { background: var(--control); }
+.side-row.on { background: var(--control-hover); font-weight: 700; }
+.side-row.on .icon { color: var(--accent); }
+.side-row.soon { color: var(--faint); }
+.sidebar .grow { flex: 1; }
+.today-card { padding: 12px 14px; margin: 0 0 10px; }
+.today-card .k { font-size: var(--caption); color: var(--muted); }
+.today-card .v { font-weight: 700; }
+
+.main { grid-column: 2; display: grid; grid-template-columns: 1fr 380px; gap: 24px; padding: 20px 24px 20px 24px; min-width: 0; min-height: 0; }
+.month { grid-column: 1; grid-row: 1; display: flex; flex-direction: column; min-height: 0; }
+.dayside { grid-column: 2; grid-row: 1; overflow: auto; min-height: 0; padding-left: 2px; }
+.dayside::-webkit-scrollbar { width: 0; }
+.month-head { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; }
+.month-head .heading { font-size: 30px; line-height: 1.2; }
+.month-head .sub { font-size: var(--caption); color: var(--muted); white-space: nowrap; }
+.month-head .spacer { flex: 1; }
+.month-head .arrows { display: flex; gap: 6px; }
+
+.full .weekdays span { text-align: right; padding: 0 10px 8px; }
+.full .grid { flex: 1; border-top: 1px solid var(--edge); grid-auto-rows: 1fr; min-height: 0; }
+.full .day { align-items: stretch; justify-content: flex-start; padding: 6px 6px 4px; border-bottom: 1px solid var(--edge); border-left: 1px solid var(--edge); min-height: 0; overflow: hidden; }
+.full .day:nth-child(7n) { border-left: 0; }
+.full .day.fri { background: var(--friday); }
+.full .day .n { width: 30px; height: 30px; font-size: 15px; margin: 0 0 2px; align-self: flex-start; }
+.full .day:hover { background: var(--hover-cell); }
+.full .day:hover .n { background: none; }
+.full .day.today .n, .full .day.today:hover .n { background: var(--accent); color: var(--on-accent); }
+.full .day.selected { background: var(--tint-soft); }
+.full .day.selected .n { background: none; color: var(--ink); font-weight: 800; }
+.full .day.today.selected .n { background: var(--accent); color: var(--on-accent); }
+.chip { font-size: 11.5px; line-height: 17px; height: 18px; padding: 0 6px 0 2px; border-radius: 5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--muted); }
+.chip::before { content: "•"; margin-left: 4px; color: var(--faint); }
+.chip.holiday { color: var(--red); }
+.chip.reminder { background: var(--tint); color: var(--accent); font-weight: 700; }
+.chip.reminder::before { content: none; }
+.chip.more { color: var(--faint); }
+.chip.more::before { content: none; }
+.full .daycard { padding: 20px 22px; }
+.blank { visibility: hidden; }
+
+/* week view: a row a day */
+.week { display: flex; flex-direction: column; flex: 1; border-top: 1px solid var(--edge); }
+.week .row { display: flex; align-items: center; gap: 14px; padding: 0 12px; flex: 1; border-bottom: 1px solid var(--edge); min-height: 44px; }
+.week .row:hover { background: var(--hover-cell); }
+.week .row.selected { background: var(--tint-soft); }
+.week .row .d { width: 120px; font-weight: 700; flex: none; }
+.week .row.today .d { color: var(--accent); }
+.week .row.holiday .d { color: var(--red); }
+.week .row .first { flex: 1; color: var(--muted); font-size: var(--footnote); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.week .row .more { color: var(--faint); font-size: var(--caption); }
+.board .week { min-height: 286px; }
+
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
