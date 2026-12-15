@@ -450,8 +450,10 @@ static bool all_latin(const char *s){
  return letter;
 }
 /* Panels: each theme its own. */
+static bool flat_ui;   /* the full window: flat panels on a hairline, no shadows or glows (as calendar apps draw them) */
 static void glass(Canvas *c,Box b,int radius,Palette p){
  radius=radius_of(p,radius);
+ if(flat_ui&&p.theme!=THEME_YORHA){fill(c,b,radius,p.glass);rim(c,b,radius,p.glassEdge);return;}
  switch(p.theme){
  case THEME_MINIMAL:fill(c,b,radius,p.glass);rim(c,b,radius,p.glassEdge);return;
  case THEME_YORHA:   /* square, outlined, with small marks at the corners */
