@@ -10,6 +10,8 @@
 ; Per-user copies from earlier versions (%LOCALAPPDATA%\Programs\RoozPod in 1.4.4 and earlier,
 ; <system drive>\YoRHa Software\RoozPod in 1.4.5) are removed, and "open at sign-in" moves
 ; to the new copy. Settings in HKCU\Software\RoozPod are kept.
+; RoozPod 2 (Tauri) adds /DWEBVIEW2=<MicrosoftEdgeWebview2Setup.exe>: the small Microsoft
+; bootstrapper, run only on the rare Windows 10 without the WebView2 runtime.
 Unicode true
 !include "MUI2.nsh"
 !include "LogicLib.nsh"
@@ -95,8 +97,32 @@ FunctionEnd
   Sleep 500
 !macroend
 
+!ifdef WEBVIEW2
+!define WEBVIEW2_KEY "Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
+; The WebView2 runtime draws RoozPod 2's windows. Windows 11 has it; install it if it is missing.
+Function WebView2
+  ReadRegStr $0 HKLM "SOFTWARE\WOW6432Node\${WEBVIEW2_KEY}" "pv"
+  ${If} $0 == ""
+  ${OrIf} $0 == "0.0.0.0"
+    ReadRegStr $0 HKCU "Software\${WEBVIEW2_KEY}" "pv"
+  ${EndIf}
+  ${If} $0 == ""
+  ${OrIf} $0 == "0.0.0.0"
+    DetailPrint "Installing the Microsoft Edge WebView2 runtime"
+    SetOutPath "$PLUGINSDIR"
+    File /oname=MicrosoftEdgeWebview2Setup.exe "${WEBVIEW2}"
+    ExecWait '"$PLUGINSDIR\MicrosoftEdgeWebview2Setup.exe" /silent /install'
+  ${EndIf}
+FunctionEnd
+!endif
+
 Section "RoozPod"
   !insertmacro CloseRoozPod
+!ifdef WEBVIEW2
+  Call WebView2
+  ; RoozPod 1's files (its fonts and data were separate files) make way for the single program
+  RMDir /r "$INSTDIR"
+!endif
   SetOutPath "$INSTDIR"
   File /r "${SOURCE}\*.*"
   WriteUninstaller "$INSTDIR\Uninstall.exe"
