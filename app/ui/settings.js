@@ -29,11 +29,27 @@ async function saveSettings(change) {
   await invoke('set_settings', { value: state.settings });
 }
 
+/** The eight themes as small swatches, in the current light or dark mode. */
+function themePicker(s) {
+  const dark = document.documentElement.style.colorScheme === 'dark';
+  const season = Math.floor((state.todayMonth - 1) / 3) & 3;
+  return `<div class="theme-grid" role="radiogroup" aria-label="تم">${THEMES.map((t, i) => {
+    const p = palette(i, season, dark), on = i === (s.theme || 0);
+    return `<button class="theme-tile ${on ? 'on' : ''}" data-s="theme" data-i="${i}" role="radio" aria-checked="${on}" title="${esc(t.note)}">
+      <span class="swatch ${t.sharp ? 'sharp' : ''}" style="background:${p.paper};border-color:${p.edge}">
+        <i style="background:${p.surface};border-color:${p.edge}"><b style="background:${p.ink}"></b><b style="background:${p.muted}"></b></i>
+        <em style="background:${p.accent}"></em><em style="background:${p.red}"></em></span>
+      <span class="theme-name">${esc(t.name)}${on ? icon('checkmark') : ''}</span></button>`;
+  }).join('')}</div>
+  <p class="caption">${esc(THEMES[s.theme || 0].note)}</p>`;
+}
+
 const prefs = {
   general(s, info) {
     const key = IS_MAC ? '⌃⌥R' : 'Ctrl + Alt + R';
     return `<h2 class="section">ظاهر</h2>
       <div class="card rows"><div class="row"><span>حالت نمایش</span>${segmented('appearance', [[0, 'سیستم'], [1, 'روشن'], [2, 'تیره']], s.appearance)}</div></div>
+      <h2 class="section">تم</h2>${themePicker(s)}
       <h2 class="section">واحدها</h2>
       <div class="card rows"><div class="row"><span>پول</span>${segmented('rial', [[0, 'تومان'], [1, 'ریال']], s.rial ? 1 : 0)}</div>
         <div class="row"><span>دما</span>${segmented('fahrenheit', [[0, 'سلسیوس °C'], [1, 'فارنهایت °F']], s.fahrenheit ? 1 : 0)}</div></div>
@@ -157,6 +173,7 @@ pages.settings = async function (main) {
       else if (w === 'prayer') await saveSettings({ prayer_city: n + 1 });
       else { const c = [...s.clocks]; c[Number(w.slice(5))] = n + 1; await saveSettings({ clocks: c }); }
     }
+    else if (k === 'theme') saveSettings({ theme: Number(i) });
     else if (k === 'method') saveSettings({ method: Number(i) });
     else if (k === 'refresh') { await invoke('refresh_fun'); refresh(); }
     else if (k === 'github') invoke('plugin:opener|open_url', { url: 'https://github.com/da3m0nz/RoozPod' });

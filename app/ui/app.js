@@ -23,41 +23,62 @@ const icon = (name, filled) => `<span class="icon" style="--src:url(assets/icons
 const WEEKDAYS = ['شنبه', 'یکشنبه', 'دوشنبه', 'سه‌شنبه', 'چهارشنبه', 'پنجشنبه', 'جمعه'];
 const SHORT = ['ش', 'ی', 'د', 'س', 'چ', 'پ', 'ج'];
 
-// ---------- colours: the season's palette, as in RoozPod 1 (src/theme.h) ----------
-const hex = n => '#' + n.toString(16).padStart(6, '0');
-const rgba = (n, a) => `rgb(${n >> 16} ${(n >> 8) & 255} ${n & 255} / ${(a / 255).toFixed(3)})`;
-function palette(season, dark) {
-  const lightAccent = [0x3d7f55, 0x9a6a12, 0xc4623f, 0x3f6ea6];
-  const darkAccent = [0x86cf9f, 0xe7bb5a, 0xe0896a, 0x93b9ec];
-  const fields = [[0x8fd3a4, 0xf2c6d8], [0xf6cf72, 0xf3a76b], [0xf09a6c, 0xf5cf8e], [0x93bdf0, 0xc6b9ee]];
-  const accent = (dark ? darkAccent : lightAccent)[season];
-  const p = dark ? {
-    paper: hex(0x1f1e1c), ink: hex(0xede9e1), muted: hex(0xa39d94), faint: hex(0x6f6a63),
-    card: rgba(0x302e2b, 150), edge: rgba(0xffffff, 22), control: rgba(0xffffff, 18), 'control-hover': rgba(0xffffff, 30),
-    raised: rgba(0xffffff, 36), red: hex(0xef8070), 'on-accent': hex(0x1f1e1c), 'field-alpha': 80 / 255,
-    veil: rgba(0x1f1e1c, 205), sidebar: rgba(0x1f1e1c, 150), friday: rgba(0xffffff, 8), 'hover-cell': rgba(0xffffff, 10),
-    tint: rgba(accent, 60), 'tint-soft': rgba(accent, 26),
-  } : {
-    paper: hex(0xf4f1ea), ink: hex(0x2b2824), muted: hex(0x7a7369), faint: hex(0xafa89e),
-    card: rgba(0xffffff, 140), edge: rgba(0x2b2824, 24), control: rgba(0xffffff, 105), 'control-hover': rgba(0xffffff, 190),
-    raised: rgba(0xffffff, 230), red: hex(0xc0432f), 'on-accent': hex(0xfffdf8), 'field-alpha': 125 / 255,
-    veil: rgba(0xf4f1ea, 215), sidebar: rgba(0xf4f1ea, 165), friday: rgba(0x2b2824, 8), 'hover-cell': rgba(0x2b2824, 6),
-    tint: rgba(accent, 40), 'tint-soft': rgba(accent, 22),
-  };
-  // notes: yellow, pink, blue, green
-  (dark ? [0x584a1f, 0x5a2f3b, 0x263b57, 0x2e4a2c] : [0xfbe9a6, 0xf8cdd6, 0xcfe0f6, 0xd3ecc9]).forEach((c, k) => { p['note' + k] = hex(c); });
-  p.accent = hex(accent);
-  p.field1 = hex(fields[season][0]);
-  p.field2 = hex(fields[season][1]);
+// ---------- colours: eight solid themes, each light and dark ----------
+// No blur and no see-through panels: one paper colour, solid surfaces and thin edges.
+// Every theme gives the same few colours; the rest are mixed from them in style.css.
+//   paper: the window, surface: cards and controls, sunk: the sidebar,
+//   edge: hairlines, ink/muted/faint: text, accent and on (text on the accent), red: holidays.
+const THEMES = [
+  { name: 'فصل', note: 'رنگ تأکید با فصل عوض می‌شود.',
+    light: { paper: '#F2F1EC', surface: '#FFFFFF', sunk: '#E9E7E0', edge: '#D9D6CC', ink: '#1F1E1C', muted: '#6E6D66', faint: '#A8A59C', red: '#B04028' },
+    dark: { paper: '#14140F', surface: '#1F1E1C', sunk: '#191915', edge: '#34322D', ink: '#EDE9E1', muted: '#A39D94', faint: '#6F6A63', red: '#EF8070' } },
+  { name: 'ساده', note: 'سفید و سیاه خالص با یک قرمز تیره.',
+    light: { paper: '#FFFFFF', surface: '#FFFFFF', sunk: '#F5F5F5', edge: '#E3E3E3', ink: '#111111', muted: '#666666', faint: '#A6A6A6', accent: '#A4161A', on: '#FFFFFF', red: '#A4161A' },
+    dark: { paper: '#0B0B0B', surface: '#161616', sunk: '#111111', edge: '#2A2A2A', ink: '#F2F2F2', muted: '#9A9A9A', faint: '#616161', accent: '#F0625C', on: '#0B0B0B', red: '#F0625C' } },
+  { name: 'فیروزه', note: 'لاجوردی و فیروزه‌ای کاشی ایرانی.',
+    light: { paper: '#F5F2E9', surface: '#FFFDF7', sunk: '#ECE7DA', edge: '#DCD5C2', ink: '#1B2433', muted: '#5E6675', faint: '#A1A6AE', accent: '#1F4E8C', on: '#FFFFFF', red: '#B04028' },
+    dark: { paper: '#0D1726', surface: '#142236', sunk: '#101C2E', edge: '#24364F', ink: '#E8EEF5', muted: '#93A3B8', faint: '#5D6E86', accent: '#4FC7C0', on: '#0D1726', red: '#F08A78' } },
+  { name: 'شب', note: 'سرمه‌ای عمیق با طلایی.',
+    light: { paper: '#EEF1F6', surface: '#FFFFFF', sunk: '#E4E8EF', edge: '#D5DAE3', ink: '#18202E', muted: '#5C6577', faint: '#9CA4B3', accent: '#886000', on: '#FFFFFF', red: '#B04028' },
+    dark: { paper: '#0E1422', surface: '#161E30', sunk: '#121929', edge: '#273248', ink: '#EDF0F7', muted: '#97A1B6', faint: '#5D6880', accent: '#E0A23B', on: '#0E1422', red: '#F08A78' } },
+  { name: 'باغ', note: 'سبز آرام روی کاغذ مریم‌گلی.',
+    light: { paper: '#EEF2EA', surface: '#FBFCF8', sunk: '#E4EADF', edge: '#D3DBCB', ink: '#1C261E', muted: '#5C6A5E', faint: '#9DA89E', accent: '#3D7A4E', on: '#FFFFFF', red: '#B04028' },
+    dark: { paper: '#121814', surface: '#1A221C', sunk: '#161D18', edge: '#2C382F', ink: '#E6EEE7', muted: '#98A79B', faint: '#5F6D62', accent: '#7CC48F', on: '#121814', red: '#EF8070' } },
+  { name: 'YoRHa', note: 'خاکی و قهوه‌ای، با گوشه‌های تیز.', sharp: true,
+    light: { paper: '#DAD4BB', surface: '#E4DFCA', sunk: '#D1CAAE', edge: '#BDB59A', ink: '#3E3B33', muted: '#6B6656', faint: '#9C957E', accent: '#4E4B42', on: '#E4DFCA', red: '#9C3A26' },
+    dark: { paper: '#25241F', surface: '#302E28', sunk: '#2A2924', edge: '#47443A', ink: '#D9D3BA', muted: '#A39C83', faint: '#6E6956', accent: '#CFC7A6', on: '#25241F', red: '#E08A6E' } },
+  { name: 'غروب', note: 'هلویی، سرخابی و بنفش.',
+    light: { paper: '#FBF1EC', surface: '#FFFAF7', sunk: '#F4E5DE', edge: '#EED8CF', ink: '#2A1723', muted: '#76606B', faint: '#B09DA6', accent: '#B83270', on: '#FFFFFF', red: '#B04028' },
+    dark: { paper: '#170F22', surface: '#21162F', sunk: '#1C1328', edge: '#382848', ink: '#F4E9F2', muted: '#B09BB5', faint: '#6F5D78', accent: '#FF6FA8', on: '#170F22', red: '#FF8A78' } },
+  { name: 'کنتراست بالا', note: 'بیشترین خوانایی.', strong: true,
+    light: { paper: '#FFFFFF', surface: '#FFFFFF', sunk: '#FFFFFF', edge: '#000000', ink: '#000000', muted: '#1A1A1A', faint: '#4D4D4D', accent: '#0037B3', on: '#FFFFFF', red: '#B00000' },
+    dark: { paper: '#000000', surface: '#000000', sunk: '#000000', edge: '#FFFFFF', ink: '#FFFFFF', muted: '#E6E6E6', faint: '#B3B3B3', accent: '#FFD400', on: '#000000', red: '#FF7A7A' } },
+];
+// «فصل»: spring green, summer gold, autumn coral, winter blue.
+const SEASON_ACCENT = { light: ['#3D7F55', '#886000', '#B04F2E', '#3F6EA6'], dark: ['#86CF9F', '#E7BB5A', '#E0896A', '#93B9EC'] };
+const NOTE_COLOURS = { light: ['#FBE9A6', '#F8CDD6', '#CFE0F6', '#D3ECC9'], dark: ['#584A1F', '#5A2F3B', '#263B57', '#2E4A2C'] };
+
+/** The colours of a theme for a season (0 spring … 3 winter), light or dark. */
+function palette(theme, season, dark) {
+  const t = THEMES[theme] || THEMES[0], mode = dark ? 'dark' : 'light';
+  const p = { ...t[mode] };
+  if (!p.accent) { p.accent = SEASON_ACCENT[mode][season]; p.on = dark ? t.dark.paper : '#FFFFFF'; }
+  // the chosen part of a segmented control stands out from the well it sits in
+  p.raised = dark && !t.strong ? `color-mix(in srgb, ${p.ink} 16%, ${p.surface})` : p.surface;
+  p.link = t.strong ? (dark ? '#9EC1FF' : '#0037B3') : (dark ? '#8AB4F8' : '#2F6FD6');
+  NOTE_COLOURS[mode].forEach((c, k) => { p['note' + k] = t.strong ? p.surface : c; });
   return p;
 }
 const darkQuery = matchMedia('(prefers-color-scheme: dark)');
 function applyTheme(month) {
-  const a = state.settings?.appearance || 0;
+  const a = state.settings?.appearance || 0, theme = state.settings?.theme || 0;
   const dark = a === 2 || (a === 0 && darkQuery.matches);
-  const p = palette(Math.floor((month - 1) / 3) & 3, dark);
-  for (const [k, v] of Object.entries(p)) document.documentElement.style.setProperty('--' + k, v);
-  document.documentElement.style.colorScheme = dark ? 'dark' : 'light';
+  const p = palette(theme, Math.floor((month - 1) / 3) & 3, dark);
+  const root = document.documentElement;
+  for (const [k, v] of Object.entries(p)) root.style.setProperty('--' + k, v);
+  root.style.colorScheme = dark ? 'dark' : 'light';
+  root.dataset.sharp = THEMES[theme]?.sharp ? 1 : '';
+  root.dataset.strong = THEMES[theme]?.strong ? 1 : '';
 }
 darkQuery.addEventListener('change', () => render());
 

@@ -87,6 +87,9 @@ impl Old {
             if let Some(v) = self.int("PrayerCity") { s.prayer_city = v.max(0) as usize; }
             if let Some(v) = self.int("Clocks") { s.clocks = [(v & 511) as usize, ((v >> 9) & 511) as usize]; s.show_clocks = (v >> 18) & 1 == 0; }
         }
+        // RoozPod 1's themes, in the same order up to 6 (aurora glass became «فیروزه», the starry
+        // night «شب», the meadow «باغ», retro «غروب»); its eighth theme is gone, so it becomes «غروب».
+        if let Some(v) = self.int("Theme").or_else(|| self.int("theme")) { s.theme = match v { 0..=6 => v as u8, 7 => 6, _ => 0 }; }
         #[cfg(windows)]
         if let Some(v) = self.int("FullSize") { if v > 0 { s.full_size = (((v >> 16) & 0xffff) as f64, (v & 0xffff) as f64); } }
         #[cfg(target_os = "macos")]

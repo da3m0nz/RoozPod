@@ -9,6 +9,8 @@ pub struct Settings {
     pub mask: u32,
     /// 0 follows the system, 1 light, 2 dark.
     pub appearance: u8,
+    /// The theme: 0 «فصل», 1 «ساده», 2 «فیروزه», 3 «شب», 4 «باغ», 5 «YoRHa», 6 «غروب», 7 «کنتراست بالا».
+    pub theme: u8,
     /// Ctrl+Alt+R and Ctrl+Alt+Shift+R.
     pub hotkeys: bool,
     /// The full window's size, in logical pixels.
@@ -37,7 +39,7 @@ pub struct Settings {
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { mask: roozpod_core::ALL_OPTIONS, appearance: 0, hotkeys: true, full_size: (crate::FULL_WIDTH, crate::FULL_HEIGHT), page: "month".into(), city: 0, clocks: [0, 0], show_clocks: true, prayer_city: 0, method: 0, hanafi: false, prayers: true, weather: true, weather_alert: true, countdowns: crate::views::DEFAULT_COUNTDOWNS.iter().map(|k| k.to_string()).collect(), rial: false, fahrenheit: false }
+        Settings { mask: roozpod_core::ALL_OPTIONS, appearance: 0, theme: 0, hotkeys: true, full_size: (crate::FULL_WIDTH, crate::FULL_HEIGHT), page: "month".into(), city: 0, clocks: [0, 0], show_clocks: true, prayer_city: 0, method: 0, hanafi: false, prayers: true, weather: true, weather_alert: true, countdowns: crate::views::DEFAULT_COUNTDOWNS.iter().map(|k| k.to_string()).collect(), rial: false, fahrenheit: false }
     }
 }
 
