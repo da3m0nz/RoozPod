@@ -192,7 +192,7 @@ jobs:
           version=$(node -p "require('./app/src-tauri/tauri.conf.json').version")
           w() { cygpath -w "$PWD/$1"; }   # makensis reads paths from the script's folder
           "/c/Program Files (x86)/NSIS/makensis.exe" -V2 -DVERSION=$version -DYEAR=$(date +%Y) "-DSOURCE=$(w stage)" \
-            "-DICON=$(w app/src-tauri/icons/icon.ico)" "-DWEBVIEW2=$(w webview2.exe)" "-DOUT=$(w downloads2/RoozPod-Windows-Setup.exe)" tools/installer.nsi
+            "-DICON=$(w app/src-tauri/icons/icon.ico)" "-DWEBVIEW2=$(w webview2.exe)" "-DART=$(w tools/installer)" "-DOUT=$(w downloads2/RoozPod-Windows-Setup.exe)" tools/installer.nsi
       - name: Install over RoozPod 1, launch and uninstall
         if: runner.os == 'Windows'
         shell: pwsh
