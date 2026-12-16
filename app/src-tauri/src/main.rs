@@ -8,6 +8,7 @@
 
 mod data;
 mod desk;
+mod extras;
 mod feeds;
 mod notes;
 mod ical;
@@ -70,8 +71,8 @@ fn month(state: tauri::State<State>, day: i32, wide: bool) -> views::Month {
 }
 
 #[tauri::command]
-fn day(state: tauri::State<State>, day: i32) -> views::Day {
-    let mask = state.settings.lock().unwrap().mask;
+fn day(app: AppHandle, state: tauri::State<State>, day: i32) -> views::Day {
+    let (mask, online) = { let s = state.settings.lock().unwrap(); (s.mask, s.weather) };
     let mut v = views::day(&state.engine.lock().unwrap(), day, mask);
     // the notes put on this day, before the sky
     let items: Vec<views::Item> = state.data.lock().unwrap().notes.iter().filter(|n| n.day == day)
@@ -79,6 +80,14 @@ fn day(state: tauri::State<State>, day: i32) -> views::Day {
     if !items.is_empty() {
         let at = v.groups.iter().position(|g| g.title == "آسمان").unwrap_or(v.groups.len());
         v.groups.insert(at, views::Group { title: "یادداشت‌ها".into(), items });
+    }
+    // this day in past years, from Wikipedia (when RoozPod may go online for the weather)
+    if online {
+        let items: Vec<views::Item> = extras::history(&app, day).into_iter().map(|text| views::Item { text, phase: None }).collect();
+        if !items.is_empty() {
+            let at = v.groups.iter().position(|g| g.title == "آسمان").unwrap_or(v.groups.len());
+            v.groups.insert(at, views::Group { title: "امروز در تاریخ".into(), items });
+        }
     }
     // the personal calendars' events, first
     if mask & 8 != 0 && mask & (1 << 8) != 0 {
@@ -385,13 +394,23 @@ fn refresh_tray(app: &AppHandle) {
     #[cfg(target_os = "macos")]
     {
         let _ = tray.set_icon(None);
-        let _ = tray.set_title(Some(&label));
+        bar_title(app);
     }
     #[cfg(not(target_os = "macos"))]
     {
         let dark = app.state::<State>().settings.lock().unwrap().taskbar_dark();
         let _ = tray.set_icon(Some(tray_icon(j, dark)));
     }
+}
+
+/// The menu bar's title on macOS: today's date, and the second clock or the next prayer if chosen.
+#[cfg(target_os = "macos")]
+fn bar_title(app: &AppHandle) {
+    let Some(tray) = app.tray_by_id("main") else { return };
+    let j = roozpod_core::today();
+    let date = { let st = app.state::<State>(); let e = st.engine.lock().unwrap(); e.date_label(roozpod_core::PERSIAN, j, false) };
+    let extra = extras::bar_extra(app);
+    let _ = tray.set_title(Some(if extra.is_empty() { date } else { format!("{date}  ·  {extra}") }));
 }
 
 fn build_tray(app: &AppHandle) -> tauri::Result<()> {
@@ -581,9 +600,12 @@ fn main() {
             desk::sync_stickies(&handle);
             desk::sync_widgets(&handle);
             open_from_args(&handle, &std::env::args().collect::<Vec<_>>(), false);
+            // the first start: the small window opens with the setup
+            if !handle.state::<State>().settings.lock().unwrap().onboarded { show_board(&handle); }
             // The date on the tray icon changes at midnight.
             std::thread::spawn(move || {
                 let mut shown = roozpod_core::today();
+                let mut last_minute = -1;
                 loop {
                     std::thread::sleep(std::time::Duration::from_secs(20));
                     reminders::tick(&handle);
@@ -592,6 +614,16 @@ fn main() {
                     feeds::maybe_fetch(&handle, false);
                     feeds::alert_tick(&handle);
                     weather::adhan_tick(&handle);
+                    extras::maybe_check(&handle);
+                    let minute = now_minute();
+                    if minute != last_minute {
+                        last_minute = minute;
+                        let h = handle.clone();
+                        #[cfg(target_os = "macos")]
+                        let _ = handle.run_on_main_thread(move || bar_title(&h));
+                        #[cfg(not(target_os = "macos"))]
+                        let _ = h;
+                    }
                     online::maybe_fetch_fun(&handle, false);
                     weather::maybe_fetch(&handle);
                     let now = roozpod_core::today();
@@ -604,7 +636,7 @@ fn main() {
             });
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![today, month, settings::settings_info, settings::set_autostart, settings::refresh_fun, tools::convert_date, tools::distance, tools::age, tools::shift, tools::world_time, tools::loan, tools::fix_text, tools::check_number, tools::cities, tools::clocks, weather::weather, weather::prayers, day, upcoming, search, soon, get_settings, set_settings, switch_window, reveal, ymd, from_ymd, hide_window, fit_board, quit, show_hover, date_text, notice::notice_ready, notice::notice_done, sync::sync_info, sync::set_sync, sync::choose_sync_folder, feeds::feeds_info, feeds::save_feeds, desk::desk_ready, desk::unpin_note, desk::open_note, desk::open_calendar,
+        .invoke_handler(tauri::generate_handler![today, month, settings::settings_info, settings::set_autostart, settings::refresh_fun, tools::convert_date, tools::distance, tools::age, tools::shift, tools::world_time, tools::loan, tools::fix_text, tools::check_number, tools::cities, tools::clocks, weather::weather, weather::prayers, day, upcoming, search, soon, get_settings, set_settings, switch_window, reveal, ymd, from_ymd, hide_window, fit_board, quit, show_hover, date_text, notice::notice_ready, notice::notice_done, sync::sync_info, sync::set_sync, sync::choose_sync_folder, feeds::feeds_info, feeds::save_feeds, desk::desk_ready, extras::update_info, extras::check_update, extras::install_update, extras::qibla, desk::unpin_note, desk::open_note, desk::open_calendar,
             reminders::reminders, reminders::add_reminder, reminders::delete_reminder, reminders::toggle_countdown, reminders::quick_reminder, reminders::countdown_options, reminders::add_countdown,
             reminders::export_reminders, reminders::import_reminders, reminders::reminder_to_calendar,
             notes::notes, notes::save_note, notes::delete_note, notes::pin_note, notes::toggle_check])

@@ -1,0 +1,258 @@
+//! «امروز در تاریخ» from the Persian Wikipedia, new releases of RoozPod (and installing them),
+//! and the qibla.
+use crate::State;
+use serde::Serialize;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+use tauri::{AppHandle, Emitter, Manager};
+
+// ---------- this day in history ----------
+
+/// The last few days asked for, with their lines; and when each day was last asked for.
+static HISTORY: Mutex<Vec<(i32, Vec<String>)>> = Mutex::new(Vec::new());
+static ASKED: Mutex<Vec<(i32, Instant)>> = Mutex::new(Vec::new());
+
+/// A day's events in past years, newest first (at most three). Asks Wikipedia the first time;
+/// the day card draws again when the answer comes ("weather").
+pub fn history(app: &AppHandle, day: i32) -> Vec<String> {
+    if let Some((_, l)) = HISTORY.lock().unwrap().iter().find(|h| h.0 == day) { return l.clone(); }
+    {
+        let mut asked = ASKED.lock().unwrap();
+        if asked.iter().any(|a| a.0 == day && a.1.elapsed() < Duration::from_secs(600)) { return Vec::new(); }
+        asked.retain(|a| a.0 != day);
+        asked.push((day, Instant::now()));
+        if asked.len() > 12 { asked.remove(0); }
+    }
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let d = roozpod_core::from_day(roozpod_core::PERSIAN, day);
+        let title = roozpod_core::persian_text(&format!("{}_{}", d.d, roozpod_core::MONTHS[roozpod_core::PERSIAN][(d.m as usize + 11) % 12]));
+        let body = crate::online::agent().get("https://fa.wikipedia.org/w/api.php")
+            .query("action", "parse").query("page", &title).query("prop", "wikitext").query("section", "1")
+            .query("format", "json").query("formatversion", "2").query("utf8", "1")
+            .call().ok().and_then(|r| r.into_string().ok());
+        let Some(lines) = body.and_then(|b| serde_json::from_str::<serde_json::Value>(&b).ok())
+            .and_then(|v| v["parse"]["wikitext"].as_str().map(|w| parse_history(w, 3))) else { return };
+        if lines.is_empty() { return; }
+        let mut h = HISTORY.lock().unwrap();
+        h.push((day, lines));
+        if h.len() > 6 { h.remove(0); }
+        drop(h);
+        let _ = app.emit("weather", ());
+    });
+    Vec::new()
+}
+
+/// The bulleted lines of a «رویدادها» section in plain words: links keep their words,
+/// templates, references and tags go. The last ones are the newest.
+pub fn parse_history(wiki: &str, keep: usize) -> Vec<String> {
+    let mut out = Vec::new();
+    for line in wiki.lines() {
+        let Some(line) = line.strip_prefix('*') else { continue };
+        let mut s = line.trim_start_matches(['*', ' ']);
+        let mut o = String::new();
+        while !s.is_empty() {
+            if let Some(r) = s.strip_prefix("[[") {
+                let Some(end) = r.find("]]") else { break };
+                let inner = &r[..end];
+                o.push_str(inner.rsplit('|').next().unwrap_or(inner));
+                s = &r[end + 2..];
+            } else if let Some(r) = s.strip_prefix("{{") {
+                s = r.find("}}").map(|e| &r[e + 2..]).unwrap_or("");
+            } else if s.starts_with("<ref") {
+                let gt = s.find('>');
+                s = match gt {
+                    Some(g) if s[..g].ends_with('/') => &s[g + 1..],
+                    _ => s.find("</ref>").map(|e| &s[e + 6..]).unwrap_or(""),
+                };
+            } else if s.starts_with('<') {
+                s = s.find('>').map(|g| &s[g + 1..]).unwrap_or("");
+            } else if let Some(r) = s.strip_prefix("''") {
+                s = r;
+            } else if let Some(r) = s.strip_prefix("&nbsp;") {
+                o.push(' ');
+                s = r;
+            } else {
+                let c = s.chars().next().unwrap();
+                o.push(c);
+                s = &s[c.len_utf8()..];
+            }
+        }
+        let o = o.split_whitespace().collect::<Vec<_>>().join(" ");
+        if o.chars().count() > 4 { out.push(roozpod_core::persian_text(&o)); }
+    }
+    out.into_iter().rev().take(keep).collect()
+}
+
+// ---------- new releases ----------
+
+#[derive(Clone, Default, Serialize)]
+pub struct Update {
+    /// 0 not checked, 1 checking, 2 up to date, 3 the check failed, 4 downloading, 5 the download
+    /// failed, 6 the installer is open, 7 a new version is out
+    pub state: u8,
+    /// The newest version ("2.1.0"), and how much of it has come (0–100).
+    pub latest: String,
+    pub percent: u8,
+}
+static UPDATE: Mutex<Update> = Mutex::new(Update { state: 0, latest: String::new(), percent: 0 });
+/// The last version a card was shown for, so each new one is announced once.
+static TOLD: Mutex<String> = Mutex::new(String::new());
+
+fn set(app: &AppHandle, f: impl FnOnce(&mut Update)) {
+    f(&mut UPDATE.lock().unwrap());
+    let _ = app.emit("update", ());
+}
+
+/// "2.10.1" is newer than "2.9.3".
+pub fn newer(latest: &str, current: &str) -> bool {
+    let parts = |v: &str| v.trim_start_matches('v').split(['.', '-']).take(3).map(|p| p.parse::<u32>().unwrap_or(0)).collect::<Vec<_>>();
+    parts(latest) > parts(current)
+}
+
+/// Asks GitHub for the latest release. `quiet`: the daily check, which shows a card for a new version.
+pub fn check(app: &AppHandle, quiet: bool) {
+    if UPDATE.lock().unwrap().state == 1 { return; }
+    set(app, |u| u.state = 1);
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let tag = crate::online::agent().get("https://api.github.com/repos/da3m0nz/RoozPod/releases/latest")
+            .set("Accept", "application/vnd.github+json").call().ok()
+            .and_then(|r| r.into_string().ok()).and_then(|b| serde_json::from_str::<serde_json::Value>(&b).ok())
+            .and_then(|v| v["tag_name"].as_str().map(|t| t.trim_start_matches('v').to_string()));
+        match tag {
+            Some(t) if newer(&t, env!("CARGO_PKG_VERSION")) => {
+                set(&app, |u| { u.state = 7; u.latest = t.clone(); });
+                let mut told = TOLD.lock().unwrap();
+                if quiet && *told != t {
+                    *told = t.clone();
+                    crate::notice::show(&app, "به‌روزرسانی", &roozpod_core::persian_text(&format!("روزپاد {t} منتشر شد")), "از تنظیمات ← درباره نصبش کنید.");
+                }
+            }
+            Some(_) => set(&app, |u| u.state = 2),
+            None => set(&app, |u| u.state = 3),
+        }
+    });
+}
+
+/// Once a day, a while after starting, if the check is on.
+pub fn maybe_check(app: &AppHandle) {
+    static LAST: Mutex<Option<Instant>> = Mutex::new(None);
+    static STARTED: Mutex<Option<Instant>> = Mutex::new(None);
+    let started = *STARTED.lock().unwrap().get_or_insert_with(Instant::now);
+    if started.elapsed() < Duration::from_secs(60) { return; }
+    if !app.state::<State>().settings.lock().unwrap().update_check { return; }
+    let mut last = LAST.lock().unwrap();
+    if last.is_some_and(|t| t.elapsed() < Duration::from_secs(86400)) { return; }
+    *last = Some(Instant::now());
+    drop(last);
+    check(app, true);
+}
+
+#[tauri::command]
+pub fn update_info() -> Update { UPDATE.lock().unwrap().clone() }
+
+#[tauri::command]
+pub fn check_update(app: AppHandle) { check(&app, false); }
+
+/// Downloads the installer of the latest release (its name never changes) and opens it.
+/// The installer closes RoozPod, puts the new one in its place and starts it again.
+#[tauri::command]
+pub fn install_update(app: AppHandle) {
+    if matches!(UPDATE.lock().unwrap().state, 4) { return; }
+    let file = if cfg!(windows) { "RoozPod-Windows-Setup.exe" } else if cfg!(target_os = "macos") { "RoozPod-macOS.pkg" } else { return };
+    set(&app, |u| { u.state = 4; u.percent = 0; });
+    std::thread::spawn(move || {
+        let path = std::env::temp_dir().join(file);
+        let ok = (|| -> Option<()> {
+            let r = crate::online::agent().get(&format!("https://github.com/da3m0nz/RoozPod/releases/latest/download/{file}")).call().ok()?;
+            let size: u64 = r.header("Content-Length").and_then(|s| s.parse().ok()).unwrap_or(0);
+            let mut read = r.into_reader();
+            let mut f = std::fs::File::create(&path).ok()?;
+            let (mut total, mut buf, mut shown) = (0u64, vec![0u8; 65536], 0u8);
+            loop {
+                use std::io::{Read, Write};
+                let n = read.read(&mut buf).ok()?;
+                if n == 0 { break; }
+                f.write_all(&buf[..n]).ok()?;
+                total += n as u64;
+                let p = if size > 0 { (total * 100 / size) as u8 } else { 0 };
+                if p != shown { shown = p; set(&app, |u| u.percent = p); }
+            }
+            (total > 100_000).then_some(())
+        })();
+        if ok.is_none() { set(&app, |u| u.state = 5); return; }
+        #[cfg(windows)]
+        let opened = std::process::Command::new(&path).spawn().is_ok();
+        #[cfg(target_os = "macos")]
+        let opened = std::process::Command::new("/usr/bin/open").arg(&path).spawn().is_ok();
+        #[cfg(not(any(windows, target_os = "macos")))]
+        let opened = false;
+        set(&app, |u| u.state = if opened { 6 } else { 5 });
+    });
+}
+
+// ---------- the qibla ----------
+
+#[derive(Serialize)]
+pub struct Qibla { degrees: f64, toward: &'static str, city: &'static str }
+
+/// The bearing to the Kaaba from your city, clockwise from north.
+pub fn bearing(lat: f64, lon: f64) -> f64 {
+    let (p1, p2, dl) = (lat.to_radians(), 21.4225f64.to_radians(), (39.8262 - lon).to_radians());
+    let b = (dl.sin() * p2.cos()).atan2(p1.cos() * p2.sin() - p1.sin() * p2.cos() * dl.cos()).to_degrees();
+    if b < 0.0 { b + 360.0 } else { b }
+}
+
+#[tauri::command]
+pub fn qibla(state: tauri::State<State>) -> Qibla {
+    let s = state.settings.lock().unwrap();
+    let c = &roozpod_core::CITIES[if s.prayer_city > 0 { s.prayer_city - 1 } else { s.city }];
+    let q = bearing(c.lat, c.lon);
+    const DIRS: [&str; 8] = ["شمال", "شمال‌شرق", "شرق", "جنوب‌شرق", "جنوب", "جنوب‌غرب", "غرب", "شمال‌غرب"];
+    Qibla { degrees: q, toward: DIRS[((q / 45.0).round() as usize) % 8], city: c.fa }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn history_lines() {
+        let w = "== رویدادها ==\n* [[۱۳۰۰ (خورشیدی)|۱۳۰۰]] – ''رویداد'' [[الف|ب]] رخ داد.<ref name=\"a\">x</ref>\n* ۱۳۵۰ – دوم {{سخ}}<ref name=\"b\"/>&nbsp;خبر\n* اه\nمتن";
+        assert_eq!(parse_history(w, 3), vec!["۱۳۵۰ – دوم خبر", "۱۳۰۰ – رویداد ب رخ داد."]);
+        assert!(newer("2.1.0", "2.0.0") && newer("v2.10.0", "2.9.9") && !newer("1.7.0", "2.0.0"));
+        let tehran = bearing(35.6892, 51.389);
+        assert!((tehran - 218.4).abs() < 0.5, "{tehran}");
+    }
+}
+
+// ---------- beside the date in the macOS menu bar ----------
+
+/// «لندن ۱۵:۳۷» (the second clock, or your city's) or «مغرب ۱۷:۱۲» (the next call to prayer), or nothing.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub fn bar_extra(app: &AppHandle) -> String {
+    use roozpod_core::{geo, CITIES};
+    let s = app.state::<State>().settings.lock().unwrap().clone();
+    let now = crate::tools::now_unix();
+    let local = |c: &geo::City, t: i64| crate::tools::hhmm((t + geo::city_offset(c, t) as i64 * 60).rem_euclid(86400) / 60);
+    match s.bar_extra {
+        1 => {
+            let c = &CITIES[if s.clocks[0] > 0 { s.clocks[0] - 1 } else { s.city }];
+            format!("{} {}", c.fa, local(c, now))
+        }
+        2 => {
+            let c = &CITIES[if s.prayer_city > 0 { s.prayer_city - 1 } else { s.city }];
+            let shia = geo::METHODS[s.method].shia;
+            let rows: &[(usize, &str)] = if shia { &[(geo::FAJR, "صبح"), (geo::DHUHR, "ظهر"), (geo::MAGHRIB, "مغرب")] }
+                else { &[(geo::FAJR, "فجر"), (geo::DHUHR, "ظهر"), (geo::ASR, "عصر"), (geo::MAGHRIB, "مغرب"), (geo::ISHA, "عشا")] };
+            let today = roozpod_core::today();
+            for d in 0..2 {
+                let g = roozpod_core::from_day(roozpod_core::GREGORIAN, today + d);
+                let t = geo::prayer_times(g.y, g.m, g.d, c.lat, c.lon, s.method, if s.hanafi { 2 } else { 1 });
+                if let Some((k, name)) = rows.iter().find(|(k, _)| t[*k] > now) { return format!("{name} {}", local(c, t[*k])); }
+            }
+            String::new()
+        }
+        _ => String::new(),
+    }
+}

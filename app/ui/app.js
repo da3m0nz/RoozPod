@@ -128,7 +128,7 @@ async function render() {
     if (state.keepScroll) main.scrollTop = scroll;
     state.keepScroll = false;
   } else {
-    if (state.page !== 'month' && state.page !== 'settings') state.page = 'month';
+    if (!['month', 'settings', 'welcome'].includes(state.page)) state.page = 'month';
     app.innerHTML = '';
     const main = document.createElement('div');
     app.append(main);

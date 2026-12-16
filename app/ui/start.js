@@ -63,6 +63,7 @@ async function startNotice() {
   await refreshToday();
   state.day = state.today;
   if (wide && pages[state.settings.page]) state.page = state.settings.page;
+  if (!wide && !state.settings.onboarded) state.page = 'welcome';
   await render();
   tauri.event.listen('goto', e => open(e.payload));
   tauri.event.listen('open-note', e => { state.openNote = e.payload; open('notes'); });
@@ -70,6 +71,7 @@ async function startNotice() {
   tauri.event.listen('data', () => { if (Date.now() < (state.quietUntil || 0)) return; if (!document.activeElement?.closest('input,textarea,[contenteditable]')) refresh(); });
   tauri.event.listen('shown', () => render());
   tauri.event.listen('sync', () => { if (state.page === 'settings') refresh(); });
+  tauri.event.listen('update', () => { if (state.page === 'settings' && state.pref?.section === 'about') refresh(); });
   tauri.event.listen('closing', () => flushNote().catch(() => {}));
   // switching windows: draw the page while hidden, then ask to be shown
   tauri.event.listen('prepare', async e => {

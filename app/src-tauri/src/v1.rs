@@ -82,6 +82,8 @@ impl Old {
             s.close_outside = (v >> 31) & 1 == 1;
             s.adhan = (v >> 22) & 1 == 1;
             s.meeting_alert = (v >> 8) & 1 == 1;
+            s.update_check = (v >> 23) & 1 == 0;
+            s.onboarded = (v >> 29) & 1 == 1;
         }
         #[cfg(windows)]
         {
@@ -121,6 +123,10 @@ impl Old {
             if let Some(v) = self.int("hideClocks") { s.show_clocks = v == 0; }
             if let Some(v) = self.int("closeOutside") { s.close_outside = v != 0; }
             if let Some(v) = self.int("meetingAlert") { s.meeting_alert = v != 0; }
+            if let Some(v) = self.int("prayerNotice") { s.adhan = v != 0; }
+            if let Some(v) = self.int("noUpdateCheck") { s.update_check = v == 0; }
+            if let Some(v) = self.int("menuBarExtra") { s.bar_extra = (v.max(0) % 3) as u8; }
+            if let Some(v) = self.int("onboarded") { s.onboarded = v != 0; }
             // the widgets (their places are measured from the bottom of the screen there, so they start afresh)
             if let Some(v) = self.int("desktopWidgets") { s.widgets = [v & 1 == 1, (v >> 1) & 1 == 1, (v >> 2) & 1 == 1]; }
             else if let Some(v) = self.int("desktopCalendar") { s.widgets[0] = v != 0; }

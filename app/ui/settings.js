@@ -50,6 +50,8 @@ const prefs = {
     return `<h2 class="section">ظاهر</h2>
       <div class="card rows"><div class="row"><span>حالت نمایش</span>${segmented('appearance', [[0, 'سیستم'], [1, 'روشن'], [2, 'تیره']], s.appearance)}</div></div>
       <h2 class="section">تم</h2>${themePicker(s)}
+      ${info.mac ? `<h2 class="section">نوار منو</h2>
+      <div class="card rows"><div class="row"><span>کنار تاریخ</span>${segmented('bar_extra', [[0, 'هیچ'], [1, 'ساعت دوم'], [2, 'اذان بعدی']], s.bar_extra || 0)}</div></div>` : ''}
       <h2 class="section">واحدها</h2>
       <div class="card rows"><div class="row"><span>پول</span>${segmented('rial', [[0, 'تومان'], [1, 'ریال']], s.rial ? 1 : 0)}</div>
         <div class="row"><span>دما</span>${segmented('fahrenheit', [[0, 'سلسیوس °C'], [1, 'فارنهایت °F']], s.fahrenheit ? 1 : 0)}</div></div>
@@ -111,16 +113,49 @@ const prefs = {
       <div class="card rows">${info.methods.map(([name], i) => `<button class="row nav radio ${i === s.method ? 'on' : ''}" data-s="method" data-i="${i}" role="radio" aria-checked="${i === s.method}">
         <span class="grow-label">${esc(name)}</span>${i === s.method ? icon('checkmark') : ''}</button>`).join('')}</div>
       ${shia ? '' : `<h2 class="section">وقت عصر</h2><div class="wide-seg">${segmented('hanafi', [[0, 'شافعی، مالکی، حنبلی'], [1, 'حنفی']], s.hanafi ? 1 : 0)}</div>`}
-      <p class="caption">اوقات به وقت محلی همان شهر و با احتساب ساعت تابستانی است. روش‌های شیعه سه وقت اذان و نیمه‌شب شرعی، و روش‌های اهل سنت پنج وقت نماز را نشان می‌دهند.</p>`;
+      <p class="caption">اوقات به وقت محلی همان شهر و با احتساب ساعت تابستانی است. روش‌های شیعه سه وقت اذان و نیمه‌شب شرعی، و روش‌های اهل سنت پنج وقت نماز را نشان می‌دهند.</p>
+      <h2 class="section">قبله</h2>${qiblaCard(info.qibla)}`;
   },
   about(s, info) {
+    const u = info.update, v = fa(u.latest || '');
+    const status = ['', 'در حال بررسی…', `روزپاد به‌روز است (نسخهٔ ${fa(info.version)}).`, 'بررسی انجام نشد. اتصال اینترنت را بررسی کنید.',
+      `در حال دریافت… ${fa(u.percent)}٪`, 'دریافت انجام نشد. دوباره امتحان کنید.', 'نصب‌کننده باز شد. مراحل آن را دنبال کنید.', `نسخهٔ ${v} منتشر شده است.`][u.state];
     return `<div class="card pad about"><div class="heading">روزپاد</div><div class="muted">نسخهٔ ${fa(info.version)}</div>
       <p class="caption">تقویم فارسی برای ویندوز و مک. این نرم‌افزار آزاد است و تحت مجوز GPL نسخهٔ ۳ منتشر می‌شود.</p>
       <p class="caption">© YoRHa Software ـ طراحی: Da3m0nZ</p></div>
+      <h2 class="section">به‌روزرسانی</h2>
+      <div class="card rows">${sw('update_check', 'بررسی خودکار نسخهٔ تازه', s.update_check)}
+        <div class="row"><span class="grow-label caption ${u.state === 3 || u.state === 5 ? 'red' : ''}" role="status">${status || 'هنوز بررسی نشده است.'}</span>
+          ${u.state === 7 || u.state === 5 ? `<button class="btn prominent" data-s="install">دریافت و نصب ${u.state === 7 ? 'نسخهٔ ' + v : ''}</button>`
+            : u.state === 1 || u.state === 4 ? '' : '<button class="link" data-s="check">بررسی الآن</button>'}</div></div>
+      <h2 class="section">نرم‌افزارها و داده‌های آزاد</h2>
+      <div class="card rows credits">${CREDITS.map(([n, l, w]) => `<div class="row"><span class="grow-label">${n}<span class="caption">${w}</span></span><span class="caption" dir="ltr">${l}</span></div>`).join('')}</div>
       <button class="btn wide-btn" data-s="github">صفحهٔ روزپاد در GitHub</button>
       <button class="btn wide-btn danger" data-s="quit">خروج از روزپاد</button>`;
   },
 };
+
+const CREDITS = [
+  ['Tauri', 'MIT / Apache-2.0', 'پنجره‌ها و برنامه'], ['Tiptap', 'MIT', 'ویرایشگر یادداشت'], ['Fluent UI System Icons', 'MIT', 'نمادها'],
+  ['Meteocons', 'MIT', 'نمادهای آب‌وهوا'], ['Vazirmatn', 'OFL-1.1', 'قلم متن'], ['Doran', '', 'قلم عنوان‌ها'],
+  ['Open-Meteo', 'CC BY 4.0', 'پیش‌بینی آب‌وهوا و کیفیت هوا'], ['WAQI (aqicn.org)', '', 'ایستگاه‌های سنجش هوا'],
+  ['ویکی‌پدیای فارسی', 'CC BY-SA 4.0', 'امروز در تاریخ'], ['TMDB، IGDB، Wikidata', '', 'تاریخ انتشار آثار'],
+  ['rrule، chrono-tz، ureq، serde', 'MIT / Apache-2.0', 'تقویم‌های شخصی و اینترنت'],
+];
+
+/** The direction of the qibla from the prayer city: a dial with north at the top. */
+function qiblaCard(q) {
+  if (!q) return '';
+  const a = q.degrees * Math.PI / 180, r = 46, x = 60 + r * Math.sin(a), y = 60 - r * Math.cos(a);
+  const marks = [['ش', 60, 22, 'var(--red)'], ['ق', 98, 64, 'var(--muted)'], ['ج', 60, 104, 'var(--muted)'], ['غ', 22, 64, 'var(--muted)']];
+  return `<div class="card pad qibla"><svg width="120" height="120" viewBox="0 0 120 120" aria-hidden="true">
+      <circle cx="60" cy="60" r="56" fill="var(--sunk)" stroke="var(--edge)"/>
+      ${marks.map(([t, mx, my, c]) => `<text x="${mx}" y="${my}" fill="${c}" font-size="13" font-weight="700" text-anchor="middle" dominant-baseline="middle">${t}</text>`).join('')}
+      <line x1="60" y1="60" x2="${x.toFixed(1)}" y2="${y.toFixed(1)}" stroke="var(--accent)" stroke-width="3" stroke-linecap="round"/>
+      <circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="5" fill="var(--accent)"/><circle cx="60" cy="60" r="4" fill="var(--ink)"/></svg>
+    <div><div class="heading">${fa(Math.round(q.degrees))} درجه از شمال</div><div class="muted">رو به ${esc(q.toward)} ـ ${esc(q.city)}</div>
+      <p class="caption">با قطب‌نما، شمال را پیدا کنید و به اندازهٔ این زاویه در جهت عقربه‌های ساعت بچرخید.</p></div></div>`;
+}
 
 /** The city list, with a search field; `pick` says which setting it fills. */
 function cityRows(s, info) {
@@ -150,6 +185,7 @@ pages.settings = async function (main) {
   const s = state.settings, p = state.pref;
   const info = await invoke('settings_info');
   info.sync = await invoke('sync_info');
+  [info.qibla, info.update] = await Promise.all([invoke('qibla'), invoke('update_info')]);
   if (wide && !p.section) p.section = 'general';
   state.feedCount = (await invoke('feeds_info')).count;
   const title = p.pick === 'feeds' ? 'تقویم‌های شخصی' : p.pick ? 'انتخاب شهر' : p.section ? SECTIONS.find(x => x[0] === p.section)[1] : 'تنظیمات';
@@ -171,6 +207,7 @@ pages.settings = async function (main) {
   }
   for (const seg of main.querySelectorAll('[data-seg]')) seg.addEventListener('pick', e => {
     if (seg.dataset.seg === 'appearance') saveSettings({ appearance: e.detail });
+    else if (seg.dataset.seg === 'bar_extra') saveSettings({ bar_extra: e.detail });
     else if (seg.dataset.seg === 'rial') saveSettings({ rial: e.detail === 1 });
     else if (seg.dataset.seg === 'fahrenheit') saveSettings({ fahrenheit: e.detail === 1 });
     else if (seg.dataset.seg === 'hanafi') saveSettings({ hanafi: e.detail === 1 });
@@ -182,7 +219,7 @@ pages.settings = async function (main) {
     const on = e.target.checked;
     if (k === 'sync') { await invoke('set_sync', { on }); return; }
     if (k === 'autostart') { e.target.checked = await invoke('set_autostart', { on }); return; }
-    if (['hotkeys', 'close_outside', 'adhan', 'meeting_alert', 'show_clocks', 'weather', 'weather_alert', 'prayers'].includes(k)) return saveSettings({ [k]: on });
+    if (['hotkeys', 'close_outside', 'adhan', 'meeting_alert', 'show_clocks', 'weather', 'weather_alert', 'prayers', 'update_check'].includes(k)) return saveSettings({ [k]: on });
     if (k.startsWith('widget')) { const w = [...(s.widgets || [false, false, false])]; w[Number(k.slice(6))] = on; return saveSettings({ widgets: w }); }
     if (k === 'sky') return saveSettings({ mask: on ? s.mask & ~(1 << 13) : s.mask | 1 << 13 });
     if (k.startsWith('bit')) { const i = Number(k.slice(3)); return saveSettings({ mask: on ? s.mask | 1 << i : s.mask & ~(1 << i) }); }
@@ -209,6 +246,8 @@ pages.settings = async function (main) {
       catch (err) { status.textContent = String(err); status.classList.add('red'); }
     }
     else if (k === 'sync-folder') invoke('choose_sync_folder');
+    else if (k === 'check') invoke('check_update');
+    else if (k === 'install') invoke('install_update');
     else if (k === 'theme') saveSettings({ theme: Number(i) });
     else if (k === 'method') saveSettings({ method: Number(i) });
     else if (k === 'refresh') { await invoke('refresh_fun'); refresh(); }

@@ -121,7 +121,7 @@ pub fn shift(state: tauri::State<State>, day: i32, days: i32) -> Option<Shifted>
     })
 }
 
-fn now_unix() -> i64 { std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0) }
+pub fn now_unix() -> i64 { std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0) }
 
 /// "۱۴:۳۵" for minutes since midnight.
 pub fn hhmm(minutes: i64) -> String { persian_text(&format!("{:02}:{:02}", minutes.rem_euclid(1440) / 60, minutes.rem_euclid(60))) }
