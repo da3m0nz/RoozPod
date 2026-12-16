@@ -6,7 +6,7 @@ const tauri = window.__TAURI__;
 const invoke = (cmd, args) => tauri.core.invoke(cmd, args);
 const label = new URLSearchParams(location.search).get('window') || 'board';
 const wide = label === 'full';
-document.body.className = wide ? 'full' : 'board';
+document.body.className = wide ? 'full' : label === 'hover' ? 'board hover' : 'board';
 
 const state = {
   today: 0,
@@ -135,7 +135,9 @@ async function render() {
 }
 /** Re-renders, keeping the page where it was scrolled to. */
 function refresh() { state.keepScroll = true; return render(); }
-function open(page) { state.page = page; if (wide) { state.settings.page = page; } return render(); }
+function open(page) {
+  if (page === 'notes:new') { state.newNote = true; page = 'notes'; }
+  state.page = page; if (wide) { state.settings.page = page; } return render(); }
 
 function sidebar() {
   const rows = [['search', 'جست‌وجو', 'search'], ['month', 'تقویم', 'calendar_rtl'], ['upcoming', 'پیش رو', 'calendar_week_start'],
@@ -146,6 +148,16 @@ function sidebar() {
     <div class="grow" data-tauri-drag-region></div>
     <div class="card today-card"><div class="k">امروز</div><div class="v">${esc(state.todayLabel || '')}</div><div class="clock-rows">${clockRows()}</div>${state.wx ? `<div class="today-wx">${weatherIcon(state.wx.icon, 24)}<b>${state.wx.temp}</b><span class="muted">${esc(state.wx.words)}</span></div>` : ''}</div>
     <button class="side-row ${state.page === 'settings' ? 'on' : pages.settings ? '' : 'soon'}" data-page="settings">${icon('settings')}تنظیمات</button></aside>`;
+}
+
+/** A short message at the bottom of the window («کپی شد»), gone after a moment. */
+function toast(text) {
+  let t = document.getElementById('toast');
+  if (!t) { t = document.createElement('div'); t.id = 'toast'; t.setAttribute('role', 'status'); document.body.append(t); }
+  t.textContent = text;
+  t.classList.add('on');
+  clearTimeout(toast.timer);
+  toast.timer = setTimeout(() => t.classList.remove('on'), 2200);
 }
 
 // ---------- input ----------
@@ -171,6 +183,23 @@ document.addEventListener('click', e => {
   else if (t.dataset.act === 'hide') flushNote().finally(() => invoke('hide_window', { label }));
   else if (t.dataset.act === 'full') invoke('switch_window', { toFull: true });
   else if (t.dataset.act === 'settings') open('settings');
+});
+
+// Ctrl (⌘ on the Mac) with 1 to 6 for the pages, «,» settings, F search, T today and N a new note.
+const SHORTCUT_PAGES = ['month', 'upcoming', 'reminders', 'notes', 'tools', 'search'];
+document.addEventListener('keydown', e => {
+  if (!(IS_MAC ? e.metaKey : e.ctrlKey) || e.altKey) return;
+  const k = e.key.toLowerCase(), code = e.code;
+  let page = null;
+  if (/^Digit[1-6]$/.test(code)) page = SHORTCUT_PAGES[Number(code.slice(5)) - 1];
+  else if (k === ',' || code === 'Comma') page = 'settings';
+  else if (code === 'KeyF') page = 'search';
+  else if (code === 'KeyN') page = 'notes:new';
+  else if (code === 'KeyT') { e.preventDefault(); state.day = state.today; return open('month'); }
+  if (!page) return;
+  e.preventDefault();
+  if (wide || page === 'month' || page === 'settings') open(page);
+  else invoke('switch_window', { toFull: true, page });
 });
 
 document.addEventListener('keydown', e => {

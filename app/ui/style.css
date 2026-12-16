@@ -98,6 +98,7 @@ button:focus-visible, [tabindex]:focus-visible { outline: 2px solid var(--accent
 
 /* ---------- the small window ---------- */
 body.board #app { padding: 14px 16px 16px; }
+body.hover #app { padding: 0; width: 472px; }
 .board-top { display: flex; align-items: center; justify-content: space-between; height: 32px; }
 .board-top .clock { font-weight: 700; font-size: var(--footnote); }
 .board-top .tools { display: flex; gap: 6px; }
@@ -509,3 +510,32 @@ button.item.hit:hover { background: var(--hover-cell); }
 .swatch em:first-of-type { right: 10px; } .swatch em:last-of-type { right: 30px; }
 .theme-name { display: flex; align-items: center; gap: 4px; font-size: var(--footnote); }
 .theme-name .icon { width: 16px; height: 16px; color: var(--accent); }
+
+/* ---------- the hover card ---------- */
+body.hover { background: var(--paper); }
+.hovercard { padding: 16px 20px 14px; border: 1px solid var(--edge); }
+.hc-top { display: flex; align-items: center; gap: 16px; }
+.hc-text { flex: 1; display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.hc-text h2 { margin: 0; font-size: 21px; }
+.hc-text .muted { font-size: var(--footnote); }
+.hc-clocks { font-size: var(--footnote); font-weight: 700; color: var(--accent); }
+.hc-wx { display: flex; align-items: center; gap: 8px; }
+.hc-wx div { display: flex; flex-direction: column; line-height: 1.3; }
+.hc-wx b { font-size: 20px; }
+.hc-wx span { font-size: var(--caption); }
+.hovercard .rule { margin: 12px 0 8px; }
+.hc-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; font-size: var(--footnote); }
+.hc-list li { display: flex; align-items: center; gap: 8px; }
+.hc-list li > i { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); flex: none; margin: 0 7px; }
+.hc-list svg { flex: none; }
+
+/* copy a date, at the foot of the day card */
+.copy-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: var(--footnote); }
+.copy-row .muted { margin-inline-end: auto; }
+.copy-row .btn { height: 28px; padding: 0 12px; }
+.copy-row .segment button { padding: 0 10px; }
+/* a short message at the bottom */
+#toast { position: fixed; bottom: 16px; left: 50%; transform: translate(-50%, 12px); opacity: 0; pointer-events: none; z-index: 50;
+  background: var(--ink); color: var(--paper); padding: 8px 16px; border-radius: 99px; font-size: var(--footnote); transition: opacity .2s, transform .2s; }
+#toast.on { opacity: 1; transform: translate(-50%, 0); }
+@media (prefers-reduced-motion: reduce) { #toast { transition: none; } }

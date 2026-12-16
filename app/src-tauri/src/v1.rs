@@ -79,6 +79,7 @@ impl Old {
             s.method = ((v >> 17) & 7) as usize;
             s.hanafi = (v >> 20) & 1 == 1;
             s.prayers = (v >> 21) & 1 == 0;
+            s.close_outside = (v >> 31) & 1 == 1;
         }
         #[cfg(windows)]
         {
@@ -106,6 +107,7 @@ impl Old {
             if let Some(v) = self.int("noWeather") { s.weather = v == 0; }
             if let Some(v) = self.int("noWeatherAlert") { s.weather_alert = v == 0; }
             if let Some(v) = self.int("hideClocks") { s.show_clocks = v == 0; }
+            if let Some(v) = self.int("closeOutside") { s.close_outside = v != 0; }
         }
     }
 }

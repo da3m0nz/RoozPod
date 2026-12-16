@@ -28,6 +28,8 @@ use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut,
 
 pub const BOARD_WIDTH: f64 = 472.0;
 pub const BOARD_HEIGHT: f64 = 640.0;
+/// How long the pointer rests on the tray icon before the hover card shows.
+const HOVER_DELAY_MS: u64 = 1200;
 pub const FULL_WIDTH: f64 = 1120.0;
 pub const FULL_HEIGHT: f64 = 700.0;
 
@@ -39,6 +41,10 @@ pub struct State {
     pub weather: Mutex<weather::Weather>,
     /// Where the tray icon was last clicked, to place the small window beside it.
     tray_rect: Mutex<Option<Rect>>,
+    /// The pointer is resting on the tray icon (and which rest it is), for the hover card.
+    hover: Mutex<(bool, u64)>,
+    /// When the small window last closed itself because you clicked elsewhere.
+    closed_outside: Mutex<Option<std::time::Instant>>,
 }
 
 /// Minutes past local midnight.
@@ -191,8 +197,9 @@ fn hide_window(app: AppHandle, label: String) { hide(&app, &label); }
 #[tauri::command]
 fn fit_board(app: AppHandle, height: f64) {
     if let Some(w) = app.get_webview_window("board") {
-        let _ = w.set_size(tauri::LogicalSize::new(BOARD_WIDTH, height.clamp(300.0, 900.0)));
-        place_board(&app, &w);
+        let height = height.clamp(300.0, 900.0);
+        let _ = w.set_size(tauri::LogicalSize::new(BOARD_WIDTH, height));
+        place_near_tray(&app, &w, Some((BOARD_WIDTH, height)));
     }
 }
 
@@ -204,6 +211,7 @@ fn quit(app: AppHandle) { app.exit(0); }
 fn window(app: &AppHandle, label: &str) -> WebviewWindow {
     if let Some(w) = app.get_webview_window(label) { return w; }
     let full = label == "full";
+    let hover = label == "hover";
     let size = app.state::<State>().settings.lock().unwrap().full_size;
     let b = WebviewWindowBuilder::new(app, label, WebviewUrl::App(format!("index.html?window={label}").into()))
         .title("روزپاد")
@@ -212,13 +220,28 @@ fn window(app: &AppHandle, label: &str) -> WebviewWindow {
         .resizable(full)
         .skip_taskbar(!full)
         .always_on_top(!full)
+        .focused(!hover)
         .shadow(true);
     let b = if full {
         b.inner_size(size.0.max(960.0), size.1.max(600.0)).min_inner_size(960.0, 600.0).center()
     } else {
-        b.inner_size(BOARD_WIDTH, BOARD_HEIGHT)
+        b.inner_size(BOARD_WIDTH, if hover { 120.0 } else { BOARD_HEIGHT })
     };
     let w = b.build().expect("window");
+    if label == "board" {
+        let app2 = app.clone();
+        w.on_window_event(move |e| {
+            if let tauri::WindowEvent::Focused(false) = e {
+                if !app2.state::<State>().settings.lock().unwrap().close_outside { return; }
+                let visible = app2.get_webview_window("board").map(|w| w.is_visible().unwrap_or(false)).unwrap_or(false);
+                if visible {
+                    *app2.state::<State>().closed_outside.lock().unwrap() = Some(std::time::Instant::now());
+                    let _ = app2.emit_to("board", "closing", ());
+                    hide(&app2, "board");
+                }
+            }
+        });
+    }
     if full {
         let app2 = app.clone();
         w.on_window_event(move |e| match e {
@@ -248,12 +271,18 @@ fn hide(app: &AppHandle, label: &str) {
     }
 }
 
-/// Places the small window next to the tray icon, inside the screen.
-fn place_board(app: &AppHandle, w: &WebviewWindow) {
+/// Places a small window (the board or the hover card) next to the tray icon, inside the screen.
+fn place_board(app: &AppHandle, w: &WebviewWindow) { place_near_tray(app, w, None); }
+
+/// The same, for a window about to take a new size (a hidden window may not report it yet).
+fn place_near_tray(app: &AppHandle, w: &WebviewWindow, logical: Option<(f64, f64)>) {
     let rect = *app.state::<State>().tray_rect.lock().unwrap();
-    let Ok(size) = w.outer_size() else { return };
     let monitor = w.current_monitor().ok().flatten().or_else(|| w.primary_monitor().ok().flatten());
     let Some(m) = monitor else { return };
+    let size = match logical {
+        Some((lw, lh)) => tauri::PhysicalSize::new((lw * m.scale_factor()) as u32, (lh * m.scale_factor()) as u32),
+        None => match w.outer_size() { Ok(s) => s, Err(_) => return },
+    };
     let (mp, ms) = (m.position(), m.size());
     let gap = (8.0 * m.scale_factor()) as i32;
     let (x, y) = match rect {
@@ -290,6 +319,12 @@ fn show_full(app: &AppHandle) {
 }
 
 fn toggle(app: &AppHandle, label: &str) {
+    hide_hover(app);
+    if label == "board" {
+        // clicking the icon while the board is open first takes the focus away and closes it
+        let just = app.state::<State>().closed_outside.lock().unwrap().take();
+        if just.is_some_and(|t| t.elapsed().as_millis() < 400) { return; }
+    }
     let open = app.get_webview_window(label).map(|w| w.is_visible().unwrap_or(false)).unwrap_or(false);
     if open { hide(app, label); } else if label == "full" { hide(app, "board"); show_full(app); } else { show_board(app); }
 }
@@ -324,7 +359,10 @@ fn refresh_tray(app: &AppHandle) {
         let e = st.engine.lock().unwrap();
         format!("{} {}", roozpod_core::WEEK[roozpod_core::weekday(j)], e.date_label(roozpod_core::PERSIAN, j, false))
     };
+    // On Windows the hover card takes the tooltip's place (both would show at once).
+    #[cfg(not(windows))]
     let _ = tray.set_tooltip(Some(&label));
+    if let Ok(menu) = tray_menu(app) { let _ = tray.set_menu(Some(menu)); }
     #[cfg(target_os = "macos")]
     {
         let _ = tray.set_icon(None);
@@ -338,30 +376,113 @@ fn refresh_tray(app: &AppHandle) {
 }
 
 fn build_tray(app: &AppHandle) -> tauri::Result<()> {
-    let open = MenuItem::with_id(app, "open", "باز کردن روزپاد", true, None::<&str>)?;
-    let full = MenuItem::with_id(app, "full", "پنجرهٔ بزرگ", true, None::<&str>)?;
-    let quit = MenuItem::with_id(app, "quit", "خروج", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&open, &full, &quit])?;
     TrayIconBuilder::with_id("main")
         .icon(tray_icon(roozpod_core::today(), false))
-        .menu(&menu)
+        .menu(&tray_menu(app)?)
         .show_menu_on_left_click(false)
         .on_menu_event(|app, e| match e.id.as_ref() {
-            "open" => show_board(app),
             "full" => { hide(app, "board"); show_full(app); }
+            "copy" | "copy-number" => {
+                use tauri_plugin_clipboard_manager::ClipboardExt;
+                let st = app.state::<State>();
+                let text = st.engine.lock().unwrap().date_label(roozpod_core::PERSIAN, roozpod_core::today(), e.id.as_ref() == "copy-number");
+                let _ = app.clipboard().write_text(text);
+            }
             "quit" => app.exit(0),
-            _ => {}
+            page => { hide(app, "board"); let _ = app.emit_to("full", "goto", page.to_string()); show_full(app); }
         })
         .on_tray_icon_event(|tray, e| {
-            if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, rect, .. } = e {
-                let app = tray.app_handle();
-                *app.state::<State>().tray_rect.lock().unwrap() = Some(rect);
-                toggle(app, "board");
+            let app = tray.app_handle();
+            match e {
+                TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, rect, .. } => {
+                    *app.state::<State>().tray_rect.lock().unwrap() = Some(rect);
+                    toggle(app, "board");
+                }
+                TrayIconEvent::Enter { rect, .. } | TrayIconEvent::Move { rect, .. } => {
+                    *app.state::<State>().tray_rect.lock().unwrap() = Some(rect);
+                    rest_on_icon(app);
+                }
+                TrayIconEvent::Leave { .. } => hide_hover(app),
+                _ => {}
             }
         })
         .build(app)?;
     refresh_tray(app);
     Ok(())
+}
+
+/// The right-click menu: today's date, the pages, copying today's date, and quitting.
+fn tray_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
+    use tauri::menu::PredefinedMenuItem;
+    let title = {
+        let st = app.state::<State>();
+        let e = st.engine.lock().unwrap();
+        let j = roozpod_core::today();
+        format!("{} {}", views::day(&e, j, 0).weekday, e.date_label(roozpod_core::PERSIAN, j, false))
+    };
+    let item = |id: &str, text: &str| MenuItem::with_id(app, id, text, true, None::<&str>);
+    let today = MenuItem::with_id(app, "today", title, false, None::<&str>)?;
+    let sep = || PredefinedMenuItem::separator(app);
+    Menu::with_items(app, &[
+        &today, &sep()?,
+        &item("full", "پنجرهٔ کامل")?, &item("month", "تقویم")?, &item("upcoming", "پیش رو")?, &item("reminders", "یادآور تازه")?,
+        &item("tools", "ابزار")?, &item("search", "جست‌وجو")?, &sep()?,
+        &item("copy", "کپی تاریخ امروز")?, &item("copy-number", "کپی تاریخ عددی امروز")?, &sep()?,
+        &item("settings", "تنظیمات")?, &sep()?,
+        &item("quit", "خروج از روزپاد")?,
+    ])
+}
+
+// ---------- the hover card ----------
+
+/// The pointer rests on the tray icon: after a moment the card with today's summary shows,
+/// unless a window of RoozPod is already open.
+fn rest_on_icon(app: &AppHandle) {
+    let gen = {
+        let st = app.state::<State>();
+        let mut h = st.hover.lock().unwrap();
+        if h.0 { return; }
+        h.0 = true;
+        h.1 += 1;
+        h.1
+    };
+    let app = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(HOVER_DELAY_MS));
+        let h = *app.state::<State>().hover.lock().unwrap();
+        if !h.0 || h.1 != gen { return; }
+        let open = ["board", "full"].iter().any(|l| app.get_webview_window(l).is_some_and(|w| w.is_visible().unwrap_or(false)));
+        if !open { let _ = app.emit_to("hover", "hover-show", ()); }
+    });
+}
+
+fn hide_hover(app: &AppHandle) {
+    app.state::<State>().hover.lock().unwrap().0 = false;
+    if let Some(w) = app.get_webview_window("hover") { let _ = w.hide(); }
+}
+
+/// The hover card has drawn itself: show it at its height, if the pointer is still on the icon.
+#[tauri::command]
+fn show_hover(app: AppHandle, height: f64) {
+    if !app.state::<State>().hover.lock().unwrap().0 { return; }
+    if let Some(w) = app.get_webview_window("hover") {
+        let height = height.clamp(80.0, 600.0);
+        let _ = w.set_size(tauri::LogicalSize::new(BOARD_WIDTH, height));
+        place_near_tray(&app, &w, Some((BOARD_WIDTH, height)));
+        let _ = w.show();
+        // some systems size a hidden window only once it has shown
+        let w2 = w.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(30));
+            let _ = w2.set_size(tauri::LogicalSize::new(BOARD_WIDTH, height));
+        });
+    }
+}
+
+/// A date as text or numbers («۲۵ آذر ۱۴۰۵» or «۱۴۰۵/۰۹/۲۵»), to copy.
+#[tauri::command]
+fn date_text(state: tauri::State<State>, day: i32, cal: usize, numeric: bool) -> String {
+    state.engine.lock().unwrap().date_label(cal.min(2), day, numeric)
 }
 
 // ---------- shortcuts ----------
@@ -384,6 +505,12 @@ fn register_hotkeys(app: &AppHandle) {
 /// `--open` shows the small window, `--full` the full one. Starting RoozPod again
 /// while it runs shows the small window.
 fn open_from_args(app: &AppHandle, args: &[String], again: bool) {
+    if args.iter().any(|a| a == "--hover") {
+        // shows the hover card as if the pointer rested on the icon (for checking it without a tray)
+        app.state::<State>().hover.lock().unwrap().0 = true;
+        let app = app.clone();
+        std::thread::spawn(move || { std::thread::sleep(std::time::Duration::from_secs(3)); let _ = app.emit_to("hover", "hover-show", ()); });
+    }
     if args.iter().any(|a| a == "--full") { show_full(app); }
     else if again || args.iter().any(|a| a == "--open") { show_board(app); }
 }
@@ -395,6 +522,7 @@ fn main() {
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
                 .with_handler(|app, shortcut, e| {
@@ -414,7 +542,7 @@ fn main() {
             engine.display_mask = settings.mask;
             let (data, migrated) = reminders::load(&handle);
             engine.reminders = data.engine_reminders();
-            app.manage(State { settings: Mutex::new(settings), engine: Mutex::new(engine), data: Mutex::new(data), fun: Mutex::new(Default::default()), weather: Mutex::new(Default::default()), tray_rect: Mutex::new(None) });
+            app.manage(State { settings: Mutex::new(settings), engine: Mutex::new(engine), data: Mutex::new(data), fun: Mutex::new(Default::default()), weather: Mutex::new(Default::default()), tray_rect: Mutex::new(None), hover: Mutex::new((false, 0)), closed_outside: Mutex::new(None) });
             if migrated { reminders::save(&handle); }
             online::load_fun_cache(&handle);
             online::maybe_fetch_fun(&handle, false);
@@ -424,6 +552,7 @@ fn main() {
             // Both windows are made now, hidden, so the first switch between them is instant.
             window(&handle, "board");
             window(&handle, "full");
+            window(&handle, "hover");
             open_from_args(&handle, &std::env::args().collect::<Vec<_>>(), false);
             // The date on the tray icon changes at midnight.
             std::thread::spawn(move || {
@@ -443,7 +572,7 @@ fn main() {
             });
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![today, month, settings::settings_info, settings::set_autostart, settings::refresh_fun, tools::convert_date, tools::distance, tools::age, tools::shift, tools::world_time, tools::loan, tools::fix_text, tools::check_number, tools::cities, tools::clocks, weather::weather, weather::prayers, day, upcoming, search, soon, get_settings, set_settings, switch_window, reveal, ymd, from_ymd, hide_window, fit_board, quit,
+        .invoke_handler(tauri::generate_handler![today, month, settings::settings_info, settings::set_autostart, settings::refresh_fun, tools::convert_date, tools::distance, tools::age, tools::shift, tools::world_time, tools::loan, tools::fix_text, tools::check_number, tools::cities, tools::clocks, weather::weather, weather::prayers, day, upcoming, search, soon, get_settings, set_settings, switch_window, reveal, ymd, from_ymd, hide_window, fit_board, quit, show_hover, date_text,
             reminders::reminders, reminders::add_reminder, reminders::delete_reminder, reminders::toggle_countdown, reminders::quick_reminder, reminders::countdown_options, reminders::add_countdown,
             reminders::export_reminders, reminders::import_reminders, reminders::reminder_to_calendar,
             notes::notes, notes::save_note, notes::delete_note, notes::pin_note, notes::toggle_check])

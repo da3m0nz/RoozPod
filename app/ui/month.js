@@ -74,8 +74,18 @@ function dayCard(d, w, p) {
     h += `<div class="group">${g.title ? `<h3>${esc(g.title)}</h3>` : ''}<ul>${g.items.map(i =>
       i.phase != null ? `<li class="moon">${moon(i.phase)}${esc(i.text)}</li>` : `<li>${esc(i.text)}</li>`).join('')}</ul></div>`;
   }
-  return h + prayerGroup(p) + '</section>';
+  const cal = state.copyCal || 0;
+  return h + prayerGroup(p) + `<hr class="rule"><div class="copy-row"><span class="muted">کپی تاریخ</span>
+    ${segmented('copycal', [[0, 'شمسی'], [1, 'میلادی'], [2, 'قمری']], cal)}
+    <button class="btn" data-copy="0">متنی</button><button class="btn" data-copy="1">عددی</button></div></section>`;
 }
+document.addEventListener('pick', e => { if (e.target.dataset?.seg === 'copycal') state.copyCal = e.detail; });
+document.addEventListener('click', async e => {
+  const b = e.target.closest('[data-copy]');
+  if (!b) return;
+  const text = await invoke('date_text', { day: state.day, cal: state.copyCal || 0, numeric: b.dataset.copy === '1' });
+  try { await navigator.clipboard.writeText(text); toast(`کپی شد: ${text}`); } catch (_) { toast('کپی تاریخ انجام نشد.'); }
+});
 
 function viewSwitch() {
   return `<div class="segment" role="tablist"><button data-view="month" class="${state.week ? '' : 'on'}">ماه</button><button data-view="week" class="${state.week ? 'on' : ''}">هفته</button></div>`;
@@ -120,3 +130,19 @@ async function weekTitle() {
   return `${ay === b.date.split(' ')[2] ? `${ad} ${am}` : a.date} تا ${last}`;
 }
 
+
+/** The card that shows while the pointer rests on the tray icon: today in short. */
+async function hoverCard() {
+  const d = await invoke('day', { day: state.today });
+  const w = state.wx;
+  const items = [];
+  for (const g of d.groups) for (const i of g.items) if (items.length < 7) items.push([g.title, i]);
+  const clocks = state.settings.show_clocks ? clockText() : '';
+  return `<div class="hovercard"><div class="hc-top">
+      <div class="hc-text"><h2 class="heading">${esc(d.weekday)}، ${esc(d.date)}</h2>
+        <div class="muted">${d.dates.map(x => esc(x[1])).join(' ـ ')}</div>
+        ${clocks ? `<div class="hc-clocks">${esc(clocks)}</div>` : ''}</div>
+      ${w ? `<div class="hc-wx">${weatherIcon(w.icon, 40)}<div><b>${w.temp}</b><span class="muted">${esc(w.words)}</span></div></div>` : ''}</div>
+    ${items.length ? `<hr class="rule"><ul class="hc-list">${items.map(([t, i]) =>
+      `<li>${i.phase != null ? moon(i.phase) : '<i></i>'}<span>${esc(i.text)}</span></li>`).join('')}</ul>` : ''}</div>`;
+}

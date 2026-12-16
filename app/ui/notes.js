@@ -162,6 +162,7 @@ async function flushNote() {
 
 pages.notes = async function (main) {
   const st = state.note;
+  if (state.newNote) { state.newNote = false; Object.assign(st, { index: null, onDay: false, fresh: true }); }
   await loadEditor();
   let rows = await invoke('notes');
   if (st.index != null && !rows[st.index]) Object.assign(st, { index: null, fresh: true });

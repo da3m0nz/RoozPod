@@ -55,8 +55,12 @@ const prefs = {
         <div class="row"><span>دما</span>${segmented('fahrenheit', [[0, 'سلسیوس °C'], [1, 'فارنهایت °F']], s.fahrenheit ? 1 : 0)}</div></div>
       <h2 class="section">سیستم</h2>
       <div class="card rows">${sw('autostart', 'اجرا هنگام ورود به سیستم', info.autostart)}
-        ${sw('hotkeys', `باز کردن تقویم با <span dir="ltr">${key}</span>`, s.hotkeys)}</div>
-      <p class="caption">پنجرهٔ کامل با <span dir="ltr">${IS_MAC ? '⌃⌥⇧R' : 'Ctrl + Alt + Shift + R'}</span> باز می‌شود.</p>`;
+        ${sw('hotkeys', `باز کردن تقویم با <span dir="ltr">${key}</span>`, s.hotkeys)}
+        ${sw('close_outside', 'بستن تقویم با کلیک بیرون از آن', s.close_outside)}</div>
+      <p class="caption">پنجرهٔ کامل با <span dir="ltr">${IS_MAC ? '⌃⌥⇧R' : 'Ctrl + Alt + Shift + R'}</span> باز می‌شود.
+        میانبرها: <span dir="ltr">${IS_MAC ? '⌘ 1' : 'Ctrl + 1'}</span> تا <span dir="ltr">${IS_MAC ? '⌘ 6' : 'Ctrl + 6'}</span> بخش‌ها،
+        <span dir="ltr">${IS_MAC ? '⌘ ,' : 'Ctrl + ,'}</span> تنظیمات، <span dir="ltr">${IS_MAC ? '⌘ F' : 'Ctrl + F'}</span> جست‌وجو،
+        <span dir="ltr">${IS_MAC ? '⌘ T' : 'Ctrl + T'}</span> امروز، و <span dir="ltr">${IS_MAC ? '⌘ N' : 'Ctrl + N'}</span> یادداشت تازه.</p>`;
   },
   calendars(s) {
     const m = s.mask, events = bit(m, 3);
@@ -154,7 +158,7 @@ pages.settings = async function (main) {
     if (!k) return;
     const on = e.target.checked;
     if (k === 'autostart') { e.target.checked = await invoke('set_autostart', { on }); return; }
-    if (['hotkeys', 'show_clocks', 'weather', 'weather_alert', 'prayers'].includes(k)) return saveSettings({ [k]: on });
+    if (['hotkeys', 'close_outside', 'show_clocks', 'weather', 'weather_alert', 'prayers'].includes(k)) return saveSettings({ [k]: on });
     if (k === 'sky') return saveSettings({ mask: on ? s.mask & ~(1 << 13) : s.mask | 1 << 13 });
     if (k.startsWith('bit')) { const i = Number(k.slice(3)); return saveSettings({ mask: on ? s.mask | 1 << i : s.mask & ~(1 << i) }); }
   };

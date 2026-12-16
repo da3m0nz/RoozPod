@@ -1,7 +1,27 @@
 // Starts the interface once every page file is loaded.
 'use strict';
 
+// The hover card only draws today's summary when Rust asks, then asks to be shown.
+async function startHover() {
+  const draw = async () => {
+    state.settings = await invoke('get_settings');
+    await refreshToday();
+    await refreshClocks();
+    state.wx = (await invoke('weather', { day: state.today }))?.today;
+    applyTheme(state.todayMonth);
+    const app = document.getElementById('app');
+    app.innerHTML = await hoverCard();
+    // a hidden window gets no animation frames, so measure now (the card has a fixed width),
+    // then once more when it shows, in case the fonts changed the height
+    const height = () => Math.ceil(app.firstElementChild.getBoundingClientRect().height);
+    await invoke('show_hover', { height: height() });
+    requestAnimationFrame(() => invoke('show_hover', { height: height() }));
+  };
+  tauri.event.listen('hover-show', draw);
+}
+
 (async () => {
+  if (label === 'hover') return startHover();
   state.settings = await invoke('get_settings');
   await refreshClocks();
   state.wx = (await invoke('weather', { day: state.today }))?.today;
@@ -13,6 +33,7 @@
   // a change this window just saved itself (a note) needs no new drawing
   tauri.event.listen('data', () => { if (Date.now() < (state.quietUntil || 0)) return; if (!document.activeElement?.closest('input,textarea,[contenteditable]')) refresh(); });
   tauri.event.listen('shown', () => render());
+  tauri.event.listen('closing', () => flushNote().catch(() => {}));
   // switching windows: draw the page while hidden, then ask to be shown
   tauri.event.listen('prepare', async e => {
     try {

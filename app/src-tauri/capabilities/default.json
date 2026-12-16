@@ -4,7 +4,8 @@
   "description": "What the RoozPod windows may call.",
   "windows": [
     "board",
-    "full"
+    "full",
+    "hover"
   ],
   "permissions": [
     "core:default",
