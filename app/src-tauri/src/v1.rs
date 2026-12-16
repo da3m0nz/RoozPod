@@ -81,6 +81,7 @@ impl Old {
             s.prayers = (v >> 21) & 1 == 0;
             s.close_outside = (v >> 31) & 1 == 1;
             s.adhan = (v >> 22) & 1 == 1;
+            s.meeting_alert = (v >> 8) & 1 == 1;
         }
         #[cfg(windows)]
         {
@@ -89,6 +90,8 @@ impl Old {
             if let Some(v) = self.int("PrayerCity") { s.prayer_city = v.max(0) as usize; }
             if let Some(v) = self.int("Clocks") { s.clocks = [(v & 511) as usize, ((v >> 9) & 511) as usize]; s.show_clocks = (v >> 18) & 1 == 0; }
         }
+        if let Some(v) = self.int("Sync") { s.sync = v & 1 == 1; }
+        if let Some(p) = self.string("SyncPath") { s.sync_path = p; }
         // RoozPod 1's themes, in the same order up to 6 (aurora glass became «فیروزه», the starry
         // night «شب», the meadow «باغ», retro «غروب»); its eighth theme is gone, so it becomes «غروب».
         if let Some(v) = self.int("Theme").or_else(|| self.int("theme")) { s.theme = match v { 0..=6 => v as u8, 7 => 6, _ => 0 }; }
@@ -109,6 +112,7 @@ impl Old {
             if let Some(v) = self.int("noWeatherAlert") { s.weather_alert = v == 0; }
             if let Some(v) = self.int("hideClocks") { s.show_clocks = v == 0; }
             if let Some(v) = self.int("closeOutside") { s.close_outside = v != 0; }
+            if let Some(v) = self.int("meetingAlert") { s.meeting_alert = v != 0; }
         }
     }
 }

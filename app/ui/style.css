@@ -554,3 +554,12 @@ body.notice #app.in { opacity: 1; }
 .notice-card .title { font-weight: 700; line-height: 1.5; overflow-wrap: anywhere; }
 .notice-card .detail { font-size: var(--footnote); color: var(--muted); line-height: 1.6; }
 .notice-card .snooze { align-self: flex-start; margin-top: 8px; height: 28px; color: var(--accent); font-weight: 700; font-size: var(--footnote); }
+
+/* personal calendars */
+.card.feeds { padding: 0; overflow: hidden; }
+.card.feeds textarea { width: 100%; border: 0; background: transparent; color: var(--ink); font: 13px/1.7 ui-monospace, Menlo, Consolas, monospace;
+  padding: 12px 14px; resize: vertical; min-height: 120px; outline: none; user-select: text; -webkit-user-select: text; }
+.card.feeds:focus-within { border-color: var(--accent); }
+.caption.red { color: var(--red); }
+.sync-where { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; }
+.sync-where [dir="ltr"] { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

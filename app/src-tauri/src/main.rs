@@ -7,7 +7,9 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod data;
+mod feeds;
 mod notes;
+mod ical;
 mod notice;
 mod online;
 mod reminders;
@@ -77,6 +79,11 @@ fn day(state: tauri::State<State>, day: i32) -> views::Day {
         let at = v.groups.iter().position(|g| g.title == "آسمان").unwrap_or(v.groups.len());
         v.groups.insert(at, views::Group { title: "یادداشت‌ها".into(), items });
     }
+    // the personal calendars' events, first
+    if mask & 8 != 0 && mask & (1 << 8) != 0 {
+        let items: Vec<views::Item> = feeds::day_lines(day).into_iter().map(|text| views::Item { text, phase: None }).collect();
+        if !items.is_empty() { v.groups.insert(0, views::Group { title: "تقویم‌های شخصی".into(), items }); }
+    }
     v
 }
 
@@ -134,6 +141,7 @@ fn set_settings(app: AppHandle, state: tauri::State<State>, value: Settings) {
     state.engine.lock().unwrap().display_mask = state.settings.lock().unwrap().mask;
     online::maybe_fetch_fun(&app, false);
     weather::maybe_fetch(&app);
+    feeds::maybe_fetch(&app, false);
     let _ = app.emit("settings", ());
     refresh_tray(&app);
 }
@@ -362,6 +370,8 @@ fn refresh_tray(app: &AppHandle) {
         let e = st.engine.lock().unwrap();
         format!("{} {}", roozpod_core::WEEK[roozpod_core::weekday(j)], e.date_label(roozpod_core::PERSIAN, j, false))
     };
+    #[cfg(windows)]
+    let _ = &label;
     // On Windows the hover card takes the tooltip's place (both would show at once).
     #[cfg(not(windows))]
     let _ = tray.set_tooltip(Some(&label));
@@ -570,6 +580,9 @@ fn main() {
                     std::thread::sleep(std::time::Duration::from_secs(20));
                     reminders::tick(&handle);
                     notice::tick(&handle);
+                    sync::read(&handle, false);
+                    feeds::maybe_fetch(&handle, false);
+                    feeds::alert_tick(&handle);
                     weather::adhan_tick(&handle);
                     online::maybe_fetch_fun(&handle, false);
                     weather::maybe_fetch(&handle);
@@ -583,7 +596,7 @@ fn main() {
             });
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![today, month, settings::settings_info, settings::set_autostart, settings::refresh_fun, tools::convert_date, tools::distance, tools::age, tools::shift, tools::world_time, tools::loan, tools::fix_text, tools::check_number, tools::cities, tools::clocks, weather::weather, weather::prayers, day, upcoming, search, soon, get_settings, set_settings, switch_window, reveal, ymd, from_ymd, hide_window, fit_board, quit, show_hover, date_text, notice::notice_ready, notice::notice_done,
+        .invoke_handler(tauri::generate_handler![today, month, settings::settings_info, settings::set_autostart, settings::refresh_fun, tools::convert_date, tools::distance, tools::age, tools::shift, tools::world_time, tools::loan, tools::fix_text, tools::check_number, tools::cities, tools::clocks, weather::weather, weather::prayers, day, upcoming, search, soon, get_settings, set_settings, switch_window, reveal, ymd, from_ymd, hide_window, fit_board, quit, show_hover, date_text, notice::notice_ready, notice::notice_done, sync::sync_info, sync::set_sync, sync::choose_sync_folder, feeds::feeds_info, feeds::save_feeds,
             reminders::reminders, reminders::add_reminder, reminders::delete_reminder, reminders::toggle_countdown, reminders::quick_reminder, reminders::countdown_options, reminders::add_countdown,
             reminders::export_reminders, reminders::import_reminders, reminders::reminder_to_calendar,
             notes::notes, notes::save_note, notes::delete_note, notes::pin_note, notes::toggle_check])

@@ -53,6 +53,11 @@ const prefs = {
       <h2 class="section">واحدها</h2>
       <div class="card rows"><div class="row"><span>پول</span>${segmented('rial', [[0, 'تومان'], [1, 'ریال']], s.rial ? 1 : 0)}</div>
         <div class="row"><span>دما</span>${segmented('fahrenheit', [[0, 'سلسیوس °C'], [1, 'فارنهایت °F']], s.fahrenheit ? 1 : 0)}</div></div>
+      <h2 class="section">همگام‌سازی</h2>
+      <div class="card rows">${sw('sync', 'یادآورها و یادداشت‌ها در فضای ابری', info.sync.on)}
+        ${info.sync.on ? `<div class="row"><span class="grow-label sync-where"><span class="caption" dir="ltr">${esc(info.sync.path)}</span>${info.sync.words ? `<span class="caption">${esc(info.sync.words)}</span>` : ''}</span>
+          <button class="link" data-s="sync-folder">انتخاب پوشه</button></div>` : ''}</div>
+      <p class="caption">روشن کنید تا یادآورها و یادداشت‌ها در iCloud Drive یا OneDrive ذخیره و بین ویندوز و مک یکی شوند؛ با روزپاد ۱ هم کار می‌کند.</p>
       <h2 class="section">سیستم</h2>
       <div class="card rows">${sw('autostart', 'اجرا هنگام ورود به سیستم', info.autostart)}
         ${sw('hotkeys', `باز کردن تقویم با <span dir="ltr">${key}</span>`, s.hotkeys)}
@@ -69,7 +74,9 @@ const prefs = {
       + group('نام ماه‌ها', [sw('bit11', OPTION_NAMES[11], bit(m, 11)),
         `<div class="row"><span>ماه‌های میلادی</span>${segmented('english', [[0, 'ژوئیه، اوت'], [1, 'جولای، آگوست']], bit(m, 12) ? 1 : 0)}</div>`])
       + group('تعطیلات و آسمان', [sw('bit7', OPTION_NAMES[7], bit(m, 7)), sw('sky', OPTION_NAMES[13], !bit(m, 13))])
-      + group('رویدادها', [sw('bit3', OPTION_NAMES[3], events), ...[8, 4, 5, 6, 9, 10].map(i => sw('bit' + i, OPTION_NAMES[i], bit(m, i), events))]);
+      + group('رویدادها', [sw('bit3', OPTION_NAMES[3], events), ...[8, 4, 5, 6, 9, 10].map(i => sw('bit' + i, OPTION_NAMES[i], bit(m, i), events))])
+      + group('تقویم‌های شخصی', [navRow('pick-feeds', 'اتصال Google Calendar یا iCal', state.feedCount ? `${fa(state.feedCount)} تقویم` : 'هیچ'),
+        sw('meeting_alert', 'اعلان ۱۰ دقیقه پیش از قرار', s.meeting_alert)]);
   },
   fun(s, info) {
     const m = s.mask, any = (m >> 14 & 127) !== 0;
@@ -123,15 +130,27 @@ function cityRows(s, info) {
   return rows.slice(0, 80).map(([i, name]) => `<button class="row nav radio ${i === current ? 'on' : ''}" data-s="city" data-i="${i}">
     <span class="grow-label">${esc(name)}</span>${i === current ? icon('checkmark') : ''}</button>`).join('') || '<div class="row muted">شهری پیدا نشد.</div>';
 }
+/** The personal calendars: one private iCal address per line. */
+async function feedsPage() {
+  const f = await invoke('feeds_info');
+  return `<p class="caption intro">نشانی خصوصی iCal را از تنظیمات تقویم کپی کنید و هر نشانی HTTPS را در یک سطر بگذارید (حداکثر پنج تقویم).
+      در Google Calendar: تنظیمات تقویم ← «نشانی خصوصی در قالب iCal». این نشانی را به کسی ندهید؛ روزپاد آن را رمزشده نگه می‌دارد.</p>
+    <div class="card feeds"><textarea id="feeds" dir="ltr" spellcheck="false" rows="5" aria-label="نشانی تقویم‌ها" placeholder="https://calendar.google.com/calendar/ical/…/basic.ics">${esc(f.text)}</textarea></div>
+    <div class="label-row"><span class="caption" id="feeds-status">${esc(f.status)}</span>
+      <span><button class="btn" data-s="feeds-clear">قطع همه</button> <button class="btn prominent" data-s="feeds-save">ذخیره</button></span></div>
+    <p class="caption">رویدادهای این تقویم‌ها فقط خوانده می‌شوند و در کارت هر روز، زیر «تقویم‌های شخصی»، دیده می‌شوند. «رویدادهای شخصی» در «تقویم و رویداد» باید روشن باشد.</p>`;
+}
 const cityPicker = (s, info) => `<label class="search-well">${icon('search')}<input id="city-q" dir="auto" placeholder="نام شهر به فارسی یا انگلیسی" value="${esc(state.pref.query)}" aria-label="جست‌وجوی شهر"></label>
   <div class="card rows" id="city-list">${cityRows(s, info)}</div>`;
 
 pages.settings = async function (main) {
   const s = state.settings, p = state.pref;
   const info = await invoke('settings_info');
+  info.sync = await invoke('sync_info');
   if (wide && !p.section) p.section = 'general';
-  const title = p.pick ? 'انتخاب شهر' : p.section ? SECTIONS.find(x => x[0] === p.section)[1] : 'تنظیمات';
-  const body = p.pick ? cityPicker(s, info) : p.section ? prefs[p.section](s, info)
+  state.feedCount = (await invoke('feeds_info')).count;
+  const title = p.pick === 'feeds' ? 'تقویم‌های شخصی' : p.pick ? 'انتخاب شهر' : p.section ? SECTIONS.find(x => x[0] === p.section)[1] : 'تنظیمات';
+  const body = p.pick === 'feeds' ? await feedsPage() : p.pick ? cityPicker(s, info) : p.section ? prefs[p.section](s, info)
     : `<div class="card rows">${SECTIONS.map(([id, name, ic]) => `<button class="row nav" data-s="section" data-i="${id}">${icon(ic)}<span class="grow-label">${name}</span>${icon('chevron_left')}</button>`).join('')}</div>`;
   const back = p.pick || (!wide && p.section) || !wide
     ? `<button class="btn round" data-s="back" title="بازگشت" aria-label="بازگشت">${icon('chevron_right')}</button>` : '';
@@ -158,8 +177,9 @@ pages.settings = async function (main) {
     const k = e.target.dataset.s;
     if (!k) return;
     const on = e.target.checked;
+    if (k === 'sync') { await invoke('set_sync', { on }); return; }
     if (k === 'autostart') { e.target.checked = await invoke('set_autostart', { on }); return; }
-    if (['hotkeys', 'close_outside', 'adhan', 'show_clocks', 'weather', 'weather_alert', 'prayers'].includes(k)) return saveSettings({ [k]: on });
+    if (['hotkeys', 'close_outside', 'adhan', 'meeting_alert', 'show_clocks', 'weather', 'weather_alert', 'prayers'].includes(k)) return saveSettings({ [k]: on });
     if (k === 'sky') return saveSettings({ mask: on ? s.mask & ~(1 << 13) : s.mask | 1 << 13 });
     if (k.startsWith('bit')) { const i = Number(k.slice(3)); return saveSettings({ mask: on ? s.mask | 1 << i : s.mask & ~(1 << i) }); }
   };
@@ -178,6 +198,13 @@ pages.settings = async function (main) {
       else if (w === 'prayer') await saveSettings({ prayer_city: n + 1 });
       else { const c = [...s.clocks]; c[Number(w.slice(5))] = n + 1; await saveSettings({ clocks: c }); }
     }
+    else if (k === 'feeds-save' || k === 'feeds-clear') {
+      const box = main.querySelector('#feeds'), status = main.querySelector('#feeds-status');
+      if (k === 'feeds-clear') box.value = '';
+      try { await invoke('save_feeds', { text: box.value }); status.textContent = box.value.trim() ? 'ذخیره شد. در حال دریافت رویدادها…' : 'تقویمی متصل نیست'; status.classList.remove('red'); }
+      catch (err) { status.textContent = String(err); status.classList.add('red'); }
+    }
+    else if (k === 'sync-folder') invoke('choose_sync_folder');
     else if (k === 'theme') saveSettings({ theme: Number(i) });
     else if (k === 'method') saveSettings({ method: Number(i) });
     else if (k === 'refresh') { await invoke('refresh_fun'); refresh(); }
