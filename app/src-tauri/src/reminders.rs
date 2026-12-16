@@ -5,7 +5,6 @@ use roozpod_core::{persian_text, PERSIAN, REMINDER_COUNTDOWN};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_dialog::DialogExt;
-use tauri_plugin_notification::NotificationExt;
 
 pub const REPEATS: [&str; 5] = ["یک‌بار", "هر ماه", "هر سال", "هر روز", "هر هفته"];
 pub const LEADS: [&str; 3] = ["سر وقت", "۱ ساعت قبل", "۱ روز قبل"];
@@ -168,10 +167,6 @@ pub fn reminder_to_calendar(app: AppHandle, state: tauri::State<State>, index: u
 
 // ---------- alerts ----------
 
-fn notify(app: &AppHandle, title: &str, body: &str) {
-    let _ = app.notification().builder().title(title).body(body).show();
-}
-
 /// Called every 20 seconds: early alerts (an hour or a day before, within the first half hour
 /// of that moment) and the reminders themselves, each once.
 pub fn tick(app: &AppHandle) {
@@ -215,7 +210,7 @@ pub fn tick(app: &AppHandle) {
         drop(data);
         if dirty { save(app); }
     }
-    for (_, title, detail) in notices { notify(app, &title, &detail); }
+    for (kind, title, detail) in notices { crate::notice::show(app, &kind, &title, &detail); }
 }
 
 /// What «شمارش معکوس» can follow: the built-in events (key, name, on) and the reminders marked for it (index, title).

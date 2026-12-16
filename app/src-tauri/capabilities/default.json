@@ -5,7 +5,8 @@
   "windows": [
     "board",
     "full",
-    "hover"
+    "hover",
+    "notice"
   ],
   "permissions": [
     "core:default",

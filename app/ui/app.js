@@ -6,7 +6,7 @@ const tauri = window.__TAURI__;
 const invoke = (cmd, args) => tauri.core.invoke(cmd, args);
 const label = new URLSearchParams(location.search).get('window') || 'board';
 const wide = label === 'full';
-document.body.className = wide ? 'full' : label === 'hover' ? 'board hover' : 'board';
+document.body.className = wide ? 'full' : label === 'hover' ? 'board hover' : label === 'notice' ? 'notice' : 'board';
 
 const state = {
   today: 0,

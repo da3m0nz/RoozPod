@@ -95,6 +95,7 @@ const prefs = {
       <p class="caption">${s.weather ? 'از Open-Meteo.com و ایستگاه‌های سنجش WAQI (aqicn.org). فقط مختصات شهر فرستاده می‌شود.' : 'خاموش است. چیزی فرستاده نمی‌شود.'}</p>
       <h2 class="section">اوقات شرعی</h2>
       <div class="card rows">${sw('prayers', 'نمایش اوقات شرعی در کارت روز', s.prayers)}
+        ${sw('adhan', 'اعلان بی‌صدا هنگام اذان', s.adhan)}
         ${navRow('pick-prayer', 'شهر اوقات شرعی', s.prayer_city ? city(s.prayer_city - 1) : 'همان شهر شما')}</div>
       <h2 class="section">روش محاسبه</h2>
       <div class="card rows">${info.methods.map(([name], i) => `<button class="row nav radio ${i === s.method ? 'on' : ''}" data-s="method" data-i="${i}" role="radio" aria-checked="${i === s.method}">
@@ -158,7 +159,7 @@ pages.settings = async function (main) {
     if (!k) return;
     const on = e.target.checked;
     if (k === 'autostart') { e.target.checked = await invoke('set_autostart', { on }); return; }
-    if (['hotkeys', 'close_outside', 'show_clocks', 'weather', 'weather_alert', 'prayers'].includes(k)) return saveSettings({ [k]: on });
+    if (['hotkeys', 'close_outside', 'adhan', 'show_clocks', 'weather', 'weather_alert', 'prayers'].includes(k)) return saveSettings({ [k]: on });
     if (k === 'sky') return saveSettings({ mask: on ? s.mask & ~(1 << 13) : s.mask | 1 << 13 });
     if (k.startsWith('bit')) { const i = Number(k.slice(3)); return saveSettings({ mask: on ? s.mask | 1 << i : s.mask & ~(1 << i) }); }
   };

@@ -8,6 +8,7 @@
 
 mod data;
 mod notes;
+mod notice;
 mod online;
 mod reminders;
 mod settings;
@@ -211,7 +212,7 @@ fn quit(app: AppHandle) { app.exit(0); }
 fn window(app: &AppHandle, label: &str) -> WebviewWindow {
     if let Some(w) = app.get_webview_window(label) { return w; }
     let full = label == "full";
-    let hover = label == "hover";
+    let hover = label == "hover" || label == "notice";
     let size = app.state::<State>().settings.lock().unwrap().full_size;
     let b = WebviewWindowBuilder::new(app, label, WebviewUrl::App(format!("index.html?window={label}").into()))
         .title("روزپاد")
@@ -225,7 +226,7 @@ fn window(app: &AppHandle, label: &str) -> WebviewWindow {
     let b = if full {
         b.inner_size(size.0.max(960.0), size.1.max(600.0)).min_inner_size(960.0, 600.0).center()
     } else {
-        b.inner_size(BOARD_WIDTH, if hover { 120.0 } else { BOARD_HEIGHT })
+        b.inner_size(if label == "notice" { notice::WIDTH } else { BOARD_WIDTH }, if hover { 60.0 } else { BOARD_HEIGHT })
     };
     let w = b.build().expect("window");
     if label == "board" {
@@ -301,6 +302,8 @@ fn place_near_tray(app: &AppHandle, w: &WebviewWindow, logical: Option<(f64, f64
     let y = y.clamp(mp.y + gap, (mp.y + ms.height as i32 - size.height as i32 - gap).max(mp.y + gap));
     let _ = w.set_position(PhysicalPosition::new(x, y));
 }
+
+pub fn open_board(app: &AppHandle) { hide_hover(app); show_board(app); }
 
 fn show_board(app: &AppHandle) {
     let w = window(app, "board");
@@ -511,6 +514,11 @@ fn open_from_args(app: &AppHandle, args: &[String], again: bool) {
         let app = app.clone();
         std::thread::spawn(move || { std::thread::sleep(std::time::Duration::from_secs(3)); let _ = app.emit_to("hover", "hover-show", ()); });
     }
+    if args.iter().any(|a| a == "--notice") {
+        // shows a reminder card (for checking it)
+        let app = app.clone();
+        std::thread::spawn(move || { std::thread::sleep(std::time::Duration::from_secs(3)); notice::show(&app, "یادآور", "تمدید بیمهٔ ماشین", "۲۵ آذر ۱۴۰۵ ـ ساعت ۰۹:۰۰ ـ یک‌بار"); });
+    }
     if args.iter().any(|a| a == "--full") { show_full(app); }
     else if again || args.iter().any(|a| a == "--open") { show_board(app); }
 }
@@ -553,6 +561,7 @@ fn main() {
             window(&handle, "board");
             window(&handle, "full");
             window(&handle, "hover");
+            window(&handle, "notice");
             open_from_args(&handle, &std::env::args().collect::<Vec<_>>(), false);
             // The date on the tray icon changes at midnight.
             std::thread::spawn(move || {
@@ -560,6 +569,8 @@ fn main() {
                 loop {
                     std::thread::sleep(std::time::Duration::from_secs(20));
                     reminders::tick(&handle);
+                    notice::tick(&handle);
+                    weather::adhan_tick(&handle);
                     online::maybe_fetch_fun(&handle, false);
                     weather::maybe_fetch(&handle);
                     let now = roozpod_core::today();
@@ -572,7 +583,7 @@ fn main() {
             });
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![today, month, settings::settings_info, settings::set_autostart, settings::refresh_fun, tools::convert_date, tools::distance, tools::age, tools::shift, tools::world_time, tools::loan, tools::fix_text, tools::check_number, tools::cities, tools::clocks, weather::weather, weather::prayers, day, upcoming, search, soon, get_settings, set_settings, switch_window, reveal, ymd, from_ymd, hide_window, fit_board, quit, show_hover, date_text,
+        .invoke_handler(tauri::generate_handler![today, month, settings::settings_info, settings::set_autostart, settings::refresh_fun, tools::convert_date, tools::distance, tools::age, tools::shift, tools::world_time, tools::loan, tools::fix_text, tools::check_number, tools::cities, tools::clocks, weather::weather, weather::prayers, day, upcoming, search, soon, get_settings, set_settings, switch_window, reveal, ymd, from_ymd, hide_window, fit_board, quit, show_hover, date_text, notice::notice_ready, notice::notice_done,
             reminders::reminders, reminders::add_reminder, reminders::delete_reminder, reminders::toggle_countdown, reminders::quick_reminder, reminders::countdown_options, reminders::add_countdown,
             reminders::export_reminders, reminders::import_reminders, reminders::reminder_to_calendar,
             notes::notes, notes::save_note, notes::delete_note, notes::pin_note, notes::toggle_check])

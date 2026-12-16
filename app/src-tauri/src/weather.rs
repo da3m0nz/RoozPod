@@ -196,8 +196,38 @@ fn alert(app: &AppHandle) {
         w.alerted = j;
         o
     };
-    use tauri_plugin_notification::NotificationExt;
-    let _ = app.notification().builder().title(title).body(body).show();
+    crate::notice::show(app, "آب‌وهوا", &title, &body);
+}
+
+/// A quiet card at the call to prayer, if it is turned on: the adhans of the chosen method.
+pub fn adhan_tick(app: &AppHandle) {
+    static LAST: std::sync::Mutex<i64> = std::sync::Mutex::new(0);
+    let st = app.state::<State>();
+    let s = st.settings.lock().unwrap().clone();
+    if !s.adhan { return; }
+    let c = &CITIES[if s.prayer_city > 0 { s.prayer_city - 1 } else { s.city }];
+    let j = roozpod_core::today();
+    let g = roozpod_core::from_day(roozpod_core::GREGORIAN, j);
+    let t = geo::prayer_times(g.y, g.m, g.d, c.lat, c.lon, s.method, if s.hanafi { 2 } else { 1 });
+    let list: &[(usize, &str)] = if geo::METHODS[s.method].shia {
+        &[(geo::FAJR, "اذان صبح"), (geo::DHUHR, "اذان ظهر"), (geo::MAGHRIB, "اذان مغرب")]
+    } else {
+        &[(geo::FAJR, "اذان فجر"), (geo::DHUHR, "اذان ظهر"), (geo::ASR, "اذان عصر"), (geo::MAGHRIB, "اذان مغرب"), (geo::ISHA, "اذان عشا")]
+    };
+    let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
+    for &(k, name) in list {
+        let at = t[k];
+        // within a minute after the moment, once
+        if now >= at && now < at + 60 {
+            let mut last = LAST.lock().unwrap();
+            if *last == at { return; }
+            *last = at;
+            let local = at + geo::city_offset(c, at) as i64 * 60;
+            let detail = format!("به افق {} ـ ساعت {}", c.fa, crate::tools::hhmm(local.rem_euclid(86400) / 60));
+            crate::notice::show(app, "اذان", name, &detail);
+            return;
+        }
+    }
 }
 
 #[derive(Serialize)]

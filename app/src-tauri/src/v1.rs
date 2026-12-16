@@ -80,6 +80,7 @@ impl Old {
             s.hanafi = (v >> 20) & 1 == 1;
             s.prayers = (v >> 21) & 1 == 0;
             s.close_outside = (v >> 31) & 1 == 1;
+            s.adhan = (v >> 22) & 1 == 1;
         }
         #[cfg(windows)]
         {

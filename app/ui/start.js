@@ -20,8 +20,42 @@ async function startHover() {
   tauri.event.listen('hover-show', draw);
 }
 
+// A notification card: today's day in a tile, what it is, the title and the detail.
+// It stays 8 seconds (longer while the pointer is on it); a click opens the calendar,
+// «۱۰ دقیقهٔ بعد» brings a reminder back.
+async function startNotice() {
+  const app = document.getElementById('app');
+  let timer = 0, current = null;
+  const done = action => {
+    clearTimeout(timer);
+    app.classList.remove('in');
+    setTimeout(() => invoke('notice_done', { action }), action === 'close' ? 300 : 0);
+  };
+  const wait = () => { clearTimeout(timer); timer = setTimeout(() => done('close'), 8000); };
+  tauri.event.listen('notice', async e => {
+    const n = current = e.payload;
+    state.settings = await invoke('get_settings');
+    await refreshToday();
+    applyTheme(state.todayMonth);
+    const day = (await invoke('ymd', { day: state.today, cal: 0 })).d;
+    app.innerHTML = `<div class="notice-card" role="alert">
+      <div class="tile heading">${fa(String(day).padStart(2, '0'))}</div>
+      <div class="body"><div class="kind"><i></i>${esc(n.kind)}</div><div class="title">${esc(n.title)}</div>
+        ${n.detail ? `<div class="detail">${esc(n.detail).replace(/\n/g, '<br>')}</div>` : ''}
+        ${n.snooze ? '<button class="btn snooze" data-snooze>۱۰ دقیقهٔ بعد</button>' : ''}</div></div>`;
+    const height = () => Math.ceil(app.firstElementChild.getBoundingClientRect().height);
+    await invoke('notice_ready', { height: height() });
+    requestAnimationFrame(() => { app.classList.add('in'); invoke('notice_ready', { height: height() }); });
+    wait();
+  });
+  app.addEventListener('mouseenter', () => clearTimeout(timer));
+  app.addEventListener('mouseleave', () => { if (current) wait(); });
+  app.addEventListener('click', e => { if (!current) return; current = null; done(e.target.closest('[data-snooze]') ? 'snooze' : 'open'); });
+}
+
 (async () => {
   if (label === 'hover') return startHover();
+  if (label === 'notice') return startNotice();
   state.settings = await invoke('get_settings');
   await refreshClocks();
   state.wx = (await invoke('weather', { day: state.today }))?.today;
