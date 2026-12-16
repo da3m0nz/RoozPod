@@ -28,11 +28,13 @@ pub struct Settings {
     /// The weather and air quality of your city, and alerts for rain, snow, frost and unhealthy air.
     pub weather: bool,
     pub weather_alert: bool,
+    /// The countdowns on «پیش رو»: keys of views::COUNTDOWN_EVENTS.
+    pub countdowns: Vec<String>,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { mask: roozpod_core::ALL_OPTIONS, appearance: 0, hotkeys: true, full_size: (crate::FULL_WIDTH, crate::FULL_HEIGHT), page: "month".into(), city: 0, clocks: [0, 0], show_clocks: true, prayer_city: 0, method: 0, hanafi: false, prayers: true, weather: true, weather_alert: true }
+        Settings { mask: roozpod_core::ALL_OPTIONS, appearance: 0, hotkeys: true, full_size: (crate::FULL_WIDTH, crate::FULL_HEIGHT), page: "month".into(), city: 0, clocks: [0, 0], show_clocks: true, prayer_city: 0, method: 0, hanafi: false, prayers: true, weather: true, weather_alert: true, countdowns: crate::views::DEFAULT_COUNTDOWNS.iter().map(|k| k.to_string()).collect() }
     }
 }
 

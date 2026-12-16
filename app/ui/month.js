@@ -3,28 +3,30 @@
 
 // ---------- pieces ----------
 function monthGrid(m) {
-  let h = `<div class="weekdays">${(wide ? WEEKDAYS : SHORT).map(w => `<span>${w}</span>`).join('')}</div><div class="grid" style="grid-template-rows:repeat(${wide ? m.rows : 6},1fr)">`;
+  let h = `<div class="weekdays">${(wide ? WEEKDAYS : SHORT).map(w => `<span>${w}</span>`).join('')}</div><div class="grid">`;
   const offset = m.cells[0].column;
   for (let i = 0; i < offset; i++) h += `<div class="day blank"></div>`;
   for (const c of m.cells) {
     const cls = ['day', c.today && 'today', c.day === state.day && 'selected', c.holiday && 'holiday', c.column === 6 && 'fri'].filter(Boolean).join(' ');
     let inner = `<span class="n">${c.number}</span>`;
     if (wide) {
-      // as many events as fit; the last line says how many more
-      const slots = Math.max(1, Math.floor((cellHeight(m.rows) - 42) / 19));
-      const fit = c.chips.length > slots ? slots - 1 : slots;
-      inner += c.chips.slice(0, fit).map(x => `<div class="chip ${['', 'holiday', 'reminder'][x.role]}" title="${esc(x.text)}">${esc(x.text)}</div>`).join('');
-      if (c.chips.length > fit) inner += `<div class="chip more">${fa(c.chips.length - fit)} مورد دیگر</div>`;
+      inner = `<div class="tile-top"><span class="n">${c.number}</span><span class="alt">${esc(c.gregorian)}</span></div>`;
+      // a dot for each event (up to four): red for a holiday, the accent for a reminder
+      if (c.chips.length) inner += `<div class="dots" title="${esc(c.chips.map(x => x.text).join('\n'))}">${c.chips.slice(0, 4).map(x =>
+        `<i class="${['', 'holiday', 'reminder'][x.role]}"></i>`).join('')}</div>`;
     } else if (c.reminder) inner += `<span class="dot"></span>`;
     h += `<div class="${cls}" data-day="${c.day}" role="button" tabindex="-1" aria-label="${c.number}">${inner}</div>`;
   }
   // the small window always shows six weeks, so nothing under the grid moves from month to month
   if (!wide) for (let i = offset + m.cells.length; i < 42; i++) h += `<div class="day blank"></div>`;
-  return h + '</div>';
-}
-function cellHeight(rows) {
-  const room = innerHeight - 20 - 20 - 64 - 30;
-  return room / rows;
+  h += '</div>';
+  if (wide) {
+    // under the grid: this month's holidays and reminders, in order
+    const list = m.cells.flatMap(c => c.chips.filter(x => x.role).map(x => [c, x]));
+    if (list.length) h += `<div class="month-list"><h2 class="section">تعطیلات و یادآورهای این ماه</h2><div class="card rows">${list.map(([c, x]) =>
+      `<button class="item month-item ${c.day === state.day ? 'on' : ''}" data-day="${c.day}"><b class="${x.role === 1 ? 'red' : 'accent'}">${c.number}</b><span class="text">${esc(x.text)}</span></button>`).join('')}</div></div>`;
+  }
+  return h;
 }
 
 async function weekList() {
@@ -43,12 +45,13 @@ const weatherIcon = (name, size = 28) => `<img class="wx-icon" src="assets/weath
 /** The day's weather: now (today) or the forecast, then the next hours and the air (today, in the full window). */
 function weatherBlock(w) {
   if (!w?.day) return '';
-  const d = w.day;
-  let h = `<div class="wx">${weatherIcon(d.icon, 40)}<div><b class="wx-temp">${d.temp}</b> <span>${esc(d.words)}</span>
-    <div class="muted small-text">${esc(w.city)} ـ بیشینه ${d.high}، کمینه ${d.low}</div></div></div>`;
-  if (wide && state.day === state.today && w.hours.length) {
-    h += `<div class="wx-hours">${w.hours.map(x => `<div><span class="muted">${x.hour}</span>${weatherIcon(x.icon, 26)}<b>${x.temp}</b></div>`).join('')}
-      ${w.aqi ? `<div class="aqi" title="شاخص کیفیت هوا"><span class="muted">هوا</span><b style="color:${w.aqi[2]}">${w.aqi[0]}</b><span class="muted">${esc(w.aqi[1])}</span></div>` : ''}</div>`;
+  const d = w.day, now = state.day === state.today;
+  let h = `<h3 class="wx-title">آب‌وهوا ـ ${esc(w.city)}</h3><div class="wx">${weatherIcon(d.icon, 46)}
+    <div class="wx-main"><b class="wx-temp">${d.temp}</b><span class="wx-words">${esc(d.words)}</span></div>
+    <div class="wx-range"><span>بیشینه <b>${d.high}</b></span><span>کمینه <b>${d.low}</b></span></div>
+    ${now && w.aqi ? `<div class="wx-aqi" style="--aqi:${w.aqi[2]}" title="شاخص کیفیت هوا"><b>${w.aqi[0]}</b><span>${esc(w.aqi[1])}</span></div>` : ''}</div>`;
+  if (wide && now && w.hours.length) {
+    h += `<div class="wx-hours">${w.hours.map((x, i) => `<div><span class="muted">${i ? x.hour : 'اکنون'}</span>${weatherIcon(x.icon, 26)}<b>${x.temp}</b></div>`).join('')}</div>`;
   }
   return h;
 }

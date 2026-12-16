@@ -172,18 +172,54 @@ pub fn day(e: &Engine, j: i32, mask: u32) -> Day {
 pub struct Countdown { pub day: i32, pub name: String, pub left: String }
 
 /// Nowruz, Yalda, the next official holiday and the reminders marked for it, nearest first.
-pub fn countdowns(e: &Engine, mask: u32, max: usize) -> Vec<Countdown> {
+/// The events a countdown can follow: a key, its name, and the words of its event line (with words it must not hold).
+pub const COUNTDOWN_EVENTS: [(&str, &str, &str, &str); 15] = [
+    ("nowruz", "نوروز", "", ""),
+    ("yalda", "شب یلدا", "", ""),
+    ("holiday", "تعطیلی بعدی", "", ""),
+    ("suri", "چهارشنبه‌سوری", "چهارشنبه‌سوری", ""),
+    ("nature", "روز طبیعت", "روز طبیعت", ""),
+    ("mother", "روز مادر", "روز زن و روز مادر", ""),
+    ("father", "روز پدر", "روز پدر", "بهمنگان"),
+    ("teacher", "روز معلم", "روز معلم", ""),
+    ("student", "روز دانشجو", "روز دانشجو", ""),
+    ("fitr", "عید فطر", "عید سعید فطر", "مناسبت"),
+    ("ghorban", "عید قربان", "عید سعید قربان", ""),
+    ("valentine", "ولنتاین", "روز ولنتاین", ""),
+    ("christmas", "کریسمس", "کریسمس (میلاد مسیح)", ""),
+    ("newyear", "سال نو میلادی", "شب سال نو میلادی", ""),
+    ("ashura", "عاشورا", "عاشورای حسینی", ""),
+];
+pub const DEFAULT_COUNTDOWNS: [&str; 3] = ["nowruz", "yalda", "holiday"];
+
+/// The countdowns picked in the settings, and the reminders marked for a countdown, nearest first.
+pub fn countdowns(e: &Engine, mask: u32, picked: &[String]) -> Vec<Countdown> {
     let now = today();
     let d = from_day(PERSIAN, now);
+    let on = |k: &str| picked.iter().any(|p| p == k);
     let mut out: Vec<(i32, String)> = Vec::new();
     let next = |m: i32, dd: i32| { let j = to_day(PERSIAN, Date { y: d.y, m, d: dd }); if j < now { to_day(PERSIAN, Date { y: d.y + 1, m, d: dd }) } else { j } };
-    let nowruz = next(1, 1);
-    out.push((nowruz, persian_text(&format!("نوروز {}", from_day(PERSIAN, nowruz).y))));
-    out.push((next(9, 30), "شب یلدا".into()));
-    if let Some(j) = (now + 1..now + 200).find(|&j| day_holiday(j) == 1 && weekday(j) != 6) {
-        let s = e.summary(j, (mask & !FUN_ALL) | NO_SKY);
-        let first = event_lines(&s).first().map(|t| format!(": {t}")).unwrap_or_default();
-        out.push((j, format!("تعطیلی بعدی{first}")));
+    if on("nowruz") { let j = next(1, 1); out.push((j, persian_text(&format!("نوروز {}", from_day(PERSIAN, j).y)))); }
+    if on("yalda") { out.push((next(9, 30), "شب یلدا".into())); }
+    if on("holiday") {
+        if let Some(j) = (now + 1..now + 200).find(|&j| day_holiday(j) == 1 && weekday(j) != 6) {
+            let s = e.summary(j, (mask & !FUN_ALL) | NO_SKY);
+            let first = event_lines(&s).first().map(|t| format!(": {t}")).unwrap_or_default();
+            out.push((j, format!("تعطیلی بعدی{first}")));
+        }
+    }
+    // events found by the words of their line, in the next year, whatever the calendar shows
+    let mut wanted: Vec<&(&str, &str, &str, &str)> = COUNTDOWN_EVENTS.iter().filter(|c| !c.2.is_empty() && on(c.0)).collect();
+    let mut j = now;
+    while !wanted.is_empty() && j < now + 390 {
+        let s = e.summary(j, (ALL_OPTIONS & !FUN_ALL) | NO_SKY);
+        let lines = event_lines(&s);
+        wanted.retain(|c| {
+            let hit = lines.iter().any(|l| l.contains(c.2) && (c.3.is_empty() || !l.contains(c.3)));
+            if hit { out.push((j, c.1.to_string())); }
+            !hit
+        });
+        j += 1;
     }
     let mut marked: Vec<(i32, String)> = e.reminders.iter().filter(|r| r.lead & REMINDER_COUNTDOWN != 0).filter_map(|r| {
         let j = (now..now + 370).find(|&j| r.matches(j))?;
@@ -194,7 +230,7 @@ pub fn countdowns(e: &Engine, mask: u32, max: usize) -> Vec<Countdown> {
     marked.sort_by_key(|m| m.0);
     for m in marked { if !out.iter().any(|o| o.1.contains(&m.1)) { out.push(m); } }
     out.sort_by_key(|o| o.0);
-    out.truncate(max);
+    out.truncate(12);
     out.into_iter().map(|(day, name)| Countdown { day, name, left: match day - now { 0 => "امروز".into(), 1 => "فردا".into(), n => persian_text(&format!("{n} روز دیگر")) } }).collect()
 }
 
@@ -233,7 +269,7 @@ pub fn entertainment_status(flags: i32) -> String {
     s.join(" ـ ")
 }
 
-pub fn upcoming(e: &Engine, start: i32, filter: usize, mask: u32, loaded: bool) -> Upcoming {
+pub fn upcoming(e: &Engine, start: i32, filter: usize, mask: u32, loaded: bool, picked: &[String]) -> Upcoming {
     let now = today();
     let to = start + 6;
     const FILTERS: [u32; 6] = [FUN_ALL, FUN_TECH | FUN_SHOWS | FUN_SPORTS, FUN_FILMS, FUN_SERIES, FUN_GAMES, FUN_MUSIC];
@@ -258,13 +294,13 @@ pub fn upcoming(e: &Engine, start: i32, filter: usize, mask: u32, loaded: bool) 
         const ORDER: [usize; 5] = [4, 1, 2, 0, 3];
         for d in &mut days { d.kinds.sort_by_key(|k| ORDER.iter().position(|&o| FUN_LABELS[o] == k.label).unwrap_or(9)); }
     }
-    Upcoming { title: range_title(e, start, to), start, state, days, countdowns: countdowns(e, mask, 5) }
+    Upcoming { title: range_title(e, start, to), start, state, days, countdowns: countdowns(e, mask, picked) }
 }
 
 // ---------- search ----------
 
 #[derive(Serialize)]
-pub struct Found { pub title: String, pub date: String, pub relative: String }
+pub struct Found { pub title: String, pub date: String, pub relative: String, pub day: i32, pub reminder: bool }
 
 /// The engine's search, as rows: the title, its date line and how far it is.
 pub fn search(e: &Engine, query: &str, mask: u32) -> (Vec<Found>, String) {
@@ -273,8 +309,32 @@ pub fn search(e: &Engine, query: &str, mask: u32) -> (Vec<Found>, String) {
     for line in text.lines() {
         let Some((date, title)) = line.split_once(" — ") else { continue };
         let (date, rel) = match date.rsplit_once(" ـ ") { Some((d, r)) => (d.to_string(), r.to_string()), None => (date.to_string(), String::new()) };
-        rows.push(Found { title: title.to_string(), date, relative: rel });
+        // "۱۲ روز دیگر": how many days from today
+        let delta: i32 = roozpod_core::tools::convert_digits(&rel, false).chars().filter(char::is_ascii_digit).collect::<String>().parse().unwrap_or(0);
+        let day = today() + delta;
+        rows.push(Found { reminder: e.reminders.iter().any(|r| r.matches(day) && r.title == title), title: title.to_string(), date, relative: if delta == 0 { "امروز".into() } else { rel }, day });
     }
     let message = if rows.is_empty() { text.trim().to_string() } else { String::new() };
     (rows, message)
+}
+
+/// The next official holidays and your reminders, for the search page before anything is typed.
+pub fn soon(e: &Engine, mask: u32, count: usize) -> Vec<Found> {
+    let now = today();
+    let mut out = Vec::new();
+    for j in now..now + 180 {
+        if out.len() >= count { break; }
+        let label = |title: &str, reminder: bool| Found {
+            title: title.to_string(),
+            date: format!("{}، {}", WEEK[weekday(j)], e.date_label(PERSIAN, j, false)),
+            relative: relative(j - now), day: j, reminder,
+        };
+        // each reminder once, on the next day it comes
+        for r in e.reminders.iter().filter(|r| r.matches(j)) { if !out.iter().any(|f: &Found| f.title == r.title) { out.push(label(&r.title, true)); } }
+        if mask & 128 != 0 && day_holiday(j) == 1 && weekday(j) != 6 {
+            if let Some(t) = event_lines(&e.summary(j, (mask & !FUN_ALL) | NO_SKY)).first() { out.push(label(t, false)); }
+        }
+    }
+    out.truncate(count);
+    out
 }

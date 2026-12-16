@@ -3,7 +3,7 @@
 
 const OPTION_NAMES = ['شمسی', 'میلادی', 'قمری', 'نمایش رویدادها', 'رویدادهای تقویم رسمی ایران',
   'رویدادهای ایران باستان', 'رویدادهای بین‌المللی', 'تعطیلات رسمی', 'رویدادهای شخصی', 'رویدادهای شیعی',
-  'اصناف و مشاغل', 'نام دری ماه‌های شمسی', 'نام انگلیسی ماه‌های میلادی', 'اطلاعات نجومی'];
+  'اصناف و مشاغل', 'نام دری ماه‌های شمسی', 'نام ماه‌های میلادی', 'اطلاعات نجومی'];
 const FUN_OPTION_NAMES = ['بازی‌های ویدیویی', 'فیلم‌های سینمایی', 'سریال‌ها', 'آلبوم‌های موسیقی',
   'رویدادهای فناوری و بازی', 'جشنواره‌ها و مراسم', 'رویدادهای ورزشی'];
 const SECTIONS = [
@@ -43,7 +43,8 @@ const prefs = {
     const m = s.mask, events = bit(m, 3);
     const group = (title, list) => `<h2 class="section">${title}</h2><div class="card rows">${list.join('')}</div>`;
     return group('نمایش تاریخ', [0, 1, 2].map(i => sw('bit' + i, OPTION_NAMES[i], bit(m, i))))
-      + group('نام ماه‌ها', [11, 12].map(i => sw('bit' + i, OPTION_NAMES[i], bit(m, i))))
+      + group('نام ماه‌ها', [sw('bit11', OPTION_NAMES[11], bit(m, 11)),
+        `<div class="row"><span>ماه‌های میلادی</span>${segmented('english', [[0, 'ژوئیه، اوت'], [1, 'جولای، آگوست']], bit(m, 12) ? 1 : 0)}</div>`])
       + group('تعطیلات و آسمان', [sw('bit7', OPTION_NAMES[7], bit(m, 7)), sw('sky', OPTION_NAMES[13], !bit(m, 13))])
       + group('رویدادها', [sw('bit3', OPTION_NAMES[3], events), ...[8, 4, 5, 6, 9, 10].map(i => sw('bit' + i, OPTION_NAMES[i], bit(m, i), events))]);
   },
@@ -125,6 +126,7 @@ pages.settings = async function (main) {
   for (const seg of main.querySelectorAll('[data-seg]')) seg.addEventListener('pick', e => {
     if (seg.dataset.seg === 'appearance') saveSettings({ appearance: e.detail });
     else if (seg.dataset.seg === 'hanafi') saveSettings({ hanafi: e.detail === 1 });
+    else if (seg.dataset.seg === 'english') saveSettings({ mask: e.detail ? s.mask | 1 << 12 : s.mask & ~(1 << 12) });
   });
   main.onchange = async e => {
     const k = e.target.dataset.s;

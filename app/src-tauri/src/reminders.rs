@@ -62,7 +62,10 @@ fn next_day(r: &Rem) -> i32 {
 pub struct Row { pub index: usize, pub title: String, pub when: String, pub note: String, pub countdown: bool, pub next: i32 }
 
 #[tauri::command]
-pub fn reminders(state: tauri::State<State>) -> Vec<Row> {
+pub fn reminders(state: tauri::State<State>) -> Vec<Row> { rows(&state) }
+
+/// The saved reminders, each with when it comes, how it repeats and its alert.
+pub fn rows(state: &State) -> Vec<Row> {
     let data = state.data.lock().unwrap();
     let engine = state.engine.lock().unwrap();
     let date_label_with = |cal, j| engine.date_label(cal, j, false);
@@ -213,4 +216,35 @@ pub fn tick(app: &AppHandle) {
         if dirty { save(app); }
     }
     for (_, title, detail) in notices { notify(app, &title, &detail); }
+}
+
+/// What «شمارش معکوس» can follow: the built-in events (key, name, on) and the reminders marked for it (index, title).
+#[derive(Serialize)]
+pub struct CountdownOptions { pub events: Vec<(String, String, bool)>, pub custom: Vec<(usize, String)> }
+
+#[tauri::command]
+pub fn countdown_options(state: tauri::State<State>) -> CountdownOptions {
+    let picked = state.settings.lock().unwrap().countdowns.clone();
+    let data = state.data.lock().unwrap();
+    CountdownOptions {
+        events: crate::views::COUNTDOWN_EVENTS.iter().map(|c| (c.0.to_string(), c.1.to_string(), picked.iter().any(|p| p == c.0))).collect(),
+        custom: data.reminders.iter().enumerate().filter(|(_, r)| r.lead & REMINDER_COUNTDOWN != 0).map(|(i, r)| (i, r.title.clone())).collect(),
+    }
+}
+
+/// A countdown of your own: a yearly reminder at 9:00, shown in the countdowns.
+#[tauri::command]
+pub fn add_countdown(app: AppHandle, state: tauri::State<State>, day: i32, title: String) -> Result<(), String> {
+    let title = title.trim().to_string();
+    if title.is_empty() { return Err("نام رویداد را بنویسید.".into()); }
+    {
+        let mut data = state.data.lock().unwrap();
+        if let Some(r) = data.reminders.iter_mut().find(|r| r.title == title && r.day == day) { r.lead |= REMINDER_COUNTDOWN; }
+        else {
+            if data.reminders.len() >= MAX_REMINDERS { return Err(persian_text(&format!("بیش از {} یادآور نمی‌شود. یکی را حذف کنید.", MAX_REMINDERS))); }
+            data.reminders.push(Rem { day, minute: 540, repeat: 2, lead: REMINDER_COUNTDOWN, title: title.chars().take(117).collect(), last: if day == roozpod_core::today() && 540 <= crate::now_minute() { day } else { 0 }, ..Default::default() });
+        }
+    }
+    changed(&app);
+    Ok(())
 }

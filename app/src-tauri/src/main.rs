@@ -75,16 +75,16 @@ fn day(state: tauri::State<State>, day: i32) -> views::Day {
 
 #[tauri::command]
 fn upcoming(state: tauri::State<State>, start: i32, filter: usize) -> views::Upcoming {
-    let mask = state.settings.lock().unwrap().mask;
+    let (mask, picked) = { let s = state.settings.lock().unwrap(); (s.mask, s.countdowns.clone()) };
     let fun = state.fun.lock().unwrap().clone();
     let e = state.engine.lock().unwrap();
-    let mut v = views::upcoming(&e, start, filter, mask, !e.releases.is_empty());
+    let mut v = views::upcoming(&e, start, filter, mask, !e.releases.is_empty(), &picked);
     if v.state == 2 && !fun.busy { v.state = 4; }   // not here, and not on its way: no connection
     v
 }
 
 #[derive(serde::Serialize)]
-struct SearchResult { events: Vec<views::Found>, message: String, notes: Vec<(usize, String)> }
+struct SearchResult { events: Vec<views::Found>, message: String, notes: Vec<(usize, String)>, reminders: Vec<reminders::Row> }
 
 /// Events in the next two years, and notes whose words hold the query.
 #[tauri::command]
@@ -98,7 +98,20 @@ fn search(state: tauri::State<State>, query: String) -> SearchResult {
             p.to_lowercase().contains(&q).then(|| (i, notes::excerpt(&p, 110)))
         }).collect()
     };
-    SearchResult { events, message, notes }
+    let reminders: Vec<reminders::Row> = if q.is_empty() { Vec::new() } else {
+        reminders::rows(&state).into_iter().filter(|r| r.title.to_lowercase().contains(&q) || r.note.to_lowercase().contains(&q)).collect()
+    };
+    // a saved reminder is listed once, with the reminders, not again with each day it comes
+    let events = events.into_iter().filter(|f| !f.reminder).collect::<Vec<_>>();
+    let message = if events.is_empty() && !reminders.is_empty() { String::new() } else { message };
+    SearchResult { events, message, notes, reminders }
+}
+
+/// What comes next: holidays and reminders, for the search page.
+#[tauri::command]
+fn soon(state: tauri::State<State>) -> Vec<views::Found> {
+    let mask = state.settings.lock().unwrap().mask;
+    views::soon(&state.engine.lock().unwrap(), mask, 8)
 }
 
 #[tauri::command]
@@ -398,8 +411,8 @@ fn main() {
             });
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![today, month, settings::settings_info, settings::set_autostart, settings::refresh_fun, tools::convert_date, tools::distance, tools::age, tools::shift, tools::world_time, tools::loan, tools::fix_text, tools::check_number, tools::cities, tools::clocks, weather::weather, weather::prayers, day, upcoming, search, get_settings, set_settings, switch_window, ymd, from_ymd, hide_window, fit_board, quit,
-            reminders::reminders, reminders::add_reminder, reminders::delete_reminder, reminders::toggle_countdown, reminders::quick_reminder,
+        .invoke_handler(tauri::generate_handler![today, month, settings::settings_info, settings::set_autostart, settings::refresh_fun, tools::convert_date, tools::distance, tools::age, tools::shift, tools::world_time, tools::loan, tools::fix_text, tools::check_number, tools::cities, tools::clocks, weather::weather, weather::prayers, day, upcoming, search, soon, get_settings, set_settings, switch_window, ymd, from_ymd, hide_window, fit_board, quit,
+            reminders::reminders, reminders::add_reminder, reminders::delete_reminder, reminders::toggle_countdown, reminders::quick_reminder, reminders::countdown_options, reminders::add_countdown,
             reminders::export_reminders, reminders::import_reminders, reminders::reminder_to_calendar,
             notes::notes, notes::save_note, notes::delete_note, notes::pin_note, notes::toggle_check])
         .run(tauri::generate_context!())

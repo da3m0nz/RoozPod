@@ -59,11 +59,15 @@ state.draft = { day: 0, minute: 540, repeat: 0, lead: 0, title: '', note: '' };
 pages.reminders = async function (main) {
   const dr = state.draft;
   if (!dr.day) dr.day = state.today;
-  const rows = await invoke('reminders');
-  main.innerHTML = `<div class="two">
+  const past = r => r.next < state.today;
+  const rows = (await invoke('reminders')).sort((a, b) => past(a) - past(b) || a.next - b.next);
+  const left = r => { const n = r.next - state.today; return n < 0 ? 'گذشته' : n === 0 ? 'امروز' : n === 1 ? 'فردا' : `${fa(n)} روز دیگر`; };
+  const first = rows.find(r => r.next >= state.today);
+  main.innerHTML = `<div class="page-head"><h1 class="heading">یادآورها</h1>
+    <span class="muted">${rows.length ? `${fa(rows.length)} یادآور${first ? ` ـ بعدی: <b dir="auto">${esc(first.title)}</b>، ${left(first)}` : ''}` : ''}</span></div>
+    <div class="two even">
     <section class="form">
-      <h1 class="heading">یادآور تازه</h1>
-      <div class="label-row"><span class="label">تاریخ</span><button class="link" data-r="today">امروز</button></div>
+      <div class="label-row"><span class="label">یادآور تازه ـ تاریخ</span><button class="link" data-r="today">امروز</button></div>
       <div class="card pad" id="r-date"></div>
       <div class="card rows">
         <label class="row"><span>عنوان</span><input id="r-title" dir="auto" maxlength="117" placeholder="مثلاً تمدید بیمه" value="${esc(dr.title)}"></label>
@@ -76,10 +80,10 @@ pages.reminders = async function (main) {
       <div class="feedback" id="r-feedback" role="status"></div>
     </section>
     <section class="list">
-      <h2 class="section">یادآورهای ذخیره‌شده</h2>
+      <div class="label-row"><span class="label">یادآورهای ذخیره‌شده</span></div>
       ${rows.length ? `<div class="card rows">${rows.map(r => `
         <div class="item">
-          <div class="text"><div class="title" dir="auto">${esc(r.title)}</div><div class="when">${esc(r.when)}</div>${r.note ? `<div class="note" dir="auto">${esc(r.note)}</div>` : ''}</div>
+          <div class="text"><div class="title" dir="auto">${esc(r.title)}${left(r) ? `<span class="badge ${past(r) ? '' : r.next - state.today <= 1 ? 'soon' : ''}">${left(r)}</span>` : ''}</div><div class="when">${esc(r.when)}</div>${r.note ? `<div class="note" dir="auto">${esc(r.note)}</div>` : ''}</div>
           <div class="actions">
             <button class="btn plain-icon ${r.countdown ? 'on' : ''}" data-r="countdown" data-i="${r.index}" title="${r.countdown ? 'در شمارش معکوس. برداشتن' : 'افزودن به شمارش معکوس'}">${icon('clock', r.countdown)}</button>
             <button class="btn plain-icon" data-r="calendar" data-i="${r.index}" title="افزودن به تقویم">${icon('calendar_rtl')}</button>

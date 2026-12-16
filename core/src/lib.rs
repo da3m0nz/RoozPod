@@ -73,7 +73,8 @@ pub const GROUP_NAMES: [&str; 6] = ["رویدادهای شخصی","رویداد�
 const GROUP_BITS: [u32; 6] = [8, 4, 5, 6, 9, 10];
 pub const CALNAMES: [&str; 3] = ["شمسی", "میلادی", "قمری"];
 const DARI_MONTHS: [&str; 12] = ["حمل","ثور","جوزا","سرطان","اسد","سنبله","میزان","عقرب","قوس","جدی","دلو","حوت"];
-const ENGLISH: [&str; 12] = ["January","February","March","April","May","June","July","August","September","October","November","December"];
+/// The Gregorian months as spelled from English (جولای، آگوست), instead of from French (ژوئیه، اوت).
+pub const ENGLISH: [&str; 12] = ["ژانویه","فوریه","مارس","آوریل","می","ژوئن","جولای","آگوست","سپتامبر","اکتبر","نوامبر","دسامبر"];
 pub const MONTHS: [[&str; 12]; 3] = [
     ["فروردین","اردیبهشت","خرداد","تیر","مرداد","شهریور","مهر","آبان","آذر","دی","بهمن","اسفند"],
     ["ژانویه","فوریه","مارس","آوریل","مه","ژوئن","ژوئیه","اوت","سپتامبر","اکتبر","نوامبر","دسامبر"],
@@ -442,4 +443,17 @@ pub fn sky_summary(j: i32, out: &mut String) {
     // The Sun's sign follows the Solar Hijri month; the animal year turns at Nowruz.
     sky_line(out, &format!("خورشید در برج {} ـ سال {}", SIGNS[(p.m - 1) as usize], ANIMALS[((p.y + 5) % 12) as usize]));
     sky_line(out, &moon_line);
+}
+
+#[cfg(test)]
+mod month_names {
+    use super::*;
+    #[test]
+    fn gregorian_spellings() {
+        let mut e = Engine::new();
+        let j = to_day(GREGORIAN, Date { y: 2026, m: 7, d: 1 });
+        assert!(e.date_label(GREGORIAN, j, false).contains("ژوئیه"));
+        e.display_mask |= ENGLISH_MONTH;
+        assert!(e.date_label(GREGORIAN, j, false).contains("جولای"));
+    }
 }
