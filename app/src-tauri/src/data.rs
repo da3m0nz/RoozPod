@@ -34,7 +34,9 @@ impl Rem {
 #[serde(default)]
 pub struct Note {
     /// RoozPod 1's marks: **bold**, ''italic'', __underline__, ~~strike~~, [words](address),
-    /// lines starting "- " (a list) or "[ ] " / "[x] " (a checklist).
+    /// lines starting "- " (a list) or "[ ] " / "[x] " (a checklist); and RoozPod 2's:
+    /// ==highlight==, "# " to "### " headings, "1. " numbered lists, "> " quotes, "---", and
+    /// two spaces before a list line for each level it is nested in (see ui/notes.js).
     pub text: String,
     /// 0..3, the note's colour.
     pub color: i32,

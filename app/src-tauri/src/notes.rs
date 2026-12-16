@@ -1,18 +1,26 @@
 //! The notes page's commands.
 use crate::data::{Note, MAX_NOTES};
+
+/// A note's text, at most (about 20 pages).
+const MAX_NOTE_BYTES: usize = 64 * 1024;
 use crate::reminders::changed;
 use crate::State;
 use serde::Serialize;
 use tauri::AppHandle;
 
-/// A note's text without its marks, checklist boxes as ☐ and ☑, for the day card and the tray.
+/// A note's text without its marks: checklist boxes as ☐ and ☑, list starts as •, for the day card and the tray.
 pub fn plain(text: &str) -> String {
     let mut out = String::new();
-    for (k, line) in text.lines().enumerate() {
+    for (k, raw) in text.lines().enumerate() {
         if k > 0 { out.push('\n'); }
+        let line = raw.trim_start();
+        out.push_str(&" ".repeat((raw.len() - line.len()) / 2 * 2));
         let line = if let Some(r) = line.strip_prefix("[ ] ") { out.push_str("☐ "); r }
             else if let Some(r) = line.strip_prefix("[x] ").or_else(|| line.strip_prefix("[X] ")) { out.push_str("☑ "); r }
             else if let Some(r) = line.strip_prefix("- ") { out.push_str("• "); r }
+            else if let Some(r) = line.strip_prefix("### ").or_else(|| line.strip_prefix("## ")).or_else(|| line.strip_prefix("# ")) { r }
+            else if let Some(r) = line.strip_prefix("> ") { r }
+            else if line == "---" { out.push('—'); "" }
             else { line };
         let mut rest = line;
         while !rest.is_empty() {
@@ -28,14 +36,15 @@ pub fn plain(text: &str) -> String {
                 }
             }
             let c = rest.chars().next().unwrap();
-            if ["**", "__", "~~", "''"].iter().any(|m| rest.starts_with(m)) { rest = &rest[2..]; continue; }
+            if MARKS.iter().any(|m| rest.starts_with(m)) { rest = &rest[2..]; continue; }
             out.push(c);
             rest = &rest[c.len_utf8()..];
         }
     }
     out
 }
-fn strip_marks(s: &str) -> String { let mut s = s.to_string(); for m in ["**", "__", "~~", "''"] { s = s.replace(m, ""); } s }
+const MARKS: [&str; 5] = ["**", "__", "~~", "''", "=="];
+fn strip_marks(s: &str) -> String { let mut s = s.to_string(); for m in MARKS { s = s.replace(m, ""); } s }
 
 /// The first `keep` characters, on whole words, with "…" when cut.
 pub fn excerpt(s: &str, keep: usize) -> String {
@@ -64,7 +73,7 @@ pub fn notes(state: tauri::State<State>) -> Vec<Row> {
 pub fn save_note(app: AppHandle, state: tauri::State<State>, index: Option<usize>, text: String, color: i32, day: i32) -> Result<(), String> {
     let text = text.trim_end().to_string();
     if plain(&text).trim().is_empty() { return Err("یادداشت خالی است.".into()); }
-    if text.len() >= 1000 { return Err("یادداشت بلند است. کوتاه‌ترش کنید.".into()); }
+    if text.len() >= MAX_NOTE_BYTES { return Err("یادداشت بلند است. کوتاه‌ترش کنید.".into()); }
     {
         let mut data = state.data.lock().unwrap();
         match index.and_then(|i| data.notes.get_mut(i)) {
@@ -98,9 +107,10 @@ pub fn toggle_check(app: AppHandle, state: tauri::State<State>, index: usize, li
         let mut d = state.data.lock().unwrap();
         let Some(n) = d.notes.get_mut(index) else { return };
         let lines: Vec<String> = n.text.split('\n').enumerate().map(|(k, l)| {
+            let pad = &l[..l.len() - l.trim_start().len()];
             if k != line { l.to_string() }
-            else if let Some(r) = l.strip_prefix("[ ] ") { format!("[x] {r}") }
-            else if let Some(r) = l.strip_prefix("[x] ").or_else(|| l.strip_prefix("[X] ")) { format!("[ ] {r}") }
+            else if let Some(r) = l.trim_start().strip_prefix("[ ] ") { format!("{pad}[x] {r}") }
+            else if let Some(r) = l.trim_start().strip_prefix("[x] ").or_else(|| l.trim_start().strip_prefix("[X] ")) { format!("{pad}[ ] {r}") }
             else { l.to_string() }
         }).collect();
         n.text = lines.join("\n");
@@ -115,6 +125,7 @@ mod tests {
     fn plain_text() {
         assert_eq!(plain("**خرید** از [فروشگاه](https://a.ir/x)\n[ ] نان\n[x] شیر\n- یک"), "خرید از فروشگاه\n☐ نان\n☑ شیر\n• یک");
         assert_eq!(plain("[not a link](ftp://x)"), "[not a link](ftp://x)");
+        assert_eq!(plain("# خرید\n  [ ] ==نان==\n> گفت\n---\n1. یک"), "خرید\n  ☐ نان\nگفت\n—\n1. یک");
         assert_eq!(excerpt("یک دو سه چهار", 8), "یک دو…");
     }
 }

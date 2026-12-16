@@ -92,6 +92,7 @@ const PAGE_TITLES = { month: 'تقویم', upcoming: 'پیش رو', search: 'ج�
 pages.soon = async main => { main.innerHTML = `<div class="page-head"><h1 class="heading">${PAGE_TITLES[state.page] || ''}</h1></div><p class="muted">این بخش هنوز به روزپاد ۲ منتقل نشده است.</p>`; };
 
 async function render() {
+  await flushNote().catch(() => {});   // a note being written is saved before the page is drawn again
   applyTheme(state.todayMonth);
   const app = document.getElementById('app');
   const page = pages[state.page] || pages.soon;
@@ -146,14 +147,14 @@ document.addEventListener('click', e => {
   else if (t.dataset.open) invoke('switch_window', { toFull: true, page: t.dataset.open });
   else if (t.dataset.go) go(Number(t.dataset.go));
   else if (t.dataset.view) { state.week = t.dataset.view === 'week'; render(); }
-  else if (t.dataset.act === 'hide') invoke('hide_window', { label });
+  else if (t.dataset.act === 'hide') flushNote().finally(() => invoke('hide_window', { label }));
   else if (t.dataset.act === 'full') invoke('switch_window', { toFull: true });
   else if (t.dataset.act === 'settings') open('settings');
 });
 
 document.addEventListener('keydown', e => {
   const k = e.key;
-  if (k === 'Escape') { if (!wide && state.page !== 'month') open('month'); else invoke('hide_window', { label }); return; }
+  if (k === 'Escape') { if (!wide && state.page !== 'month') open('month'); else flushNote().finally(() => invoke('hide_window', { label })); return; }
   // the calendar's keys, when not typing
   if (state.page !== 'month' || e.target.closest('input,textarea,select,[contenteditable]')) return;
   // arrows move the selection; right is back in time in a right-to-left calendar

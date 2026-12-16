@@ -153,7 +153,7 @@ pages.search = async function (main) {
     if (t.dataset.q) { q.value = t.dataset.q; rememberSearch(t.dataset.q); show(); }
     else if (t.dataset.s === 'clear') { q.value = ''; show(); q.focus(); }
     else if (t.dataset.bell) { await invoke('quick_reminder', { day: Number(t.dataset.bell), title: t.dataset.t }); rememberSearch(q.value); show(); }
-    else if (t.dataset.note) { const i = Number(t.dataset.note); state.note.index = null; open('notes').then(() => document.querySelector(`[data-n=edit][data-i="${i}"]`)?.click()); }
+    else if (t.dataset.note) { const i = Number(t.dataset.note); Object.assign(state.note, { index: null, fresh: true }); open('notes').then(() => document.querySelector(`[data-n=open][data-i="${i}"]`)?.click()); }
     else if ('openReminders' in t.dataset) open('reminders');
   };
   await show();

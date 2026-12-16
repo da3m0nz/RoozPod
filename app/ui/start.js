@@ -10,7 +10,8 @@
   if (wide && pages[state.settings.page]) state.page = state.settings.page;
   await render();
   tauri.event.listen('goto', e => open(e.payload));
-  tauri.event.listen('data', () => { if (!document.activeElement?.closest('input,textarea,[contenteditable]')) refresh(); });
+  // a change this window just saved itself (a note) needs no new drawing
+  tauri.event.listen('data', () => { if (Date.now() < (state.quietUntil || 0)) return; if (!document.activeElement?.closest('input,textarea,[contenteditable]')) refresh(); });
   tauri.event.listen('shown', () => render());
   // switching windows: draw the page while hidden, then ask to be shown
   tauri.event.listen('prepare', async e => {

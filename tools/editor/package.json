@@ -1,0 +1,16 @@
+{
+  "name": "roozpod-editor",
+  "private": true,
+  "description": "Builds app/ui/vendor/editor.js, the notes editor (Tiptap, MIT), with esbuild.",
+  "license": "GPL-3.0-or-later",
+  "scripts": { "build": "node build.mjs" },
+  "dependencies": {
+    "@tiptap/core": "3.35.2",
+    "@tiptap/pm": "3.35.2",
+    "@tiptap/starter-kit": "3.35.2",
+    "@tiptap/extension-list": "3.35.2",
+    "@tiptap/extension-highlight": "3.35.2",
+    "@tiptap/extensions": "3.35.2"
+  },
+  "devDependencies": { "esbuild": "0.25.10" }
+}
