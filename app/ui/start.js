@@ -12,8 +12,17 @@
   tauri.event.listen('goto', e => open(e.payload));
   tauri.event.listen('data', () => { if (!document.activeElement?.closest('input,textarea,[contenteditable]')) refresh(); });
   tauri.event.listen('shown', () => render());
+  // switching windows: draw the page while hidden, then ask to be shown
+  tauri.event.listen('prepare', async e => {
+    try {
+      state.wx = (await invoke('weather', { day: state.today }))?.today;   // it may have come before this window was listening
+      await refreshClocks();
+      if (e.payload) await open(e.payload); else await render();
+    }
+    finally { requestAnimationFrame(() => invoke('reveal', { label: wide ? 'full' : 'board' })); }
+  });
   tauri.event.listen('new-day', async () => { const was = state.day === state.today; await refreshToday(); if (was) state.day = state.today; render(); });
-  tauri.event.listen('settings', async () => { state.settings = await invoke('get_settings'); await refreshClocks(); render(); });
+  tauri.event.listen('settings', async () => { state.settings = await invoke('get_settings'); await refreshClocks(); state.wx = (await invoke('weather', { day: state.today }))?.today; render(); });
   setInterval(refreshClocks, 15000);
   tauri.event.listen('weather', async () => { state.wx = (await invoke('weather', { day: state.today }))?.today; if (!document.activeElement?.closest('input,textarea,[contenteditable]')) refresh(); });
 })();

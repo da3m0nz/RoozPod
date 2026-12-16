@@ -120,6 +120,7 @@ fn get_settings(state: tauri::State<State>) -> Settings { state.settings.lock().
 #[tauri::command]
 fn set_settings(app: AppHandle, state: tauri::State<State>, value: Settings) {
     let hotkeys_changed = state.settings.lock().unwrap().hotkeys != value.hotkeys;
+    weather::FAHRENHEIT.store(value.fahrenheit, std::sync::atomic::Ordering::Relaxed);
     value.save(&app);
     *state.settings.lock().unwrap() = value;
     if hotkeys_changed { register_hotkeys(&app); }
@@ -133,8 +134,35 @@ fn set_settings(app: AppHandle, state: tauri::State<State>, value: Settings) {
 /// Opens the full window from the small one (or the small one from the full one).
 #[tauri::command]
 fn switch_window(app: AppHandle, to_full: bool, page: Option<String>) {
-    if to_full { hide(&app, "board"); show_full(&app); } else { hide(&app, "full"); show_board(&app); }
-    if let Some(p) = page { let _ = app.emit_to(if to_full { "full" } else { "board" }, "goto", p); }
+    // The other window draws its page while hidden and calls reveal when it is ready, so it
+    // never shows the last page first; if it does not answer soon, it is shown anyway.
+    let (to, from) = if to_full { ("full", "board") } else { ("board", "full") };
+    let w = window(&app, to);
+    if !to_full { place_board(&app, &w); }
+    let _ = app.emit_to(to, "prepare", page.unwrap_or_default());
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(400));
+        let a = app.clone();
+        let _ = app.run_on_main_thread(move || {
+            if !a.get_webview_window(to).is_some_and(|w| w.is_visible().unwrap_or(false)) { show_now(&a, to, from); }
+        });
+    });
+}
+
+/// The window that was drawn by "prepare" is ready: show it and hide the other one.
+#[tauri::command]
+fn reveal(app: AppHandle, label: String) {
+    let to = if label == "full" { "full" } else { "board" };
+    show_now(&app, to, if to == "full" { "board" } else { "full" });
+}
+
+fn show_now(app: &AppHandle, to: &str, from: &str) {
+    if let Some(w) = app.get_webview_window(to) {
+        let _ = w.unminimize();
+        let _ = w.show();
+        let _ = w.set_focus();
+    }
+    hide(app, from);
 }
 
 #[derive(serde::Serialize)]
@@ -250,7 +278,7 @@ fn show_board(app: &AppHandle) {
     place_board(app, &w);
     let _ = w.show();
     let _ = w.set_focus();
-    let _ = w.emit("shown", ());
+    let _ = w.emit_to(w.label(), "shown", ());
 }
 
 fn show_full(app: &AppHandle) {
@@ -258,7 +286,7 @@ fn show_full(app: &AppHandle) {
     let _ = w.unminimize();
     let _ = w.show();
     let _ = w.set_focus();
-    let _ = w.emit("shown", ());
+    let _ = w.emit_to(w.label(), "shown", ());
 }
 
 fn toggle(app: &AppHandle, label: &str) {
@@ -381,6 +409,7 @@ fn main() {
             app.set_activation_policy(tauri::ActivationPolicy::Accessory);
             let handle = app.handle().clone();
             let settings = Settings::load(&handle);
+            weather::FAHRENHEIT.store(settings.fahrenheit, std::sync::atomic::Ordering::Relaxed);
             let mut engine = roozpod_core::Engine::new();
             engine.display_mask = settings.mask;
             let (data, migrated) = reminders::load(&handle);
@@ -392,6 +421,9 @@ fn main() {
             weather::maybe_fetch(&handle);
             build_tray(&handle)?;
             register_hotkeys(&handle);
+            // Both windows are made now, hidden, so the first switch between them is instant.
+            window(&handle, "board");
+            window(&handle, "full");
             open_from_args(&handle, &std::env::args().collect::<Vec<_>>(), false);
             // The date on the tray icon changes at midnight.
             std::thread::spawn(move || {
@@ -411,7 +443,7 @@ fn main() {
             });
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![today, month, settings::settings_info, settings::set_autostart, settings::refresh_fun, tools::convert_date, tools::distance, tools::age, tools::shift, tools::world_time, tools::loan, tools::fix_text, tools::check_number, tools::cities, tools::clocks, weather::weather, weather::prayers, day, upcoming, search, soon, get_settings, set_settings, switch_window, ymd, from_ymd, hide_window, fit_board, quit,
+        .invoke_handler(tauri::generate_handler![today, month, settings::settings_info, settings::set_autostart, settings::refresh_fun, tools::convert_date, tools::distance, tools::age, tools::shift, tools::world_time, tools::loan, tools::fix_text, tools::check_number, tools::cities, tools::clocks, weather::weather, weather::prayers, day, upcoming, search, soon, get_settings, set_settings, switch_window, reveal, ymd, from_ymd, hide_window, fit_board, quit,
             reminders::reminders, reminders::add_reminder, reminders::delete_reminder, reminders::toggle_countdown, reminders::quick_reminder, reminders::countdown_options, reminders::add_countdown,
             reminders::export_reminders, reminders::import_reminders, reminders::reminder_to_calendar,
             notes::notes, notes::save_note, notes::delete_note, notes::pin_note, notes::toggle_check])

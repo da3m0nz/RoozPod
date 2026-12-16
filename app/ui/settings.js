@@ -34,6 +34,9 @@ const prefs = {
     const key = IS_MAC ? '⌃⌥R' : 'Ctrl + Alt + R';
     return `<h2 class="section">ظاهر</h2>
       <div class="card rows"><div class="row"><span>حالت نمایش</span>${segmented('appearance', [[0, 'سیستم'], [1, 'روشن'], [2, 'تیره']], s.appearance)}</div></div>
+      <h2 class="section">واحدها</h2>
+      <div class="card rows"><div class="row"><span>پول</span>${segmented('rial', [[0, 'تومان'], [1, 'ریال']], s.rial ? 1 : 0)}</div>
+        <div class="row"><span>دما</span>${segmented('fahrenheit', [[0, 'سلسیوس °C'], [1, 'فارنهایت °F']], s.fahrenheit ? 1 : 0)}</div></div>
       <h2 class="section">سیستم</h2>
       <div class="card rows">${sw('autostart', 'اجرا هنگام ورود به سیستم', info.autostart)}
         ${sw('hotkeys', `باز کردن تقویم با <span dir="ltr">${key}</span>`, s.hotkeys)}</div>
@@ -125,6 +128,8 @@ pages.settings = async function (main) {
   }
   for (const seg of main.querySelectorAll('[data-seg]')) seg.addEventListener('pick', e => {
     if (seg.dataset.seg === 'appearance') saveSettings({ appearance: e.detail });
+    else if (seg.dataset.seg === 'rial') saveSettings({ rial: e.detail === 1 });
+    else if (seg.dataset.seg === 'fahrenheit') saveSettings({ fahrenheit: e.detail === 1 });
     else if (seg.dataset.seg === 'hanafi') saveSettings({ hanafi: e.detail === 1 });
     else if (seg.dataset.seg === 'english') saveSettings({ mask: e.detail ? s.mask | 1 << 12 : s.mask & ~(1 << 12) });
   });

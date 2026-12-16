@@ -66,7 +66,11 @@ fn icon(code: i32, day: bool) -> &'static str {
     }
 }
 /// "۱۲°" or "−۳°".
-fn degrees(t: f64) -> String { let v = t.round() as i64; persian_text(&format!("{}{}°", if v < 0 { "−" } else { "" }, v.abs())) }
+/// Temperatures in Fahrenheit, as the settings say (set when they load and change).
+pub static FAHRENHEIT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+fn degrees(t: f64) -> String {
+    let t = if FAHRENHEIT.load(std::sync::atomic::Ordering::Relaxed) && t > -900.0 { t * 9.0 / 5.0 + 32.0 } else { t };
+    let v = t.round() as i64; persian_text(&format!("{}{}°", if v < 0 { "−" } else { "" }, v.abs())) }
 fn aqi_words(a: i32) -> &'static str {
     match a { ..=50 => "پاک", 51..=100 => "قابل قبول", 101..=150 => "ناسالم برای حساس‌ها", 151..=200 => "ناسالم", 201..=300 => "بسیار ناسالم", _ => "خطرناک" }
 }

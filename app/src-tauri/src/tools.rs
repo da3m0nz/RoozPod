@@ -126,33 +126,20 @@ fn now_unix() -> i64 { std::time::SystemTime::now().duration_since(std::time::UN
 /// "۱۴:۳۵" for minutes since midnight.
 pub fn hhmm(minutes: i64) -> String { persian_text(&format!("{:02}:{:02}", minutes.rem_euclid(1440) / 60, minutes.rem_euclid(60))) }
 
-#[derive(Serialize)]
-pub struct Clock { city: String, time: String, when: String }
 
-/// ساعت جهانی: a time today in your city, at the same moment in your clocks' cities and a few others.
+/// ساعت جهانی: your city and the clocks' cities (then a few others), with their offsets from UTC in minutes.
 #[tauri::command]
-pub fn world_time(state: tauri::State<State>, minute: i32) -> (String, Vec<Clock>) {
+pub fn world_time(state: tauri::State<State>) -> (String, i32, Vec<(String, i32)>) {
     let s = state.settings.lock().unwrap().clone();
     let home = &CITIES[s.city];
-    let g = from_day(GREGORIAN, roozpod_core::today());
-    let base = geo::civil_days(g.y as i64, g.m as i64, g.d as i64);
-    let at = base * 86400 + minute as i64 * 60 - geo::city_offset(home, now_unix()) as i64 * 60;
+    let now = now_unix();
     let mut list: Vec<usize> = s.clocks.iter().filter(|&&c| c > 0 && c - 1 != s.city).map(|c| c - 1).collect();
     for name in ["London", "Paris", "Berlin", "Istanbul", "Dubai", "Moscow", "New York", "Toronto", "Los Angeles", "Tokyo", "Beijing", "Sydney"] {
         if list.len() >= 12 { break; }
         if let Some(i) = CITIES.iter().position(|c| c.en == name) { if i != s.city && !list.contains(&i) { list.push(i); } }
     }
-    let clocks = list.into_iter().map(|i| {
-        let c = &CITIES[i];
-        let local = at + geo::city_offset(c, at) as i64 * 60;
-        let day = local.div_euclid(86400);
-        Clock {
-            city: c.fa.into(),
-            time: hhmm(local.rem_euclid(86400) / 60),
-            when: if day < base { "دیروز".into() } else if day > base { "فردا".into() } else { String::new() },
-        }
-    }).collect();
-    (home.fa.into(), clocks)
+    // each city's offset from UTC now, in minutes: the page keeps the clocks ticking itself
+    (home.fa.into(), geo::city_offset(home, now), list.into_iter().map(|i| (CITIES[i].fa.to_string(), geo::city_offset(&CITIES[i], now))).collect())
 }
 
 /// 1234567 → "۱,۲۳۴,۵۶۷" (a comma keeps the groups in order in a right-to-left line).
@@ -164,12 +151,14 @@ fn money(v: f64) -> String {
         if i > 0 && (raw.len() - i) % 3 == 0 { s.push(','); }
         s.push(ch);
     }
-    persian_text(&format!("{s} تومان"))
+    persian_text(&s)
 }
 
 /// اقساط: kind 0 a bank loan, 1 a gharz-al-hasaneh loan, 2 four instalments (buy now, pay later).
 #[tauri::command]
 pub fn loan(state: tauri::State<State>, amount: String, rate: f64, months: i32, kind: u8) -> Vec<Row> {
+    let unit = if state.settings.lock().unwrap().rial { " ریال" } else { " تومان" };
+    let money = |v: f64| money(v) + unit;
     let amount: f64 = tools::plain_digits(&amount).chars().filter(|c| c.is_ascii_digit()).collect::<String>().parse().unwrap_or(0.0);
     if amount <= 0.0 { return Vec::new(); }
     if kind < 2 {

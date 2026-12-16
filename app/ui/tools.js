@@ -14,7 +14,7 @@ const TOOLS = [
 const CALS = [[0, 'شمسی'], [1, 'میلادی'], [2, 'قمری']];
 const LOAN_KINDS = [[0, 'وام بانکی'], [1, 'قرض‌الحسنه'], [2, 'چهار قسطی']];
 
-state.tool = { mode: 'convert', cal: 0, a: 0, b: 0, born: 0, days: 30, back: 0, minute: -1,
+state.tool = { mode: 'convert', cal: 0, a: 0, b: 0, born: 0, days: 30, back: 0, live: true,
   loan: 0, amount: '', months: 12, rate: [23, 4, 0], text: '', number: '' };
 
 /** A result card: label on the right, value on the left. */
@@ -85,22 +85,54 @@ const tools = {
     show();
   },
   async world(el, t) {
-    if (t.minute < 0) { const n = new Date(); t.minute = n.getHours() * 60 + n.getMinutes(); }
-    const [home, clocks] = await invoke('world_time', { minute: t.minute });
-    el.innerHTML = `<h2 class="section">ساعت در ${esc(home)}</h2>
-      <div class="card pad center">${timePicker(t.minute)}</div>
-      <div class="card rows">${clocks.map(c => `<div class="row result"><span>${esc(c.city)}</span>
-        <span class="when muted">${esc(c.when)}</span><b class="accent">${c.time}</b></div>`).join('')}</div>
-      ${note('ساعت دوم و سوم تنظیمات اول می‌آیند. شهرتان را در تنظیمات عوض کنید.')}`;
-    el.querySelector('.timepick').addEventListener('change', () => {
-      const [h, m] = el.querySelectorAll('.timepick select'); t.minute = Number(h.value) * 60 + Number(m.value); refresh();
-    });
+    const [home, homeOff, cities] = await invoke('world_time');
+    const two = n => fa(String(n).padStart(2, '0'));
+    const clock = sec => { sec = ((sec % 86400) + 86400) % 86400; return `${two(Math.floor(sec / 3600))}:${two(Math.floor(sec / 60) % 60)}:${two(sec % 60)}`; };
+    // the moment shown, in seconds since UTC midnight of today (home's today)
+    const moment = () => {
+      const now = Date.now() / 1000;
+      if (t.live) return Math.floor(now);
+      const homeMidnight = Math.floor((now + homeOff * 60) / 86400) * 86400 - homeOff * 60;
+      return homeMidnight + t.secs;
+    };
+    const dayOf = (m, off) => Math.floor((m + off * 60) / 86400);
+    const rows = () => {
+      const m = moment(), base = dayOf(m, homeOff);
+      return cities.map(([c, off]) => { const d = dayOf(m, off) - base;
+        return `<div class="card world"><span>${esc(c)}</span><span class="muted">${d < 0 ? 'دیروز' : d > 0 ? 'فردا' : 'امروز'}</span><b dir="ltr">${clock(m + off * 60)}</b></div>`; }).join('');
+    };
+    if (t.secs === undefined) { const n = new Date(); t.secs = n.getHours() * 3600 + n.getMinutes() * 60; }
+    el.innerHTML = `${segmented('wmode', [[1, 'اکنون'], [0, 'زمان دلخواه']], t.live ? 1 : 0)}
+      <div class="card rows">
+        <div class="row result home-clock"><span>${esc(home)}</span><span class="spacer"></span>${t.live
+          ? `<b class="big" dir="ltr" id="w-home">${clock(moment() + homeOff * 60)}</b>`
+          : `<span class="timepick" dir="ltr" id="w-time">${[['h', 24, 'ساعت'], ['m', 60, 'دقیقه'], ['s', 60, 'ثانیه']].map(([k, n, label], i) => {
+              const v = [Math.floor(t.secs / 3600), Math.floor(t.secs / 60) % 60, t.secs % 60][i];
+              return `<select data-w="${k}" aria-label="${label}">${[...Array(n)].map((_, x) => `<option value="${x}" ${x === v ? 'selected' : ''}>${two(x)}</option>`).join('')}</select>`; }).join('<b>:</b>')}</span>`}</div>
+      </div>
+      <div class="world-grid" id="w-rows">${rows()}</div>
+      ${note(t.live ? 'ساعت‌ها با ساعت کامپیوتر جلو می‌روند. ساعت دوم و سوم تنظیمات اول می‌آیند.' : 'ساعتی را در شهر خودتان، تا ثانیه، بنویسید تا همان لحظه را در شهرهای دیگر ببینید.')}`;
+    el.querySelector('[data-seg=wmode]').addEventListener('pick', e => { t.live = e.detail === 1; refresh(); });
+    clearInterval(state.worldTimer);
+    if (t.live) {
+      state.worldTimer = setInterval(() => {
+        if (!el.isConnected) return clearInterval(state.worldTimer);
+        el.querySelector('#w-home').textContent = clock(moment() + homeOff * 60);
+        el.querySelector('#w-rows').innerHTML = rows();
+      }, 1000);
+    } else {
+      el.querySelector('#w-time').addEventListener('change', () => {
+        const [h, m, sec] = [...el.querySelectorAll('#w-time select')].map(x => Number(x.value));
+        t.secs = h * 3600 + m * 60 + sec;
+        el.querySelector('#w-rows').innerHTML = rows();
+      });
+    }
   },
   async loan(el, t) {
     const rate = t.rate[t.loan];
     el.innerHTML = `${segmented('loan', LOAN_KINDS, t.loan)}
       <div class="card rows">
-        <label class="row"><span>مبلغ</span><input id="t-amount" class="num" inputmode="numeric" placeholder="به تومان، مثلاً ۵۰۰۰۰۰۰۰" value="${esc(t.amount)}"></label>
+        <label class="row"><span>مبلغ</span><input id="t-amount" class="num" inputmode="numeric" placeholder="به ${state.settings.rial ? 'ریال' : 'تومان'}، مثلاً ۵۰٬۰۰۰٬۰۰۰" value="${esc(groupDigits(t.amount))}"></label>
         ${t.loan < 2 ? stepper('تعداد قسط', fa(t.months) + ' ماه', 'months') : ''}
         ${stepper(t.loan < 2 ? 'سود سالانه' : 'کارمزد', fa(rate) + '٪', 'rate')}
       </div>
@@ -114,7 +146,16 @@ const tools = {
     };
     el.querySelector('[data-seg=loan]').addEventListener('pick', e => { t.loan = e.detail; refresh(); });
     const input = el.querySelector('#t-amount');
-    input.addEventListener('input', () => { t.amount = input.value; show(); });
+    input.addEventListener('input', () => {
+      // keep the caret after the same digit while the separators move
+      const before = latin(input.value.slice(0, input.selectionStart)).replace(/\D/g, '').length;
+      t.amount = latin(input.value).replace(/\D/g, '');
+      input.value = groupDigits(t.amount);
+      let i = 0, seen = 0;
+      while (i < input.value.length && seen < before) { if (/[۰-۹0-9]/.test(input.value[i])) seen++; i++; }
+      input.setSelectionRange(i, i);
+      show();
+    });
     show();
   },
   async text(el, t) {
@@ -143,6 +184,9 @@ const tools = {
     input.focus();
   },
 };
+
+/** "50000000" → "۵۰٬۰۰۰٬۰۰۰", for the amount while it is typed. */
+const groupDigits = s => fa(latin(s).replace(/\D/g, '').replace(/\B(?=(\d{3})+(?!\d))/g, '٬'));
 
 /** Persian and Arabic digits to Latin ones. */
 const latin = s => String(s).replace(/[۰-۹]/g, d => d.charCodeAt(0) - 0x06f0).replace(/[٠-٩]/g, d => d.charCodeAt(0) - 0x0660);
