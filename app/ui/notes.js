@@ -163,6 +163,11 @@ async function flushNote() {
 pages.notes = async function (main) {
   const st = state.note;
   if (state.newNote) { state.newNote = false; Object.assign(st, { index: null, onDay: false, fresh: true }); }
+  if (state.openNote != null) {   // a double click on a sticky note
+    const n = (await invoke('notes'))[state.openNote];
+    if (n) { Object.assign(st, { index: state.openNote, color: n.color & 3, onDay: !!n.day, fresh: true }); if (n.day) state.day = n.day; }
+    state.openNote = null;
+  }
   await loadEditor();
   let rows = await invoke('notes');
   if (st.index != null && !rows[st.index]) Object.assign(st, { index: null, fresh: true });

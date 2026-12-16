@@ -53,6 +53,9 @@ const prefs = {
       <h2 class="section">واحدها</h2>
       <div class="card rows"><div class="row"><span>پول</span>${segmented('rial', [[0, 'تومان'], [1, 'ریال']], s.rial ? 1 : 0)}</div>
         <div class="row"><span>دما</span>${segmented('fahrenheit', [[0, 'سلسیوس °C'], [1, 'فارنهایت °F']], s.fahrenheit ? 1 : 0)}</div></div>
+      <h2 class="section">روی دسکتاپ</h2>
+      <div class="card rows">${['تقویم ماه', 'امروز', 'اوقات شرعی'].map((n, k) => sw('widget' + k, n, s.widgets?.[k])).join('')}</div>
+      <p class="caption">ابزارک‌ها زیر پنجره‌های دیگر روی دسکتاپ می‌مانند. با کشیدن جابه‌جا می‌شوند و با دو بار کلیک تقویم را باز می‌کنند. یادداشت‌ها را از صفحهٔ یادداشت با دکمهٔ سنجاق روی دسکتاپ بگذارید.</p>
       <h2 class="section">همگام‌سازی</h2>
       <div class="card rows">${sw('sync', 'یادآورها و یادداشت‌ها در فضای ابری', info.sync.on)}
         ${info.sync.on ? `<div class="row"><span class="grow-label sync-where"><span class="caption" dir="ltr">${esc(info.sync.path)}</span>${info.sync.words ? `<span class="caption">${esc(info.sync.words)}</span>` : ''}</span>
@@ -180,6 +183,7 @@ pages.settings = async function (main) {
     if (k === 'sync') { await invoke('set_sync', { on }); return; }
     if (k === 'autostart') { e.target.checked = await invoke('set_autostart', { on }); return; }
     if (['hotkeys', 'close_outside', 'adhan', 'meeting_alert', 'show_clocks', 'weather', 'weather_alert', 'prayers'].includes(k)) return saveSettings({ [k]: on });
+    if (k.startsWith('widget')) { const w = [...(s.widgets || [false, false, false])]; w[Number(k.slice(6))] = on; return saveSettings({ widgets: w }); }
     if (k === 'sky') return saveSettings({ mask: on ? s.mask & ~(1 << 13) : s.mask | 1 << 13 });
     if (k.startsWith('bit')) { const i = Number(k.slice(3)); return saveSettings({ mask: on ? s.mask | 1 << i : s.mask & ~(1 << i) }); }
   };

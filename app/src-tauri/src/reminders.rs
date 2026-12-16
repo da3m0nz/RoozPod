@@ -41,6 +41,7 @@ pub fn save(app: &AppHandle) {
 pub fn changed(app: &AppHandle) {
     save(app);
     let _ = app.emit("data", ());
+    crate::desk::sync_stickies(app);
 }
 
 // ---------- the page ----------

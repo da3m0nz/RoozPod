@@ -44,11 +44,14 @@ pub struct Settings {
     pub meeting_alert: bool,
     pub sync: bool,
     pub sync_path: String,
+    /// The desktop widgets: the month, today, prayer times; and where each sits (physical pixels).
+    pub widgets: [bool; 3],
+    pub widget_places: [Option<(i32, i32)>; 3],
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { mask: roozpod_core::ALL_OPTIONS, appearance: 0, theme: 0, hotkeys: true, close_outside: false, full_size: (crate::FULL_WIDTH, crate::FULL_HEIGHT), page: "month".into(), city: 0, clocks: [0, 0], show_clocks: true, prayer_city: 0, method: 0, hanafi: false, prayers: true, adhan: false, weather: true, weather_alert: true, countdowns: crate::views::DEFAULT_COUNTDOWNS.iter().map(|k| k.to_string()).collect(), rial: false, fahrenheit: false, meeting_alert: false, sync: false, sync_path: String::new() }
+        Settings { mask: roozpod_core::ALL_OPTIONS, appearance: 0, theme: 0, hotkeys: true, close_outside: false, full_size: (crate::FULL_WIDTH, crate::FULL_HEIGHT), page: "month".into(), city: 0, clocks: [0, 0], show_clocks: true, prayer_city: 0, method: 0, hanafi: false, prayers: true, adhan: false, weather: true, weather_alert: true, countdowns: crate::views::DEFAULT_COUNTDOWNS.iter().map(|k| k.to_string()).collect(), rial: false, fahrenheit: false, meeting_alert: false, sync: false, sync_path: String::new(), widgets: [false; 3], widget_places: [None; 3] }
     }
 }
 

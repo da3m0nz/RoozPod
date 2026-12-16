@@ -56,6 +56,7 @@ async function startNotice() {
 (async () => {
   if (label === 'hover') return startHover();
   if (label === 'notice') return startNotice();
+  if (desk) return startDesk();
   state.settings = await invoke('get_settings');
   await refreshClocks();
   state.wx = (await invoke('weather', { day: state.today }))?.today;
@@ -64,6 +65,7 @@ async function startNotice() {
   if (wide && pages[state.settings.page]) state.page = state.settings.page;
   await render();
   tauri.event.listen('goto', e => open(e.payload));
+  tauri.event.listen('open-note', e => { state.openNote = e.payload; open('notes'); });
   // a change this window just saved itself (a note) needs no new drawing
   tauri.event.listen('data', () => { if (Date.now() < (state.quietUntil || 0)) return; if (!document.activeElement?.closest('input,textarea,[contenteditable]')) refresh(); });
   tauri.event.listen('shown', () => render());

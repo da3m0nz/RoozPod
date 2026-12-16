@@ -7,6 +7,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod data;
+mod desk;
 mod feeds;
 mod notes;
 mod ical;
@@ -132,7 +133,9 @@ fn soon(state: tauri::State<State>) -> Vec<views::Found> {
 fn get_settings(state: tauri::State<State>) -> Settings { state.settings.lock().unwrap().clone() }
 
 #[tauri::command]
-fn set_settings(app: AppHandle, state: tauri::State<State>, value: Settings) {
+fn set_settings(app: AppHandle, state: tauri::State<State>, mut value: Settings) {
+    // where the widgets sit is kept here, not in the page's copy
+    value.widget_places = state.settings.lock().unwrap().widget_places;
     let hotkeys_changed = state.settings.lock().unwrap().hotkeys != value.hotkeys;
     weather::FAHRENHEIT.store(value.fahrenheit, std::sync::atomic::Ordering::Relaxed);
     value.save(&app);
@@ -144,6 +147,7 @@ fn set_settings(app: AppHandle, state: tauri::State<State>, value: Settings) {
     feeds::maybe_fetch(&app, false);
     let _ = app.emit("settings", ());
     refresh_tray(&app);
+    desk::sync_widgets(&app);
 }
 
 /// Opens the full window from the small one (or the small one from the full one).
@@ -320,6 +324,8 @@ fn show_board(app: &AppHandle) {
     let _ = w.set_focus();
     let _ = w.emit_to(w.label(), "shown", ());
 }
+
+pub fn open_full(app: &AppHandle) { hide_hover(app); hide(app, "board"); show_full(app); }
 
 fn show_full(app: &AppHandle) {
     let w = window(app, "full");
@@ -572,6 +578,8 @@ fn main() {
             window(&handle, "full");
             window(&handle, "hover");
             window(&handle, "notice");
+            desk::sync_stickies(&handle);
+            desk::sync_widgets(&handle);
             open_from_args(&handle, &std::env::args().collect::<Vec<_>>(), false);
             // The date on the tray icon changes at midnight.
             std::thread::spawn(move || {
@@ -596,7 +604,7 @@ fn main() {
             });
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![today, month, settings::settings_info, settings::set_autostart, settings::refresh_fun, tools::convert_date, tools::distance, tools::age, tools::shift, tools::world_time, tools::loan, tools::fix_text, tools::check_number, tools::cities, tools::clocks, weather::weather, weather::prayers, day, upcoming, search, soon, get_settings, set_settings, switch_window, reveal, ymd, from_ymd, hide_window, fit_board, quit, show_hover, date_text, notice::notice_ready, notice::notice_done, sync::sync_info, sync::set_sync, sync::choose_sync_folder, feeds::feeds_info, feeds::save_feeds,
+        .invoke_handler(tauri::generate_handler![today, month, settings::settings_info, settings::set_autostart, settings::refresh_fun, tools::convert_date, tools::distance, tools::age, tools::shift, tools::world_time, tools::loan, tools::fix_text, tools::check_number, tools::cities, tools::clocks, weather::weather, weather::prayers, day, upcoming, search, soon, get_settings, set_settings, switch_window, reveal, ymd, from_ymd, hide_window, fit_board, quit, show_hover, date_text, notice::notice_ready, notice::notice_done, sync::sync_info, sync::set_sync, sync::choose_sync_folder, feeds::feeds_info, feeds::save_feeds, desk::desk_ready, desk::unpin_note, desk::open_note, desk::open_calendar,
             reminders::reminders, reminders::add_reminder, reminders::delete_reminder, reminders::toggle_countdown, reminders::quick_reminder, reminders::countdown_options, reminders::add_countdown,
             reminders::export_reminders, reminders::import_reminders, reminders::reminder_to_calendar,
             notes::notes, notes::save_note, notes::delete_note, notes::pin_note, notes::toggle_check])

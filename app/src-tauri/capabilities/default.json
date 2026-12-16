@@ -6,7 +6,9 @@
     "board",
     "full",
     "hover",
-    "notice"
+    "notice",
+    "sticky-*",
+    "widget-*"
   ],
   "permissions": [
     "core:default",

@@ -86,7 +86,15 @@ impl Old {
         #[cfg(windows)]
         {
             if let Some(v) = self.int("City") { s.city = v.max(0) as usize; }
-            if let Some(v) = self.int("Widget") { s.weather = (v >> 1) & 1 == 0; s.weather_alert = (v >> 2) & 1 == 0; }
+            if let Some(v) = self.int("Widget") {
+                s.weather = (v >> 1) & 1 == 0;
+                s.weather_alert = (v >> 2) & 1 == 0;
+                s.widgets = [v & 1 == 1, (v >> 3) & 1 == 1, (v >> 4) & 1 == 1];
+            }
+            for k in 0..3 {
+                let (x, y) = if k == 0 { ("WidgetX".to_string(), "WidgetY".to_string()) } else { (format!("WidgetX{k}"), format!("WidgetY{k}")) };
+                if let (Some(x), Some(y)) = (self.int(&x), self.int(&y)) { if (x, y) != (0, 0) { s.widget_places[k] = Some((x as u32 as i32, y as u32 as i32)); } }
+            }
             if let Some(v) = self.int("PrayerCity") { s.prayer_city = v.max(0) as usize; }
             if let Some(v) = self.int("Clocks") { s.clocks = [(v & 511) as usize, ((v >> 9) & 511) as usize]; s.show_clocks = (v >> 18) & 1 == 0; }
         }
@@ -113,6 +121,9 @@ impl Old {
             if let Some(v) = self.int("hideClocks") { s.show_clocks = v == 0; }
             if let Some(v) = self.int("closeOutside") { s.close_outside = v != 0; }
             if let Some(v) = self.int("meetingAlert") { s.meeting_alert = v != 0; }
+            // the widgets (their places are measured from the bottom of the screen there, so they start afresh)
+            if let Some(v) = self.int("desktopWidgets") { s.widgets = [v & 1 == 1, (v >> 1) & 1 == 1, (v >> 2) & 1 == 1]; }
+            else if let Some(v) = self.int("desktopCalendar") { s.widgets[0] = v != 0; }
         }
     }
 }
