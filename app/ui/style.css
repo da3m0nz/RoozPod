@@ -707,7 +707,6 @@ html[data-strong="1"] #tip { background: var(--surface); border-color: var(--edg
 .sky.night .stars i { opacity: 1; transform: scale(1); }
 .sky.night .stars i:nth-child(2) { transition-delay: .1s; } .sky.night .stars i:nth-child(3) { transition-delay: .2s; } .sky.night .stars i:nth-child(4) { transition-delay: .3s; }
 @media (prefers-reduced-motion: reduce) { .sky, .sky *, .sky::before { transition: none !important; } }
-::view-transition-old(root), ::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
 
 /* light themes: Meteocons' white clouds need an edge to stand on a light card */
 html:not([data-dark="1"]) .wx-icon, html:not([data-dark="1"]) .w-wx img { filter: drop-shadow(0 0 .6px rgb(30 40 60 / .45)) drop-shadow(0 1px 2px rgb(30 40 60 / .22)); }

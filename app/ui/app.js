@@ -173,12 +173,8 @@ function windowControls() {
 async function toggleTheme(button) {
   const dark = document.documentElement.dataset.dark === '1';
   const flip = () => { state.settings.appearance = dark ? 1 : 2; applyTheme(state.todayMonth); for (const s of document.querySelectorAll('.sky')) { s.classList.toggle('night', !dark); s.setAttribute('aria-checked', !dark); } };
-  const r = button.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
-  if (document.startViewTransition && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
-    document.startViewTransition(flip).ready.then(() => document.documentElement.animate(
-      { clipPath: [`circle(0 at ${x}px ${y}px)`, `circle(${Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y))}px at ${x}px ${y}px)`] },
-      { duration: 450, easing: 'ease-out', pseudoElement: '::view-transition-new(root)' }), () => {});
-  } else flip();
+  // no View Transition here: the system web views (WebView2, WebKit) can fail or crash on it
+  flip();
   await invoke('set_settings', { value: state.settings });
 }
 
