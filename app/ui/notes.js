@@ -153,7 +153,12 @@ async function flushNote() {
   clearTimeout(noteTimer);
   noteTimer = 0;
   const st = state.note, text = docToNote(noteEditor.getJSON());
-  if (!notePlain(text).length || (text === st.saved && !st.dirty)) return;
+  if (!notePlain(text).length) {
+    // all of an open note's text was removed: the note goes, and what is written next is a new note
+    if (st.index != null) { state.quietUntil = Date.now() + 1500; await invoke('delete_note', { index: st.index }); st.index = null; st.saved = ''; st.dirty = false; st.emptied = true; }
+    return;
+  }
+  if (text === st.saved && !st.dirty) return;
   st.saved = text; st.dirty = false;
   state.quietUntil = Date.now() + 1500;
   await invoke('save_note', { index: st.index, text, color: st.color, day: st.onDay ? state.day : 0 });
@@ -184,7 +189,8 @@ pages.notes = async function (main) {
   main.innerHTML = `<div class="page-head"><h1 class="heading">یادداشت‌ها</h1><span class="muted">${rows.length ? fa(rows.length) + ' یادداشت' : ''}</span></div>
     <div class="notes-page">
       <aside class="notes-side">
-        <div class="label-row"><span class="label">همهٔ یادداشت‌ها</span><button class="link with-icon" data-n="new">${icon('note_add')}یادداشت تازه</button></div>
+        <button class="btn tinted wide-btn new-note" data-n="new">${icon('note_add')}یادداشت تازه</button>
+        <div class="label-row"><span class="label">همهٔ یادداشت‌ها</span></div>
         <label class="search-well slim">${icon('search')}<input id="n-q" dir="auto" placeholder="جست‌وجو در یادداشت‌ها" value="${esc(st.query)}" aria-label="جست‌وجو در یادداشت‌ها"></label>
         <div class="note-list" id="n-list" role="listbox" aria-label="یادداشت‌ها"></div>
       </aside>
@@ -214,9 +220,13 @@ pages.notes = async function (main) {
     const shown = rows.filter(n => !q || notePlain(n.text).join(' ').toLowerCase().includes(q));
     list.innerHTML = shown.length ? shown.map(n => {
       const [title = 'بی‌عنوان', ...rest] = notePlain(n.text);
-      return `<button class="note-item ${n.index === st.index ? 'on' : ''}" data-n="open" data-i="${n.index}" role="option" aria-selected="${n.index === st.index}" style="--dot:${NOTE_COLORS[n.color & 3][1]}">
+      return `<div class="note-item ${n.index === st.index ? 'on' : ''}" data-n="open" data-i="${n.index}" role="option" tabindex="0" aria-selected="${n.index === st.index}" style="--dot:${NOTE_COLORS[n.color & 3][1]}">
         <b dir="auto">${esc(title)}</b><span class="muted" dir="auto">${esc(rest.join(' ـ ')) || '&nbsp;'}</span>
-        <small class="faint">${n.pinned ? `${icon('pin', true)}<span>روی دسکتاپ</span>` : ''}${n.pinned && n.date ? '<span>ـ</span>' : ''}${n.date ? `<span>${esc(n.date)}</span>` : ''}</small></button>`;
+        <small class="faint">${n.pinned ? `${icon('pin', true)}<span>روی دسکتاپ</span>` : ''}${n.pinned && n.date ? '<span>ـ</span>' : ''}${n.date ? `<span>${esc(n.date)}</span>` : ''}</small>
+        <span class="note-acts">
+          <button class="btn plain-icon" data-n="share" data-i="${n.index}" title="هم‌رسانی متن" aria-label="هم‌رسانی متن">${icon('share')}</button>
+          <button class="btn plain-icon" data-n="copy" data-i="${n.index}" title="رونوشت" aria-label="رونوشت از یادداشت">${icon('copy_add')}</button>
+          <button class="btn plain-icon danger" data-n="remove" data-i="${n.index}" title="حذف" aria-label="حذف یادداشت">${icon('delete')}</button></span></div>`;
     }).join('') : `<p class="muted center pad">${q ? 'یادداشتی پیدا نشد.' : 'هنوز یادداشتی ندارید. همین‌جا بنویسید؛ خودکار ذخیره می‌شود.'}</p>`;
   };
   drawList();
@@ -241,13 +251,14 @@ pages.notes = async function (main) {
     try {
       await flushNote();
       if (wasNew && st.index != null) main.querySelector('#n-title').textContent = 'ویرایش یادداشت';
+      if (st.emptied) { st.emptied = false; main.querySelector('#n-title').textContent = 'یادداشت تازه'; rows = await invoke('notes'); drawList(); status.textContent = 'یادداشت خالی حذف شد'; return; }
       rows = await invoke('notes');
       drawList();
       if (!noteTimer) status.textContent = 'ذخیره شد';
     } catch (err) { status.textContent = err; }
   };
   const later = () => {
-    if (docToNote(noteEditor.getJSON()) === st.saved) return;   // e.g. the editor adding an empty line after a list
+    if (docToNote(noteEditor.getJSON()) === st.saved && !(st.index != null && !notePlain(st.saved).length)) return;   // e.g. the editor adding an empty line after a list
     status.textContent = 'در حال نوشتن…'; clearTimeout(noteTimer); noteTimer = setTimeout(save, 700);
   };
   noteEditor = RoozEditor.create(main.querySelector('#n-editor'), {
@@ -259,6 +270,7 @@ pages.notes = async function (main) {
   st.saved = open ? open.text : '';
   // Focus in two steps: in WebKitGTK, focusing the view changes the selection at once, so one
   // command that both focuses and moves the caret would apply a transaction that is already old.
+  followKeyboard(main.querySelector('#n-editor'));
   if (st.fresh) setTimeout(() => { if (noteEditor.isDestroyed) return; noteEditor.view.focus(); noteEditor.commands.setTextSelection(open ? noteEditor.state.doc.content.size : 1); });
   showState(noteEditor);
   st.fresh = false;
@@ -284,6 +296,7 @@ pages.notes = async function (main) {
   main.querySelector('#n-editor').addEventListener('keydown', e => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); openLink(); } });
   url.addEventListener('keydown', e => { if (e.key === 'Enter') main.querySelector('[data-n=link-apply]').click(); if (e.key === 'Escape') main.querySelector('[data-n=link-cancel]').click(); });
 
+  list.onkeydown = e => { if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('.note-item')) { e.preventDefault(); e.target.click(); } };
   main.onclick = async e => {
     // Ctrl+click (⌘+click) opens a link in the browser; a plain click puts the caret in it
     const a = e.target.closest('.note-editor a[href]');
@@ -319,6 +332,29 @@ pages.notes = async function (main) {
         for (const d of main.querySelectorAll('.dot')) { const on = Number(d.dataset.i) === i; d.classList.toggle('on', on); d.setAttribute('aria-checked', on); }
         if (st.index != null) touch();
         break;
+      case 'share': case 'copy': case 'remove': {
+        e.stopPropagation();
+        const n = (await invoke('notes'))[i];
+        if (!n) return refresh();
+        if (b.dataset.n === 'share') {
+          const text = notePlain(n.text).join('\n');
+          try { if (navigator.share) await navigator.share({ text }); else throw 0; }
+          catch (err) { if (err?.name === 'AbortError') return; try { await navigator.clipboard.writeText(text); toast('متن یادداشت کپی شد؛ هر جا خواستید بچسبانید.'); } catch (_) { toast('کپی انجام نشد.'); } }
+          return;
+        }
+        if (b.dataset.n === 'copy') {
+          await flushNote();
+          await invoke('save_note', { index: null, text: n.text, color: n.color & 3, day: n.day || 0 });
+          Object.assign(st, { index: 0, color: n.color & 3, onDay: !!n.day, fresh: true });
+          toast('رونوشت ساخته شد.');
+          return refresh();
+        }
+        if (!b.classList.contains('confirm')) { b.classList.add('confirm'); b.textContent = 'حذف؟'; setTimeout(() => { if (b.isConnected) { b.classList.remove('confirm'); b.innerHTML = icon('delete'); } }, 4000); return; }
+        if (i === st.index) { clearTimeout(noteTimer); noteTimer = 0; Object.assign(st, { index: null, onDay: false, fresh: true }); }
+        else if (st.index != null && i < st.index) st.index--;
+        await invoke('delete_note', { index: i });
+        return refresh();
+      }
       case 'pin': await flushNote(); await invoke('pin_note', { index: st.index }); refresh(); break;
       case 'delete':
         if (!b.classList.contains('confirm')) { b.classList.add('confirm'); b.textContent = 'حذف؟'; setTimeout(() => { if (b.isConnected) { b.classList.remove('confirm'); b.innerHTML = icon('delete'); } }, 4000); return; }
@@ -330,3 +366,22 @@ pages.notes = async function (main) {
     }
   };
 };
+
+// ---------- the caret follows the keyboard ----------
+// Lines take their direction from their text; an empty line (where the caret waits) takes it from
+// the keyboard: Persian or Arabic puts the caret on the right, a Latin keyboard on the left.
+// Chromium (Windows) can read the layout; elsewhere the last letter typed decides.
+let keyboardDir = localStorage.getItem('keyboard-dir') || 'rtl';
+function followKeyboard(host) {
+  const set = dir => { if (!dir || dir === keyboardDir && host.dataset.kbd === dir) return; keyboardDir = dir; host.dataset.kbd = dir; localStorage.setItem('keyboard-dir', dir); };
+  const fromLetter = ch => /[\u0600-\u06FF\u0750-\u077F\uFB50-\uFDFF\uFE70-\uFEFF\u0590-\u05FF]/.test(ch) ? 'rtl' : /[A-Za-z\u00C0-\u024F\u0400-\u04FF]/.test(ch) ? 'ltr' : null;
+  const ask = async () => {
+    try { const map = await navigator.keyboard?.getLayoutMap?.(); const k = map?.get('KeyA'); if (k) set(fromLetter(k)); } catch (_) {}
+  };
+  host.dataset.kbd = keyboardDir;
+  host.addEventListener('keydown', e => { if (e.key.length === 1 && !e.ctrlKey && !e.metaKey) set(fromLetter(e.key)); });
+  host.addEventListener('keyup', e => { if (['Shift', 'Alt', 'Control', 'Meta'].includes(e.key)) ask(); });   // Alt + Shift, Win + Space…
+  host.addEventListener('focusin', ask);
+  clearInterval(followKeyboard.timer);
+  followKeyboard.timer = setInterval(() => { if (!host.isConnected) clearInterval(followKeyboard.timer); else if (host.contains(document.activeElement)) ask(); }, 1200);
+}

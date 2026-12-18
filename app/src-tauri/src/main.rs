@@ -219,7 +219,10 @@ fn hide_window(app: AppHandle, label: String) { hide(&app, &label); }
 #[tauri::command]
 fn fit_board(app: AppHandle, height: f64) {
     if let Some(w) = app.get_webview_window("board") {
-        let height = height.clamp(300.0, 900.0);
+        // never taller than the screen's free area: the page scrolls inside instead
+        let room = w.current_monitor().ok().flatten().or_else(|| w.primary_monitor().ok().flatten())
+            .map_or(900.0, |m| m.work_area().size.height as f64 / m.scale_factor() - 24.0);
+        let height = height.clamp(300.0, room.max(300.0));
         let _ = w.set_size(tauri::LogicalSize::new(BOARD_WIDTH, height));
         place_near_tray(&app, &w, Some((BOARD_WIDTH, height)));
     }
@@ -243,6 +246,7 @@ fn window(app: &AppHandle, label: &str) -> WebviewWindow {
         .skip_taskbar(!full)
         .always_on_top(!full)
         .focused(!hover)
+        .transparent(true)   // the paper is drawn by the page, see-through as the settings say
         .shadow(true);
     let b = if full {
         b.inner_size(size.0.max(960.0), size.1.max(600.0)).min_inner_size(960.0, 600.0).center()

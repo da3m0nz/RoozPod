@@ -19,6 +19,8 @@ const state = {
 };
 
 // ---------- helpers ----------
+/** Latin digits, for the Gregorian dates. */
+const latin = s => String(s).replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d));
 const fa = n => String(n).replace(/\d/g, d => '۰۱۲۳۴۵۶۷۸۹'[d]);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const icon = (name, filled) => `<span class="icon" style="--src:url(assets/icons/${name}_20_${filled ? 'filled' : 'regular'}.svg)"></span>`;
@@ -38,19 +40,19 @@ const THEMES = [
     light: { paper: '#FFFFFF', surface: '#FFFFFF', sunk: '#F5F5F5', edge: '#E3E3E3', ink: '#111111', muted: '#666666', faint: '#A6A6A6', accent: '#A4161A', on: '#FFFFFF', red: '#A4161A' },
     dark: { paper: '#0B0B0B', surface: '#161616', sunk: '#111111', edge: '#2A2A2A', ink: '#F2F2F2', muted: '#9A9A9A', faint: '#616161', accent: '#F0625C', on: '#0B0B0B', red: '#F0625C' } },
   { name: 'فیروزه', note: 'لاجوردی و فیروزه‌ای کاشی ایرانی.',
-    light: { paper: '#F5F2E9', surface: '#FFFDF7', sunk: '#ECE7DA', edge: '#DCD5C2', ink: '#1B2433', muted: '#5E6675', faint: '#A1A6AE', accent: '#1F4E8C', on: '#FFFFFF', red: '#B04028' },
+    light: { paper: '#E3EEEE', surface: '#F6FBFA', sunk: '#D5E5E5', edge: '#BFD5D6', ink: '#122B33', muted: '#4B656C', faint: '#89A2A7', accent: '#1F4E8C', on: '#FFFFFF', red: '#B04028' },
     dark: { paper: '#0D1726', surface: '#142236', sunk: '#101C2E', edge: '#24364F', ink: '#E8EEF5', muted: '#93A3B8', faint: '#5D6E86', accent: '#4FC7C0', on: '#0D1726', red: '#F08A78' } },
   { name: 'شب', note: 'سرمه‌ای عمیق با طلایی.',
-    light: { paper: '#EEF1F6', surface: '#FFFFFF', sunk: '#E4E8EF', edge: '#D5DAE3', ink: '#18202E', muted: '#5C6577', faint: '#9CA4B3', accent: '#886000', on: '#FFFFFF', red: '#B04028' },
+    light: { paper: '#DFE4EF', surface: '#F4F6FB', sunk: '#D2D8E6', edge: '#BDC6D8', ink: '#141C2B', muted: '#535D72', faint: '#8F99AD', accent: '#7A5600', on: '#FFFFFF', red: '#B04028' },
     dark: { paper: '#0E1422', surface: '#161E30', sunk: '#121929', edge: '#273248', ink: '#EDF0F7', muted: '#97A1B6', faint: '#5D6880', accent: '#E0A23B', on: '#0E1422', red: '#F08A78' } },
   { name: 'باغ', note: 'سبز آرام روی کاغذ مریم‌گلی.',
-    light: { paper: '#EEF2EA', surface: '#FBFCF8', sunk: '#E4EADF', edge: '#D3DBCB', ink: '#1C261E', muted: '#5C6A5E', faint: '#9DA89E', accent: '#3D7A4E', on: '#FFFFFF', red: '#B04028' },
+    light: { paper: '#DFEAD9', surface: '#F5F9F1', sunk: '#D1DFC9', edge: '#BACDB0', ink: '#18241A', muted: '#516355', faint: '#8EA090', accent: '#2F6B40', on: '#FFFFFF', red: '#B04028' },
     dark: { paper: '#121814', surface: '#1A221C', sunk: '#161D18', edge: '#2C382F', ink: '#E6EEE7', muted: '#98A79B', faint: '#5F6D62', accent: '#7CC48F', on: '#121814', red: '#EF8070' } },
   { name: 'YoRHa', note: 'خاکی و قهوه‌ای، با گوشه‌های تیز.', sharp: true,
     light: { paper: '#DAD4BB', surface: '#E4DFCA', sunk: '#D1CAAE', edge: '#BDB59A', ink: '#3E3B33', muted: '#6B6656', faint: '#9C957E', accent: '#4E4B42', on: '#E4DFCA', red: '#9C3A26' },
     dark: { paper: '#25241F', surface: '#302E28', sunk: '#2A2924', edge: '#47443A', ink: '#D9D3BA', muted: '#A39C83', faint: '#6E6956', accent: '#CFC7A6', on: '#25241F', red: '#E08A6E' } },
   { name: 'غروب', note: 'هلویی، سرخابی و بنفش.',
-    light: { paper: '#FBF1EC', surface: '#FFFAF7', sunk: '#F4E5DE', edge: '#EED8CF', ink: '#2A1723', muted: '#76606B', faint: '#B09DA6', accent: '#B83270', on: '#FFFFFF', red: '#B04028' },
+    light: { paper: '#F8E2D9', surface: '#FFF5F1', sunk: '#F0D3C7', edge: '#E4BFB1', ink: '#2A1521', muted: '#735A65', faint: '#AE949E', accent: '#A82A63', on: '#FFFFFF', red: '#A83A22' },
     dark: { paper: '#170F22', surface: '#21162F', sunk: '#1C1328', edge: '#382848', ink: '#F4E9F2', muted: '#B09BB5', faint: '#6F5D78', accent: '#FF6FA8', on: '#170F22', red: '#FF8A78' } },
   { name: 'کنتراست بالا', note: 'بیشترین خوانایی.', strong: true,
     light: { paper: '#FFFFFF', surface: '#FFFFFF', sunk: '#FFFFFF', edge: '#000000', ink: '#000000', muted: '#1A1A1A', faint: '#4D4D4D', accent: '#0037B3', on: '#FFFFFF', red: '#B00000' },
@@ -81,6 +83,17 @@ function applyTheme(month) {
   root.style.colorScheme = dark ? 'dark' : 'light';
   root.dataset.sharp = THEMES[theme]?.sharp ? 1 : '';
   root.dataset.strong = THEMES[theme]?.strong ? 1 : '';
+  root.dataset.dark = dark ? 1 : '';
+  // see-through windows (settings): the paper, the sidebar and the cards let the desktop show a little
+  const which = wide ? 2 : label === 'hover' ? 1 : label === 'board' ? 0 : -1;
+  const alpha = [100, 90, 80, 70][which < 0 ? 0 : (state.settings?.opacity?.[which] || 0)];
+  const see = (c, a) => a >= 100 ? c : `color-mix(in srgb, ${c} ${a}%, transparent)`;
+  root.style.setProperty('--bg', see(p.paper, alpha));
+  root.style.setProperty('--sidebar', see(p.sunk, alpha));
+  root.style.setProperty('--card', see(p.surface, Math.round(alpha + (100 - alpha) / 2)));
+  // the arrow of the drop-down lists, in the theme's muted colour
+  const chevron = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20"><path fill="${p.muted}" d="M15.85 7.65a.5.5 0 0 1 0 .7l-5.46 5.49a.55.55 0 0 1-.78 0L4.15 8.35a.5.5 0 0 1 .7-.7L10 12.81l5.15-5.16a.5.5 0 0 1 .7 0Z"/></svg>`;
+  root.style.setProperty('--chevron', `url("data:image/svg+xml,${encodeURIComponent(chevron)}")`);
 }
 darkQuery.addEventListener('change', () => render());
 
@@ -122,7 +135,7 @@ async function render() {
   const page = pages[state.page] || pages.soon;
   if (wide) {
     const scroll = document.getElementById('main')?.scrollTop || 0;
-    app.innerHTML = sidebar() + `<div class="main page-${state.page}" id="main"></div>`;
+    app.innerHTML = sidebar() + `<div class="titlebar" data-tauri-drag-region>${windowControls()}</div><div class="main page-${state.page}" id="main"></div>`;
     const main = document.getElementById('main');
     await page(main);
     if (state.keepScroll) main.scrollTop = scroll;
@@ -142,11 +155,37 @@ function open(page) {
   if (page === 'notes:new') { state.newNote = true; page = 'notes'; }
   state.page = page; if (wide) { state.settings.page = page; } return render(); }
 
+/** The light and dark switch, after WebPod's: a small sky where the sun slides across and becomes the moon. */
+function themeSwitch() {
+  const dark = document.documentElement.dataset.dark === '1';
+  return `<button class="sky ${dark ? 'night' : ''}" data-act="theme" role="switch" aria-checked="${dark}" aria-label="تم تیره" title="${dark ? 'رفتن به حالت روشن' : 'رفتن به حالت تیره'}">
+    <span class="stars" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span class="cloud" aria-hidden="true"></span><span class="orb" aria-hidden="true"><i></i><i></i></span></button>`;
+}
+/** The window's buttons, together in one rounded group at the top left (where right-to-left
+ *  Windows and the Mac both keep them); the close button turns red under the pointer. */
+function windowControls() {
+  const b = (act, ic, name, cls = '') => `<button class="wc ${cls}" data-act="${act}" title="${name}" aria-label="${name}">${icon(ic)}</button>`;
+  const buttons = wide
+    ? b('minimize', 'subtract', 'کوچک کردن') + b('maximize', state.maximized ? 'square_multiple' : 'square', state.maximized ? 'اندازهٔ قبل' : 'تمام‌صفحه') + b('hide', 'dismiss', 'بستن', 'close')
+    : b('settings', 'settings', 'تنظیمات') + b('full', 'arrow_maximize', 'پنجرهٔ بزرگ') + b('hide', 'dismiss', 'بستن', 'close');
+  return `<div class="winbar">${themeSwitch()}<div class="wc-group" role="group" aria-label="پنجره">${buttons}</div></div>`;
+}
+async function toggleTheme(button) {
+  const dark = document.documentElement.dataset.dark === '1';
+  const flip = () => { state.settings.appearance = dark ? 1 : 2; applyTheme(state.todayMonth); for (const s of document.querySelectorAll('.sky')) { s.classList.toggle('night', !dark); s.setAttribute('aria-checked', !dark); } };
+  const r = button.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
+  if (document.startViewTransition && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    document.startViewTransition(flip).ready.then(() => document.documentElement.animate(
+      { clipPath: [`circle(0 at ${x}px ${y}px)`, `circle(${Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y))}px at ${x}px ${y}px)`] },
+      { duration: 450, easing: 'ease-out', pseudoElement: '::view-transition-new(root)' }), () => {});
+  } else flip();
+  await invoke('set_settings', { value: state.settings });
+}
+
 function sidebar() {
   const rows = [['search', 'جست‌وجو', 'search'], ['month', 'تقویم', 'calendar_rtl'], ['upcoming', 'پیش رو', 'calendar_week_start'],
     ['reminders', 'یادآور', 'alert'], ['notes', 'یادداشت', 'note'], ['tools', 'ابزار', 'toolbox']];
-  return `<aside class="sidebar"><div class="brand" data-tauri-drag-region><span class="heading" data-tauri-drag-region>روزپاد</span>
-    <button class="btn round" data-act="hide" title="بستن" aria-label="بستن">${icon('dismiss')}</button></div>
+  return `<aside class="sidebar"><div class="brand" data-tauri-drag-region><img src="assets/app-icon.svg" width="26" height="26" alt="" data-tauri-drag-region><span class="heading" data-tauri-drag-region>روزپاد</span></div>
     ${rows.map(([id, name, ic]) => `<button class="side-row ${state.page === id ? 'on' : pages[id] ? '' : 'soon'}" data-page="${id}">${icon(ic, state.page === id)}${name}</button>`).join('')}
     <div class="grow" data-tauri-drag-region></div>
     <div class="card today-card"><div class="k">امروز</div><div class="v">${esc(state.todayLabel || '')}</div><div class="clock-rows">${clockRows()}</div>${state.wx ? `<div class="today-wx">${weatherIcon(state.wx.icon, 24)}<b>${state.wx.temp}</b><span class="muted">${esc(state.wx.words)}</span></div>` : ''}</div>
@@ -187,6 +226,9 @@ document.addEventListener('click', e => {
   else if (t.dataset.act === 'hide') flushNote().finally(() => invoke('hide_window', { label }));
   else if (t.dataset.act === 'full') invoke('switch_window', { toFull: true });
   else if (t.dataset.act === 'settings') open('settings');
+  else if (t.dataset.act === 'theme') toggleTheme(t);
+  else if (t.dataset.act === 'minimize') tauri.window.getCurrentWindow().minimize();
+  else if (t.dataset.act === 'maximize') tauri.window.getCurrentWindow().toggleMaximize();
 });
 
 // Ctrl (⌘ on the Mac) with 1 to 6 for the pages, «,» settings, F search, T today and N a new note.
@@ -227,6 +269,14 @@ document.addEventListener('keydown', e => {
 let idle;
 addEventListener('blur', () => { if (!wide && !desk) idle = setTimeout(() => { state.day = state.today; invoke('hide_window', { label }); }, 90000); });
 addEventListener('focus', () => clearTimeout(idle));
+if (wide) addEventListener('resize', async () => {
+  const m = await tauri.window.getCurrentWindow().isMaximized().catch(() => false);
+  if (m !== !!state.maximized) {
+    state.maximized = m;
+    const b = document.querySelector('[data-act=maximize]');
+    if (b) { const name = m ? 'اندازهٔ قبل' : 'تمام‌صفحه'; b.innerHTML = icon(m ? 'square_multiple' : 'square'); b.dataset.tip = name; b.setAttribute('aria-label', name); }
+  }
+});
 if (wide) addEventListener('resize', () => { if (state.page !== 'month') return; clearTimeout(window.rs); window.rs = setTimeout(render, 60); });
 
 async function refreshToday() {
@@ -237,3 +287,35 @@ async function refreshToday() {
   state.todayMonth = m.month;
 }
 
+
+// ---------- tooltips ----------
+// Every title="" becomes our own tooltip (Vazirmatn, rounded glass) instead of the system's
+// square one: the text moves to data-tip so the system one never shows.
+(() => {
+  let tip, timer, owner = null;
+  const hideTip = () => { clearTimeout(timer); owner = null; tip?.classList.remove('on'); };
+  const showTip = el => {
+    if (!tip) { tip = document.createElement('div'); tip.id = 'tip'; tip.setAttribute('role', 'tooltip'); document.body.append(tip); }
+    tip.textContent = el.dataset.tip;
+    const r = el.getBoundingClientRect(), t = tip.getBoundingClientRect();
+    const x = Math.min(Math.max(8, r.left + r.width / 2 - t.width / 2), innerWidth - t.width - 8);
+    let y = r.top - t.height - 6;
+    if (y < 6) y = r.bottom + 6;
+    tip.style.left = x + 'px'; tip.style.top = Math.min(y, innerHeight - t.height - 6) + 'px';
+    tip.classList.add('on');
+  };
+  document.addEventListener('pointerover', e => {
+    const el = e.target.closest?.('[title],[data-tip]');
+    if (el === owner) return;
+    hideTip();
+    if (!el) return;
+    if (el.hasAttribute('title')) { el.dataset.tip = el.getAttribute('title'); el.removeAttribute('title'); }
+    if (!el.dataset.tip) return;
+    owner = el;
+    timer = setTimeout(() => { if (owner === el && el.isConnected) showTip(el); }, 450);
+  });
+  document.addEventListener('pointerdown', hideTip, true);
+  document.addEventListener('scroll', hideTip, true);
+  addEventListener('blur', hideTip);
+  document.addEventListener('pointerleave', hideTip);
+})();

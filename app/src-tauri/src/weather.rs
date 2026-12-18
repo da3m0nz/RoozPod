@@ -19,8 +19,13 @@ pub struct Weather {
     is_day: bool,
     first_day: i32,
     days: Vec<(f64, f64, i32)>,          // high, low, code; from first_day
+    rain: Vec<i32>,                      // the chance of rain or snow (%) each day, −1 unknown
+    feels: f64,
+    humidity: i32,
+    wind: f64,                           // km/h
     hours: Vec<(i32, f64, i32, bool)>,   // hour of day, temperature, code, daytime
     aqi: Option<i32>,
+    aqi_waqi: bool,                      // from a WAQI station (else Open-Meteo's model)
     aqi_at: Option<SystemTime>,
     at: Option<SystemTime>,
     tried: Option<SystemTime>,
@@ -74,6 +79,18 @@ fn degrees(t: f64) -> String {
 fn aqi_words(a: i32) -> &'static str {
     match a { ..=50 => "پاک", 51..=100 => "قابل قبول", 101..=150 => "ناسالم برای حساس‌ها", 151..=200 => "ناسالم", 201..=300 => "بسیار ناسالم", _ => "خطرناک" }
 }
+/// The six bands: 0 good … 5 hazardous.
+fn aqi_level(a: i32) -> usize { match a { ..=50 => 0, 51..=100 => 1, 101..=150 => 2, 151..=200 => 3, 201..=300 => 4, _ => 5 } }
+fn aqi_advice(a: i32) -> &'static str {
+    [
+        "هوا برای همه مناسب است؛ روز خوبی برای بیرون رفتن.",
+        "برای بیشتر مردم مناسب است. افراد خیلی حساس فعالیت طولانی بیرون را کم کنند.",
+        "کودکان، سالمندان و بیماران قلبی و تنفسی فعالیت طولانی در فضای باز را کم کنند.",
+        "همه فعالیت در فضای باز را کم کنند؛ گروه‌های حساس بیرون نروند.",
+        "از فعالیت بیرون خودداری کنید و پنجره‌ها را بسته نگه دارید.",
+        "وضعیت اضطراری: تا جای ممکن در خانه بمانید.",
+    ][aqi_level(a)]
+}
 fn aqi_color(a: i32) -> &'static str {
     match a { ..=50 => "#3fb950", 51..=100 => "#d6a01d", 101..=150 => "#f0883e", 151..=200 => "#e5534b", 201..=300 => "#a371f7", _ => "#8b1a3a" }
 }
@@ -92,6 +109,10 @@ fn parse_forecast(v: &Value, w: &mut Weather) -> bool {
     w.temp = temp;
     w.code = cur["weather_code"].as_i64().unwrap_or(0) as i32;
     w.is_day = cur["is_day"].as_i64().unwrap_or(1) == 1;
+    w.feels = cur["apparent_temperature"].as_f64().unwrap_or(temp);
+    w.humidity = cur["relative_humidity_2m"].as_f64().map_or(-1, |h| h.round() as i32);
+    w.wind = cur["wind_speed_10m"].as_f64().unwrap_or(-1.0);
+    w.rain = (0..n).map(|i| num(&daily["precipitation_probability_max"], i).map_or(-1, |p| p.round() as i32)).collect();
     w.days = (0..n).map(|i| (num(hi, i).unwrap_or(-999.0), num(lo, i).unwrap_or(-999.0), num(codes, i).map_or(-1, |c| c as i32))).collect();
     let h = &v["hourly"];
     let times = h["time"].as_array().cloned().unwrap_or_default();
@@ -144,8 +165,8 @@ pub fn maybe_fetch(app: &AppHandle) {
         let c = &CITIES[s.city];
         let st = app.state::<State>();
         if forecast {
-            let url = format!("https://api.open-meteo.com/v1/forecast?latitude={:.2}&longitude={:.2}&current=temperature_2m,weather_code,is_day\
-                &daily=weather_code,temperature_2m_max,temperature_2m_min&hourly=temperature_2m,weather_code,is_day&forecast_hours=24&timezone=auto&forecast_days=16", c.lat, c.lon);
+            let url = format!("https://api.open-meteo.com/v1/forecast?latitude={:.2}&longitude={:.2}&current=temperature_2m,weather_code,is_day,apparent_temperature,relative_humidity_2m,wind_speed_10m\
+                &daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&hourly=temperature_2m,weather_code,is_day&forecast_hours=24&timezone=auto&forecast_days=16", c.lat, c.lon);
             let mut n = st.weather.lock().unwrap().clone();
             if get(&url).is_some_and(|v| parse_forecast(&v, &mut n)) {
                 if n.city != s.city { n.aqi = None; n.aqi_at = None; n.air_tried = None; }
@@ -162,7 +183,7 @@ pub fn maybe_fetch(app: &AppHandle) {
             let mut w = st.weather.lock().unwrap();
             w.air_tried = Some(SystemTime::now());
             match a {
-                Some(a) => { w.aqi = Some(a); w.aqi_at = Some(SystemTime::now()); }
+                Some(a) => { w.aqi = Some(a); w.aqi_waqi = waqi; w.aqi_at = Some(SystemTime::now()); }
                 None if waqi => { w.waqi_resting = Some(SystemTime::now() + Duration::from_secs(3600)); w.air_tried = None; }   // Open-Meteo next time
                 None => {}
             }
@@ -231,17 +252,32 @@ pub fn adhan_tick(app: &AppHandle) {
 }
 
 #[derive(Serialize)]
-pub struct DayWeather { temp: String, words: String, icon: String, high: String, low: String }
+pub struct DayWeather { temp: String, words: String, icon: String, high: String, low: String,
+    /// The day's range in degrees (as shown), for the bars between the week's lowest and highest.
+    hi: f64, lo: f64, rain: Option<String>, kind: &'static str }
+#[derive(Serialize)]
+pub struct Now { feels: String, humidity: Option<String>, wind: Option<String> }
+#[derive(Serialize)]
+pub struct Air { value: String, words: String, color: String, level: usize, advice: String, source: String, at: f64 }
 #[derive(Serialize)]
 pub struct Hour { hour: String, temp: String, icon: String }
 #[derive(Serialize)]
-pub struct WeatherView { city: String, today: Option<DayWeather>, day: Option<DayWeather>, hours: Vec<Hour>, aqi: Option<(String, String, String)>, week: Vec<(i32, DayWeather)> }
+pub struct WeatherView { city: String, today: Option<DayWeather>, day: Option<DayWeather>, now: Option<Now>, hours: Vec<Hour>, aqi: Option<Air>, week: Vec<(i32, DayWeather)> }
+
+/// The sky's mood for a card's colours: clear, cloud, rain, snow, storm, fog; and night.
+fn mood(code: i32, day: bool) -> &'static str {
+    match (kind(code), day) {
+        (0 | 1, true) => "clear", (0 | 1, false) => "night", (2, _) => "cloud", (3, _) => "fog", (4, _) => "rain", (5, _) => "snow", _ => "storm",
+    }
+}
+fn shown(t: f64) -> f64 { if FAHRENHEIT.load(std::sync::atomic::Ordering::Relaxed) { t * 9.0 / 5.0 + 32.0 } else { t } }
 
 fn day_weather(w: &Weather, j: i32, now: bool) -> Option<DayWeather> {
     let &(hi, lo, code) = w.days.get(usize::try_from(j - w.first_day).ok()?)?;
     if hi < -900.0 || code < 0 { return None; }
     let (t, c, d) = if now { (w.temp, w.code, w.is_day) } else { (hi, code, true) };
-    Some(DayWeather { temp: degrees(t), words: words(c).into(), icon: icon(c, d).into(), high: degrees(hi), low: degrees(lo) })
+    let rain = w.rain.get(usize::try_from(j - w.first_day).ok()?).copied().filter(|&p| p >= 0).map(|p| persian_text(&format!("{p}٪")));
+    Some(DayWeather { temp: degrees(t), words: words(c).into(), icon: icon(c, d).into(), high: degrees(hi), low: degrees(lo), hi: shown(hi).round(), lo: shown(lo).round(), rain, kind: mood(c, d) })
 }
 
 /// The weather for the day card (`day`), now, the next hours, the air and the coming days.
@@ -255,8 +291,21 @@ pub fn weather(state: tauri::State<State>, day: i32) -> Option<WeatherView> {
         city: CITIES[s.city].fa.into(),
         today: day_weather(&w, today, true),
         day: day_weather(&w, day, day == today),
+        now: Some(Now {
+            feels: degrees(w.feels),
+            humidity: (w.humidity >= 0).then(|| persian_text(&format!("{}٪", w.humidity))),
+            wind: (w.wind >= 0.0).then(|| persian_text(&(w.wind.round() as i32).to_string())),
+        }),
         hours: w.hours.iter().step_by(3).take(6).map(|&(h, t, c, d)| Hour { hour: persian_text(&format!("{:02}", h)), temp: degrees(t), icon: icon(c, d).into() }).collect(),
-        aqi: w.aqi.filter(|_| !older(w.aqi_at, 3 * 3600)).map(|a| (persian_text(&a.to_string()), aqi_words(a).into(), aqi_color(a).into())),
+        aqi: w.aqi.filter(|_| !older(w.aqi_at, 3 * 3600)).map(|a| {
+            let level = aqi_level(a);
+            // where the value sits on the gauge: each of the six bands takes a sixth of it
+            let bands = [(0, 50), (51, 100), (101, 150), (151, 200), (201, 300), (301, 500)];
+            let (lo, hi) = bands[level];
+            let at = (level as f64 + ((a.min(500) - lo) as f64 / (hi - lo) as f64).clamp(0.0, 1.0)) / 6.0;
+            Air { value: persian_text(&a.to_string()), words: aqi_words(a).into(), color: aqi_color(a).into(), level, advice: aqi_advice(a).into(),
+                source: if w.aqi_waqi { "نزدیک‌ترین ایستگاه سنجش (WAQI)".into() } else { "مدل Open-Meteo (CAMS)".into() }, at }
+        }),
         week: (today..today + 7).filter_map(|j| day_weather(&w, j, false).map(|d| (j, d))).collect(),
     })
 }

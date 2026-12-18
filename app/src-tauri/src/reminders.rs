@@ -223,7 +223,8 @@ pub fn countdown_options(state: tauri::State<State>) -> CountdownOptions {
     let picked = state.settings.lock().unwrap().countdowns.clone();
     let data = state.data.lock().unwrap();
     CountdownOptions {
-        events: crate::views::COUNTDOWN_EVENTS.iter().map(|c| (c.0.to_string(), c.1.to_string(), picked.iter().any(|p| p == c.0))).collect(),
+        events: crate::views::COUNTDOWN_EVENTS.iter().enumerate().map(|(i, c)| (i, c.0.to_string(), c.1.to_string(), picked.iter().any(|p| p == c.0)))
+            .filter(|(i, _, _, on)| *i < 8 || *on).map(|(_, k, n, on)| (k, n, on)).collect(),
         custom: data.reminders.iter().enumerate().filter(|(_, r)| r.lead & REMINDER_COUNTDOWN != 0).map(|(i, r)| (i, r.title.clone())).collect(),
     }
 }

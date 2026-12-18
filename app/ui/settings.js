@@ -48,8 +48,12 @@ const prefs = {
   general(s, info) {
     const key = IS_MAC ? '⌃⌥R' : 'Ctrl + Alt + R';
     return `<h2 class="section">ظاهر</h2>
-      <div class="card rows"><div class="row"><span>حالت نمایش</span>${segmented('appearance', [[0, 'سیستم'], [1, 'روشن'], [2, 'تیره']], s.appearance)}</div></div>
+      <div class="card rows"><div class="row"><span class="nowrap">حالت نمایش</span>${segmented('appearance', [[0, 'سیستم'], [1, 'روشن'], [2, 'تیره']], s.appearance)}</div></div>
       <h2 class="section">تم</h2>${themePicker(s)}
+      <h2 class="section">شفافیت</h2>
+      <div class="card rows">${[['پنجرهٔ کوچک', 0], ['کارت شناور', 1], ['پنجرهٔ بزرگ', 2]].map(([n, k]) =>
+        `<div class="row"><span class="nowrap">${n}</span>${segmented('opacity' + k, [[0, '۱۰۰٪'], [1, '۹۰٪'], [2, '۸۰٪'], [3, '۷۰٪']], s.opacity?.[k] || 0)}</div>`).join('')}</div>
+      <p class="caption">با درصد کمتر، کمی از دسکتاپ از پشت پنجره دیده می‌شود.</p>
       ${info.mac ? `<h2 class="section">نوار منو</h2>
       <div class="card rows"><div class="row"><span>کنار تاریخ</span>${segmented('bar_extra', [[0, 'هیچ'], [1, 'ساعت دوم'], [2, 'اذان بعدی']], s.bar_extra || 0)}</div></div>` : ''}
       <h2 class="section">واحدها</h2>
@@ -207,6 +211,7 @@ pages.settings = async function (main) {
   }
   for (const seg of main.querySelectorAll('[data-seg]')) seg.addEventListener('pick', e => {
     if (seg.dataset.seg === 'appearance') saveSettings({ appearance: e.detail });
+    else if (seg.dataset.seg.startsWith('opacity')) { const o = [...(s.opacity || [0, 0, 0])]; o[Number(seg.dataset.seg.slice(7))] = e.detail; saveSettings({ opacity: o }); }
     else if (seg.dataset.seg === 'bar_extra') saveSettings({ bar_extra: e.detail });
     else if (seg.dataset.seg === 'rial') saveSettings({ rial: e.detail === 1 });
     else if (seg.dataset.seg === 'fahrenheit') saveSettings({ fahrenheit: e.detail === 1 });

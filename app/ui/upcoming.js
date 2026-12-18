@@ -69,7 +69,7 @@ pages.upcoming = async function (main) {
 };
 
 state.query = '';
-const SEARCH_IDEAS = ['یلدا', 'نوروز', 'چهارشنبه‌سوری', 'روز مادر', 'رمضان', 'روز پدر', 'کریسمس', 'سیزده'];
+const SEARCH_IDEAS = ['یلدا', 'نوروز', 'چهارشنبه‌سوری', 'کریسمس', 'ولنتاین', 'روز مادر', 'روز پدر'];
 const recentSearches = () => { try { return JSON.parse(localStorage.getItem('recent-searches') || '[]'); } catch (_) { return []; } };
 function rememberSearch(q) {
   q = q.trim();
@@ -90,7 +90,7 @@ async function upSide(v) {
       ${o.custom.length ? `<h3>رویدادهای شما</h3><div class="rows">${o.custom.map(([i, t]) => `<div class="item"><span class="text" dir="auto">${esc(t)}</span>
         <button class="btn plain-icon" data-u="unmark" data-i="${i}" title="برداشتن از شمارش معکوس" aria-label="برداشتن">${icon('dismiss')}</button></div>`).join('')}</div>` : ''}
       <h3>افزودن رویداد دلخواه</h3>
-      <input class="field" id="cd-title" dir="auto" placeholder="نام رویداد، مثلاً تولد مریم" maxlength="117">
+      <input class="field" id="cd-title" dir="auto" placeholder="نام رویداد، مثلاً تولد غزل" maxlength="117">
       <div id="cd-date"></div>
       <button class="btn tinted wide-btn" data-u="add">${icon('add')}افزودن به شمارش معکوس</button>
       <p class="error" id="cd-error"></p>
@@ -104,8 +104,10 @@ async function upSide(v) {
   if (state.settings.weather) {
     const w = await invoke('weather', { day: state.today }).catch(() => null);
     if (w?.week?.length) {
-      h += `<h2 class="section">پیش‌بینی آب‌وهوا ـ ${esc(w.city)}</h2><div class="card wx-week">${w.week.map(([j, d], i) => `
-        <div title="${esc(d.words)}"><span class="muted">${i === 0 ? 'امروز' : WEEKDAYS[(j + 2) % 7]}</span>${weatherIcon(d.icon, 30)}<b>${d.high}</b><span class="muted">${d.low}</span></div>`).join('')}</div>`;
+      h += `<h2 class="section">پیش‌بینی آب‌وهوا ـ ${esc(w.city)}</h2><div class="card wx-days">${w.week.map(([j, d], i) => `
+        <div class="wx-day" title="${esc(d.words)}${d.rain ? `، احتمال بارش ${esc(d.rain)}` : ''}"><span class="n">${i === 0 ? 'امروز' : WEEKDAYS[(j + 2) % 7]}</span>${weatherIcon(d.icon, 30)}
+          <span class="p">${d.rain && parseInt(latin(d.rain)) >= 20 ? esc(d.rain) : ''}</span>
+          <span class="t"><span class="lo">${d.low}</span>${rangeBar(d, w.week)}<b>${d.high}</b></span></div>`).join('')}</div>`;
     }
   }
   return h;

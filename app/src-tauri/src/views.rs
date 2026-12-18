@@ -173,20 +173,21 @@ pub struct Countdown { pub day: i32, pub name: String, pub left: String }
 
 /// Nowruz, Yalda, the next official holiday and the reminders marked for it, nearest first.
 /// The events a countdown can follow: a key, its name, and the words of its event line (with words it must not hold).
+/// The first eight are the ones offered; the rest show only while picked (older choices).
 pub const COUNTDOWN_EVENTS: [(&str, &str, &str, &str); 15] = [
-    ("nowruz", "نوروز", "", ""),
-    ("yalda", "شب یلدا", "", ""),
     ("holiday", "تعطیلی بعدی", "", ""),
+    ("yalda", "شب یلدا", "", ""),
+    ("nowruz", "نوروز", "", ""),
     ("suri", "چهارشنبه‌سوری", "چهارشنبه‌سوری", ""),
-    ("nature", "روز طبیعت", "روز طبیعت", ""),
+    ("christmas", "کریسمس", "کریسمس (میلاد مسیح)", ""),
+    ("valentine", "ولنتاین", "روز ولنتاین", ""),
     ("mother", "روز مادر", "روز زن و روز مادر", ""),
     ("father", "روز پدر", "روز پدر", "بهمنگان"),
+    ("nature", "روز طبیعت", "روز طبیعت", ""),
     ("teacher", "روز معلم", "روز معلم", ""),
     ("student", "روز دانشجو", "روز دانشجو", ""),
     ("fitr", "عید فطر", "عید سعید فطر", "مناسبت"),
     ("ghorban", "عید قربان", "عید سعید قربان", ""),
-    ("valentine", "ولنتاین", "روز ولنتاین", ""),
-    ("christmas", "کریسمس", "کریسمس (میلاد مسیح)", ""),
     ("newyear", "سال نو میلادی", "شب سال نو میلادی", ""),
     ("ashura", "عاشورا", "عاشورای حسینی", ""),
 ];

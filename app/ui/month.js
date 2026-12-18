@@ -10,7 +10,7 @@ function monthGrid(m) {
     const cls = ['day', c.today && 'today', c.day === state.day && 'selected', c.holiday && 'holiday', c.column === 6 && 'fri'].filter(Boolean).join(' ');
     let inner = `<span class="n">${c.number}</span>`;
     if (wide) {
-      inner = `<div class="tile-top"><span class="n">${c.number}</span><span class="alt">${esc(c.gregorian)}</span></div>`;
+      inner = `<div class="tile-top"><span class="n">${c.number}</span><span class="alt">${esc(latin(c.gregorian))}</span></div>`;
       // a dot for each event (up to four): red for a holiday, the accent for a reminder
       if (c.chips.length) inner += `<div class="dots" title="${esc(c.chips.map(x => x.text).join('\n'))}">${c.chips.slice(0, 4).map(x =>
         `<i class="${['', 'holiday', 'reminder'][x.role]}"></i>`).join('')}</div>`;
@@ -35,25 +35,55 @@ async function weekList() {
   return `<div class="week">${days.map((d, k) => {
     const items = d.groups.filter(g => g.title !== 'آسمان').flatMap(g => g.items);
     const cls = ['row', d.today && 'today', d.day === state.day && 'selected', d.holiday && 'holiday'].filter(Boolean).join(' ');
-    return `<div class="${cls}" data-day="${d.day}" role="button" tabindex="-1"><span class="d">${esc(fa(d.date.split(' ')[0]))} ـ ${WEEKDAYS[k]}</span>
+    return `<div class="${cls}" data-day="${d.day}" role="button" tabindex="-1"><span class="d">${esc(d.date.split(' ').slice(0, 2).join(' '))}، ${WEEKDAYS[k]}</span>
       <span class="first">${items[0] ? esc(items[0].text) : ''}</span>${items.length > 1 ? `<span class="more">${fa(items.length - 1)}+</span>` : ''}</div>`;
   }).join('')}</div>`;
 }
 
 const weatherIcon = (name, size = 28) => `<img class="wx-icon" src="assets/weather/${name}.svg" width="${size}" height="${size}" alt="">`;
 
-/** The day's weather: now (today) or the forecast, then the next hours and the air (today, in the full window). */
+/** A bar for a day's lowest to highest, placed between the week's lowest and highest (cold blue to warm orange). */
+function rangeBar(d, week) {
+  const all = (week || []).map(([, x]) => x).concat([d]);
+  const min = Math.min(...all.map(x => x.lo)), max = Math.max(...all.map(x => x.hi)), span = Math.max(1, max - min);
+  const from = (d.lo - min) / span * 100, to = (d.hi - min) / span * 100;
+  return `<span class="range" aria-hidden="true"><i style="left:${from.toFixed(1)}%;right:${(100 - to).toFixed(1)}%;--from:${from.toFixed(1)};--to:${to.toFixed(1)}"></i></span>`;
+}
+
+/** The day's weather, after هواشهر: a card in the colours of the sky, the temperature large, the
+ *  day's range on a bar, the chance of rain, and (today) how it feels, the humidity, the wind and the
+ *  next hours on glass; then the air quality. */
 function weatherBlock(w) {
   if (!w?.day) return '';
   const d = w.day, now = state.day === state.today;
-  let h = `<h3 class="wx-title">آب‌وهوا ـ ${esc(w.city)}</h3><div class="wx">${weatherIcon(d.icon, 46)}
-    <div class="wx-main"><b class="wx-temp">${d.temp}</b><span class="wx-words">${esc(d.words)}</span></div>
-    <div class="wx-range"><span>بیشینه <b>${d.high}</b></span><span>کمینه <b>${d.low}</b></span></div>
-    ${now && w.aqi ? `<div class="wx-aqi" style="--aqi:${w.aqi[2]}" title="شاخص کیفیت هوا"><b>${w.aqi[0]}</b><span>${esc(w.aqi[1])}</span></div>` : ''}</div>`;
-  if (wide && now && w.hours.length) {
-    h += `<div class="wx-hours">${w.hours.map((x, i) => `<div><span class="muted">${i ? x.hour : 'اکنون'}</span>${weatherIcon(x.icon, 26)}<b>${x.temp}</b></div>`).join('')}</div>`;
-  }
+  const stat = (ic, k, v, unit = '') => v ? `<div class="wx-stat"><span>${icon(ic)}${k}</span><b>${esc(v)}</b>${unit ? `<small>${unit}</small>` : ''}</div>` : '';
+  let h = `<h3 class="wx-title">آب‌وهوا ـ ${esc(w.city)}</h3><div class="wx-card mood-${d.kind}">
+    <div class="wx-hero"><div class="wx-main"><b class="wx-temp">${d.temp}</b>
+      <span class="wx-words">${esc(d.words)}${d.rain ? `، احتمال بارش ${esc(d.rain)}` : ''}</span></div>${weatherIcon(d.icon, 72)}</div>
+    <div class="wx-range"><span>کمینه <b>${d.low}</b></span>${rangeBar(d, w.week)}<span>بیشینه <b>${d.high}</b></span></div>`;
+  if (now && w.now) h += `<div class="wx-stats">${stat('temperature', 'احساس', w.now.feels)}${stat('drop', 'رطوبت', w.now.humidity)}${stat('weather_squalls', 'باد', w.now.wind, 'کیلومتر بر ساعت')}</div>`;
+  if (now && w.hours.length) h += `<div class="wx-hours">${w.hours.map((x, i) => `<div><span>${i ? x.hour : 'اکنون'}</span>${weatherIcon(x.icon, 28)}<b>${x.temp}</b></div>`).join('')}</div>`;
+  h += '</div>';
+  if (now && w.aqi) h += airCard(w.aqi, w.city);
   return h;
+}
+
+const AQI_BANDS = ['پاک', 'قابل قبول', 'ناسالم برای حساس‌ها', 'ناسالم', 'بسیار ناسالم', 'خطرناک'];
+/** The air quality, after هواشهر: the card takes the colour of the band, a half-circle gauge holds
+ *  the index, then a sentence, what to do, the six bands and where the number comes from. */
+function airCard(a, city) {
+  // right to left, as the bands below: clean air on the right
+  const t = Math.PI * a.at, x = (60 + 48 * Math.cos(t)).toFixed(1), y = (58 - 48 * Math.sin(t)).toFixed(1);
+  return `<div class="aqi-card lvl${a.level}" role="group" aria-label="کیفیت هوا: ${esc(a.value)}، ${esc(a.words)}">
+    <div class="aqi-top">
+      <svg class="aqi-gauge" viewBox="0 0 120 66" aria-hidden="true">
+        <path d="M108 58A48 48 0 0 0 12 58" class="track" pathLength="100"/>
+        <path d="M108 58A48 48 0 0 0 12 58" class="fill" pathLength="100" stroke-dasharray="${(a.at * 100).toFixed(1)} 100"/>
+        <circle cx="${x}" cy="${y}" r="5.5" class="knob"/>
+        <text x="60" y="50" class="v">${esc(a.value)}</text><text x="60" y="63" class="u">AQI</text></svg>
+      <div class="aqi-text"><b>هوای ${esc(city)} ${esc(a.words)} است</b><p>${esc(a.advice)}</p></div></div>
+    <div class="aqi-scale">${AQI_BANDS.map((n, i) => `<div class="${i === a.level ? 'on' : ''}"><i class="b${i}"></i><span>${n}</span></div>`).join('')}</div>
+    <div class="aqi-src">منبع: ${esc(a.source)}</div></div>`;
 }
 
 /** The day's prayer times, in a grid; today's next one in the accent. */
@@ -109,10 +139,7 @@ pages.month = async function (main) {
         ${body}</div>
       <div class="dayside">${dayCard(d, w, p)}</div>`;
   } else {
-    main.innerHTML = `<div class="board-top"><span class="clock">${clockText()}</span>
-      <span class="tools"><button class="btn round" data-act="settings" title="تنظیمات" aria-label="تنظیمات">${icon('settings')}</button>
-      <button class="btn round" data-act="full" title="پنجرهٔ بزرگ" aria-label="پنجرهٔ بزرگ">${icon('arrow_maximize')}</button>
-      <button class="btn round" data-act="hide" title="بستن" aria-label="بستن">${icon('subtract')}</button></span></div>
+    main.innerHTML = `<div class="board-top"><span class="clock">${clockText()}</span>${windowControls()}</div>
       <div class="board-title heading">${esc(await title)}</div>
       <div class="nav3"><button class="btn" data-go="-1">${icon('chevron_right')}<span style="flex:1">${unit} قبل</span></button>
         <button class="btn prominent" data-go="0">امروز</button>
