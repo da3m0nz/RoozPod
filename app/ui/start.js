@@ -53,7 +53,36 @@ async function startNotice() {
   app.addEventListener('click', e => { if (!current) return; current = null; done(e.target.closest('[data-snooze]') ? 'snooze' : 'open'); });
 }
 
+// The tray menu: our own small window, so it is in Vazirmatn like the rest of RoozPod.
+// Arrow keys move through it, Enter chooses, Escape or a click elsewhere closes it.
+async function startMenu() {
+  const app = document.getElementById('app');
+  const pick = id => invoke('menu_pick', { id });
+  tauri.event.listen('menu-show', async () => {
+    state.settings = await invoke('get_settings');
+    await refreshToday();
+    applyTheme(state.todayMonth);
+    const m = await invoke('tray_menu');
+    app.innerHTML = `<div class="traymenu" role="menu" aria-label="روزپاد"><div class="tm-title">${esc(m.title)}</div>${m.items.map(([id, text, ic]) => id
+      ? `<button class="tm-item ${id === 'quit' ? 'quit' : ''}" role="menuitem" data-id="${id}">${icon(ic)}<span>${esc(text)}</span></button>` : '<hr class="tm-sep">').join('')}</div>`;
+    const height = () => Math.ceil(app.firstElementChild.getBoundingClientRect().height);
+    await invoke('menu_ready', { height: height() });
+    requestAnimationFrame(() => { invoke('menu_ready', { height: height() }); app.querySelector('.tm-item')?.focus(); });
+  });
+  app.addEventListener('click', e => { const b = e.target.closest('[data-id]'); if (b) pick(b.dataset.id); });
+  app.addEventListener('mousemove', e => { const b = e.target.closest('.tm-item'); if (b && document.activeElement !== b) b.focus({ preventScroll: true }); });
+  document.addEventListener('keydown', e => {
+    const items = [...app.querySelectorAll('.tm-item')], i = items.indexOf(document.activeElement);
+    if (e.key === 'Escape') { e.preventDefault(); pick(''); }
+    else if (e.key === 'ArrowDown') { e.preventDefault(); items[(i + 1) % items.length]?.focus(); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); items[(i - 1 + items.length) % items.length]?.focus(); }
+    else if (e.key === 'Home') { e.preventDefault(); items[0]?.focus(); }
+    else if (e.key === 'End') { e.preventDefault(); items[items.length - 1]?.focus(); }
+  });
+}
+
 (async () => {
+  if (label === 'menu') return startMenu();
   if (label === 'hover') return startHover();
   if (label === 'notice') return startNotice();
   if (desk) return startDesk();

@@ -7,6 +7,7 @@
     "full",
     "hover",
     "notice",
+    "menu",
     "sticky-*",
     "widget-*"
   ],

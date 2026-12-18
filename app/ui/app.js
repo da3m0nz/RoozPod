@@ -8,7 +8,7 @@ const label = new URLSearchParams(location.search).get('window') || 'board';
 const wide = label === 'full';
 /** A sticky note or a widget on the desktop. */
 const desk = /^(sticky|widget)-/.test(label);
-document.body.className = wide ? 'full' : label === 'hover' ? 'board hover' : label === 'notice' ? 'notice' : desk ? 'desk' : 'board';
+document.body.className = wide ? 'full' : label === 'hover' ? 'board hover' : label === 'notice' ? 'notice' : label === 'menu' ? 'menu' : desk ? 'desk' : 'board';
 
 const state = {
   today: 0,
@@ -20,7 +20,7 @@ const state = {
 
 // ---------- helpers ----------
 /** Latin digits, for the Gregorian dates. */
-const latin = s => String(s).replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d));
+const latin = s => String(s).replace(/[۰-۹]/g, d => d.charCodeAt(0) - 0x06f0).replace(/[٠-٩]/g, d => d.charCodeAt(0) - 0x0660);
 const fa = n => String(n).replace(/\d/g, d => '۰۱۲۳۴۵۶۷۸۹'[d]);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const icon = (name, filled) => `<span class="icon" style="--src:url(assets/icons/${name}_20_${filled ? 'filled' : 'regular'}.svg)"></span>`;
@@ -215,7 +215,7 @@ async function go(step) {
 }
 
 document.addEventListener('click', e => {
-  if (desk) return;
+  if (desk || label === 'menu') return;
   const t = e.target.closest('[data-day],[data-go],[data-view],[data-act],[data-page],[data-open]');
   if (!t) return;
   if (t.dataset.day) { state.day = Number(t.dataset.day); if (state.page !== 'month') state.page = 'month'; render(); }
@@ -234,7 +234,7 @@ document.addEventListener('click', e => {
 // Ctrl (⌘ on the Mac) with 1 to 6 for the pages, «,» settings, F search, T today and N a new note.
 const SHORTCUT_PAGES = ['month', 'upcoming', 'reminders', 'notes', 'tools', 'search'];
 document.addEventListener('keydown', e => {
-  if (desk) return;
+  if (desk || label === 'menu') return;
   if (!(IS_MAC ? e.metaKey : e.ctrlKey) || e.altKey) return;
   const k = e.key.toLowerCase(), code = e.code;
   let page = null;
@@ -250,7 +250,7 @@ document.addEventListener('keydown', e => {
 });
 
 document.addEventListener('keydown', e => {
-  if (desk) return;
+  if (desk || label === 'menu') return;
   const k = e.key;
   if (k === 'Escape') { if (!wide && state.page !== 'month') open('month'); else flushNote().finally(() => invoke('hide_window', { label })); return; }
   // the calendar's keys, when not typing
@@ -267,7 +267,7 @@ document.addEventListener('keydown', e => {
 
 // The small window closes itself after 90 seconds in the background.
 let idle;
-addEventListener('blur', () => { if (!wide && !desk) idle = setTimeout(() => { state.day = state.today; invoke('hide_window', { label }); }, 90000); });
+addEventListener('blur', () => { if (!wide && !desk && label === 'board') idle = setTimeout(() => { state.day = state.today; invoke('hide_window', { label }); }, 90000); });
 addEventListener('focus', () => clearTimeout(idle));
 if (wide) addEventListener('resize', async () => {
   const m = await tauri.window.getCurrentWindow().isMaximized().catch(() => false);

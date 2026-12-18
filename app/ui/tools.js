@@ -189,7 +189,6 @@ const tools = {
 const groupDigits = s => fa(latin(s).replace(/\D/g, '').replace(/\B(?=(\d{3})+(?!\d))/g, '٬'));
 
 /** Persian and Arabic digits to Latin ones. */
-const latin = s => String(s).replace(/[۰-۹]/g, d => d.charCodeAt(0) - 0x06f0).replace(/[٠-٩]/g, d => d.charCodeAt(0) - 0x0660);
 
 pages.tools = async function (main) {
   const t = state.tool;

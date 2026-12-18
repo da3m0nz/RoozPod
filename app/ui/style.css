@@ -780,3 +780,20 @@ html:not([data-dark="1"]) .wx-icon, html:not([data-dark="1"]) .w-wx img { filter
 .wx-day .t b { min-width: 28px; text-align: left; }
 /* temperatures keep their minus sign in front, inside right-to-left text */
 .wx-temp, .wx-range b, .wx-hours b, .wx-stat b, .wx-day .lo, .wx-day b, .hc-wx b, .today-wx b, .w-wx b { unicode-bidi: isolate; direction: ltr; }
+
+/* ---------- the tray menu: rounded glass in Vazirmatn, like the tooltips ---------- */
+body.menu { background: transparent; }
+body.menu #app { width: 250px; }
+.traymenu { margin: 0; padding: 6px; border-radius: 14px; border: 1px solid color-mix(in srgb, var(--edge) 85%, transparent);
+  background: color-mix(in srgb, var(--surface) 94%, transparent); -webkit-backdrop-filter: blur(20px) saturate(1.4); backdrop-filter: blur(20px) saturate(1.4);
+  display: grid; gap: 1px; font-size: 13.5px; }
+.tm-title { padding: 6px 10px 8px; font-weight: 700; color: var(--muted); font-size: var(--caption); }
+.tm-item { display: flex; align-items: center; gap: 10px; height: 32px; padding: 0 10px; border-radius: 8px; text-align: right; width: 100%; outline: none; }
+.tm-item .icon { width: 17px; height: 17px; color: var(--muted); }
+.tm-item:focus, .tm-item:hover { background: var(--accent); color: var(--on-accent); }
+.tm-item:focus .icon, .tm-item:hover .icon { color: var(--on-accent); }
+.tm-item.quit:focus, .tm-item.quit:hover { background: #E5484D; color: #fff; }
+.tm-item.quit:focus .icon, .tm-item.quit:hover .icon { color: #fff; }
+.tm-sep { border: 0; height: 1px; background: var(--edge); margin: 4px 8px; }
+@media (prefers-reduced-transparency: reduce) { .traymenu { background: var(--surface); } }
+.tm-item:focus-visible { outline: none; }
