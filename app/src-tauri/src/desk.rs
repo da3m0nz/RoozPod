@@ -31,10 +31,13 @@ fn make(app: &AppHandle, label: &str, place: Option<(i32, i32)>) -> Option<Webvi
         .skip_taskbar(true)
         .focused(false)
         .always_on_bottom(label.starts_with("widget-"))
-        .shadow(true)
+        .transparent(true)   // the page draws the round corners; the window itself stays see-through
+        .shadow(!cfg!(windows))   // on Windows the shadow's frame brings a grey edge line
         .inner_size(width_of(label), 60.0)
         .build()
         .ok()?;
+    #[cfg(windows)]
+    crate::edge(&w);
     let (x, y) = place.unwrap_or_else(|| first_place(app, &w, label));
     let _ = w.set_position(PhysicalPosition::new(x, y));
     let app2 = app.clone();

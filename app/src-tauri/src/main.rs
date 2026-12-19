@@ -338,7 +338,7 @@ fn glass(w: &WebviewWindow, label: &str) {
 
 /// Windows 11: its own round corners and no edge line around the window.
 #[cfg(windows)]
-fn edge(w: &WebviewWindow) {
+pub(crate) fn edge(w: &WebviewWindow) {
     use windows_sys::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_BORDER_COLOR, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND};
     let Ok(h) = w.hwnd() else { return };
     let hwnd = h.0 as windows_sys::Win32::Foundation::HWND;
