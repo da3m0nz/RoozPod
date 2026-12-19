@@ -3,7 +3,7 @@
 
 // ---------- pieces ----------
 function monthGrid(m) {
-  let h = `<div class="weekdays">${(wide ? WEEKDAYS.map((w, i) => `<span><b class="wd-long">${w}</b><b class="wd-short">${SHORT[i]}</b></span>`) : SHORT.map(w => `<span>${w}</span>`)).join('')}</div><div class="grid">`;
+  let h = `<div class="weekdays">${(wide ? WEEKDAYS : SHORT).map(w => `<span>${w}</span>`).join('')}</div><div class="grid">`;
   const offset = m.cells[0].column;
   for (let i = 0; i < offset; i++) h += `<div class="day blank"></div>`;
   for (const c of m.cells) {

@@ -1011,11 +1011,33 @@ html[data-os="win"] body, html[data-os="win"] body.full, html[data-os="win"] bod
 .wx-add-row { min-width: 0; }
 .wx-add-row > :first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-/* week-day names: whole names while they fit, one letter when the column is too narrow for them */
+/* week-day names: always whole, kept on one line and a little smaller when the columns are narrow;
+   today's tile always says «امروز», and gives up the Gregorian number when there is no room for both */
 .weekdays { container-type: inline-size; }
-.weekdays span { white-space: nowrap; overflow: hidden; }
-.weekdays b { font-weight: inherit; }
-.weekdays .wd-short { display: none; }
-@container (max-width: 500px) { .weekdays .wd-long { display: none; } .weekdays .wd-short { display: inline; } }
+.full .weekdays span { white-space: nowrap; padding-inline: 0; }
+@container (max-width: 520px) { .full .weekdays span { font-size: 11.5px; letter-spacing: -.2px; } }
 .full .grid { container-type: inline-size; }
-@container (max-width: 500px) { .full .day.today .tile-top::after { display: none; } }
+@container (max-width: 520px) { .full .day.today .tile-top .alt { display: none; } }
+
+/* the window's paper: a soft gradient toward the theme's second colour, with a faint light of the
+   accent in the top corner (painted once; nothing moves) */
+body { background: radial-gradient(90% 65% at 100% 0%, color-mix(in srgb, var(--accent) 10%, transparent), transparent 70%),
+  linear-gradient(165deg, var(--bg, var(--paper)) 0%, var(--bg2, var(--bg, var(--paper))) 100%); }
+html[data-strong="1"] body { background: var(--bg, var(--paper)); }
+
+/* the light under the pointer (halo.js): a soft glow and a brighter rim near the pointer */
+:root { --spot: color-mix(in srgb, var(--accent) 14%, transparent); --spot-rim: color-mix(in srgb, var(--accent) 55%, #fff); }
+html[data-dark="1"] { --spot: rgb(255 255 255 / .11); --spot-rim: color-mix(in srgb, var(--accent) 70%, #fff); }
+.card, .side-row, .wx-row, .note-card { position: relative; }
+.lit::before, .lit::after { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; z-index: 0; }
+.lit { isolation: isolate; }
+.lit::before { z-index: -1; background: radial-gradient(220px circle at var(--mx, 50%) var(--my, 50%), var(--spot), transparent 70%); }
+.lit::after { padding: 1px; background: radial-gradient(140px circle at var(--mx, 50%) var(--my, 50%), var(--spot-rim), transparent 70%);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0); }
+.side-row.lit::after { display: none; }
+html[data-strong="1"] .lit::before, html[data-strong="1"] .lit::after { display: none; }
+@container (max-width: 340px) { .full .weekdays span { font-size: 10.5px; letter-spacing: -.3px; } }
+@container (max-width: 340px) { .full .day.today .tile-top::after { font-size: 9.5px; } }
+@container (max-width: 420px) { .full .day.today .tile-top::after { position: absolute; bottom: 4px; left: 0; right: 0; text-align: center; font-size: 9.5px; line-height: 1; } }
+@container (max-width: 420px) { .full .day.today { justify-content: flex-start; padding-top: 3px; } .full .day.today .tile-top { line-height: 1.2; } .full .day.today .tile-top::after { bottom: 3px; } }
