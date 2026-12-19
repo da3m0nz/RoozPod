@@ -7,17 +7,20 @@ async function startHover() {
     state.settings = await invoke('get_settings');
     await refreshToday();
     await refreshClocks();
-    state.wx = (await invoke('weather', { day: state.today }))?.today;
+    const wv = await invoke('weather', { day: state.today });
+    state.wx = wv?.today; state.aqi = wv?.aqi;
     applyTheme(state.todayMonth);
     const app = document.getElementById('app');
+    document.body.classList.add('pre');
     app.innerHTML = await hoverCard();
     // a hidden window gets no animation frames, so measure now (the card has a fixed width),
     // then once more when it shows, in case the fonts changed the height
-    const height = () => Math.ceil(app.firstElementChild.getBoundingClientRect().height);
+    const height = () => app.firstElementChild.offsetHeight + 1;
     await invoke('show_hover', { height: height() });
     requestAnimationFrame(() => invoke('show_hover', { height: height() }));
+    settle();
   };
-  tauri.event.listen('hover-show', draw);
+  own('hover-show', draw);
 }
 
 // A notification card: today's day in a tile, what it is, the title and the detail.
@@ -32,7 +35,7 @@ async function startNotice() {
     setTimeout(() => invoke('notice_done', { action }), action === 'close' ? 300 : 0);
   };
   const wait = () => { clearTimeout(timer); timer = setTimeout(() => done('close'), 8000); };
-  tauri.event.listen('notice', async e => {
+  own('notice', async e => {
     const n = current = e.payload;
     state.settings = await invoke('get_settings');
     await refreshToday();
@@ -58,7 +61,7 @@ async function startNotice() {
 async function startMenu() {
   const app = document.getElementById('app');
   const pick = id => invoke('menu_pick', { id });
-  tauri.event.listen('menu-show', async () => {
+  own('menu-show', async () => {
     state.settings = await invoke('get_settings');
     await refreshToday();
     applyTheme(state.todayMonth);
@@ -94,22 +97,29 @@ async function startMenu() {
   if (wide && pages[state.settings.page]) state.page = state.settings.page;
   if (!wide && !state.settings.onboarded) state.page = 'welcome';
   await render();
-  tauri.event.listen('goto', e => open(e.payload));
-  tauri.event.listen('open-note', e => { state.openNote = e.payload; open('notes'); });
+  // shown before this page was listening (started with the window open): settle now
+  if (await tauri.window.getCurrentWindow().isVisible().catch(() => true)) settle();
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && document.body.classList.contains('pre')) setTimeout(settle, 60); });
+  own('goto', e => open(e.payload));
+  own('open-note', e => { state.openNote = e.payload; open('notes'); });
   // a change this window just saved itself (a note) needs no new drawing
   tauri.event.listen('data', () => { if (Date.now() < (state.quietUntil || 0)) return; if (!document.activeElement?.closest('input,textarea,[contenteditable]')) refresh(); });
-  tauri.event.listen('shown', () => render());
+  own('shown', async () => { await render(); settle(); });
+  // switching windows: this one shows as the other fades; hiding puts the page back in its hidden pose
+  own('revealed', () => settle());
+  own('leaving', () => document.body.classList.add('leaving'));
+  own('hidden', () => { document.body.classList.remove('leaving'); document.body.classList.add('pre'); });
   tauri.event.listen('sync', () => { if (state.page === 'settings') refresh(); });
   tauri.event.listen('update', () => { if (state.page === 'settings' && state.pref?.section === 'about') refresh(); });
-  tauri.event.listen('closing', () => flushNote().catch(() => {}));
+  own('closing', () => flushNote().catch(() => {}));
   // switching windows: draw the page while hidden, then ask to be shown
-  tauri.event.listen('prepare', async e => {
+  own('prepare', async e => {
     try {
       state.wx = (await invoke('weather', { day: state.today }))?.today;   // it may have come before this window was listening
       await refreshClocks();
       if (e.payload) await open(e.payload); else await render();
     }
-    finally { requestAnimationFrame(() => invoke('reveal', { label: wide ? 'full' : 'board' })); }
+    finally { requestAnimationFrame(() => invoke('reveal', { label: wide ? 'full' : 'board' }).then(settle)); }
   });
   tauri.event.listen('new-day', async () => { const was = state.day === state.today; await refreshToday(); if (was) state.day = state.today; render(); });
   tauri.event.listen('settings', async () => { state.settings = await invoke('get_settings'); await refreshClocks(); state.wx = (await invoke('weather', { day: state.today }))?.today; render(); });

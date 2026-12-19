@@ -796,3 +796,160 @@ body.menu #app { width: 250px; }
 .tm-sep { border: 0; height: 1px; background: var(--edge); margin: 4px 8px; }
 @media (prefers-reduced-transparency: reduce) { .traymenu { background: var(--surface); } }
 .tm-item:focus-visible { outline: none; }
+
+/* ================= RoozPod 2 glass =================
+   The system's frosted glass (acrylic on Windows, a visual effect view on the Mac) sits behind
+   every window; the page lays its paper over it as see-through as the settings say. No edge lines
+   on windows, cards or buttons: depth comes from tints a shade lighter or darker. */
+:root { --win-radius: 0px; --tint-1: color-mix(in srgb, var(--ink) 6%, transparent); --tint-2: color-mix(in srgb, var(--ink) 10%, transparent);
+  --control: var(--tint-1); --control-hover: var(--tint-2); }
+html[data-os="win"] { --win-radius: 8px; }
+html[data-os="mac"] { --win-radius: 16px; }
+html[data-os="mac"] body.full { --win-radius: 12px; }
+html[data-os="mac"] body.menu { --win-radius: 10px; }
+html[data-os="mac"] body { border-radius: var(--win-radius); overflow: hidden; }
+html[data-os="mac"] body.board:not(.hover) { overflow-y: auto; }
+body.hover { background: var(--bg, var(--paper)); }
+html:not([data-strong="1"]) .card { border-color: transparent; }
+html:not([data-strong="1"]) .btn:not(.prominent) { border-color: transparent; }
+html:not([data-strong="1"]) .segment { border-color: transparent; background: var(--tint-1); }
+.hovercard { border: 0; }
+.sidebar { border-left: 0; }
+.traymenu { border: 0; border-radius: var(--win-radius); background: var(--bg, var(--surface)); -webkit-backdrop-filter: none; backdrop-filter: none; }
+html[data-os="linux"] .traymenu { border-radius: 14px; }
+.rule, .tm-sep { background: color-mix(in srgb, var(--ink) 9%, transparent); }
+
+/* ---------- motion ----------
+   Quick, soft and only on transform and opacity: pages rise into place, windows fade and settle,
+   and nothing moves when the system asks for less motion. */
+:root { --ease-out: cubic-bezier(.2, .8, .2, 1); --ease-snap: cubic-bezier(.3, 1.3, .5, 1); }
+@keyframes page-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+@keyframes page-in-side { from { opacity: 0; transform: translateX(-10px); } to { opacity: 1; transform: none; } }
+.page-enter { animation: page-in .22s var(--ease-out) both; }
+.board .page-enter { animation-name: page-in-side; }
+/* windows: drawn hidden, then they settle in as they show, and fade as they go */
+#app { transition: opacity .2s var(--ease-out), transform .26s var(--ease-out); transform-origin: 50% 100%; }
+body.full #app { transform-origin: 50% 50%; }
+body.pre #app { opacity: 0; transform: scale(.965) translateY(6px); transition: none; }
+body.leaving #app { opacity: 0; transform: scale(.985); transition-duration: .12s; }
+/* the selected row of the sidebar glides to the new one */
+.sidebar { position: relative; }
+.side-pill { position: absolute; right: 12px; left: 12px; height: 38px; border-radius: 9px; background: var(--control-hover); pointer-events: none; z-index: 0;
+  transition: transform .26s var(--ease-snap); }
+.side-row { position: relative; z-index: 1; transition: background .15s, color .15s; }
+.sidebar.has-pill .side-row.on { background: transparent; }
+.segment button { transition: background .18s var(--ease-out), color .18s, box-shadow .18s; }
+.day .n { transition: background .15s, color .15s, transform .15s var(--ease-out); }
+.day:active .n { transform: scale(.92); }
+.btn { transition: background .15s, transform .12s var(--ease-out); }
+/* light and dark: the new look opens as a circle from the switch */
+@property --wipe { syntax: '<length>'; inherits: true; initial-value: 0px; }
+html.wiping body:not(.theme-ghost) { -webkit-mask: radial-gradient(circle at var(--wx) var(--wy), #000 var(--wipe), transparent calc(var(--wipe) + 1px));
+  mask: radial-gradient(circle at var(--wx) var(--wy), #000 var(--wipe), transparent calc(var(--wipe) + 1px)); }
+.theme-ghost { position: fixed !important; inset: 0; margin: 0; z-index: 2147483000; pointer-events: none; overflow: hidden !important;
+  -webkit-mask: radial-gradient(circle at var(--wx) var(--wy), transparent var(--wipe), #000 calc(var(--wipe) + 1px));
+  mask: radial-gradient(circle at var(--wx) var(--wy), transparent var(--wipe), #000 calc(var(--wipe) + 1px)); }
+@media (prefers-reduced-motion: reduce) {
+  .page-enter, .board .page-enter { animation: none; }
+  #app, .side-pill { transition: none !important; }
+  body.pre #app { transform: none; }
+}
+
+/* ---------- the weather in one row (day card, small window) ---------- */
+.wx-row { display: flex; align-items: center; gap: 10px; width: 100%; margin-top: 12px; padding: 8px 12px 8px 10px; border-radius: 14px; background: var(--tint-1); text-align: right; transition: background .15s, transform .12s var(--ease-out); }
+.wx-row:hover { background: var(--tint-2); }
+.wx-row:active { transform: scale(.99); }
+.wx-row .wx-icon { width: 40px; height: 40px; }
+.wx-row-temp { font-size: 24px; font-weight: 800; unicode-bidi: isolate; direction: ltr; }
+.wx-row-text { flex: 1; min-width: 0; display: grid; line-height: 1.4; font-size: var(--caption); }
+.wx-row-text > b { font-size: var(--footnote); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wx-row-text > span { color: var(--muted); white-space: nowrap; }
+.deg { unicode-bidi: isolate; direction: ltr; }
+.aqi-pill { --band: #2B7D3F; display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px; border-radius: 13px; background: var(--band); color: #fff; font-size: 12px; font-weight: 700; white-space: nowrap; flex: none; }
+.aqi-pill i { width: 7px; height: 7px; border-radius: 50%; background: #fff; opacity: .9; }
+.aqi-pill.lvl1 { --band: #9A6E06; } .aqi-pill.lvl2 { --band: #BF5417; } .aqi-pill.lvl3 { --band: #B5302B; } .aqi-pill.lvl4 { --band: #6D3FB5; } .aqi-pill.lvl5 { --band: #6E1129; }
+.hc-wxrow { display: flex; align-items: center; gap: 8px; margin-top: 10px; padding: 6px 10px; border-radius: 12px; background: var(--tint-1); font-size: var(--footnote); }
+.hc-wxrow b { font-size: 17px; }
+.hc-wxrow .aqi-pill { margin-right: auto; height: 22px; font-size: 11px; }
+
+/* ---------- the weather page ---------- */
+.wx-page { display: grid; grid-template-columns: minmax(0, 1fr) 232px; gap: 16px; align-items: start; }
+.wx-detail { display: grid; gap: 12px; min-width: 0; }
+.wx-hero-card { --sky: linear-gradient(150deg, #3d8ee2, #6fbdf5); display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 18px;
+  padding: 18px 22px; border-radius: 20px; color: #fff; background: var(--sky); box-shadow: 0 8px 24px rgb(20 40 80 / .16); }
+.wx-hero-card.mood-night { --sky: linear-gradient(150deg, #18295a, #2c4787); }
+.wx-hero-card.mood-cloud { --sky: linear-gradient(150deg, #5d7590, #8ea3b9); }
+.wx-hero-card.mood-fog { --sky: linear-gradient(150deg, #7c8794, #a7b0ba); }
+.wx-hero-card.mood-rain { --sky: linear-gradient(150deg, #34506f, #5b7c9e); }
+.wx-hero-card.mood-snow { --sky: linear-gradient(150deg, #6d8fb5, #a9c3df); }
+.wx-hero-card.mood-storm { --sky: linear-gradient(150deg, #2d2f4f, #555a85); }
+html[data-dark="1"] .wx-hero-card { filter: brightness(.86) saturate(1.05); }
+.wx-hero-card .wx-icon { margin: -14px 0; filter: drop-shadow(0 4px 10px rgb(0 0 0 / .2)) !important; }
+.wx-hero-main { display: grid; line-height: 1.25; min-width: 0; }
+.wx-hero-main h1 { margin: 0; font-size: 22px; }
+.wx-hero-temp { font-size: 58px; font-weight: 800; line-height: 1.05; justify-self: start; }
+.wx-hero-main > span { font-size: var(--footnote); opacity: .92; }
+.wx-hero-side { display: grid; gap: 4px; font-size: var(--footnote); text-align: left; white-space: nowrap; opacity: .95; }
+.wx-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.wx-tile { display: grid; gap: 2px; padding: 10px 14px; font-size: var(--caption); color: var(--muted); }
+.wx-tile .icon { width: 17px; height: 17px; }
+.wx-tile b { font-size: 19px; color: var(--ink); unicode-bidi: isolate; white-space: nowrap; }
+.wx-tile b small { font-size: 11px; font-weight: 500; color: var(--muted); }
+.wx-strip { display: flex; padding: 10px 6px; overflow-x: auto; }
+.wx-strip > div { flex: 1; min-width: 44px; display: grid; justify-items: center; gap: 2px; font-size: var(--caption); color: var(--muted); }
+.wx-strip b { color: var(--ink); font-size: var(--footnote); }
+.wx-two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; align-items: start; }
+.wx-two .aqi-card { margin-top: 0; }
+.wx-credit { margin: 0 4px; }
+.empty-card { padding: 18px; display: grid; gap: 10px; justify-items: start; }
+.empty-card p { margin: 0; }
+.wx-cities { display: grid; gap: 6px; position: sticky; top: 0; }
+.wx-cities h2.section { margin-top: 2px; }
+.wx-city { position: relative; border-radius: 14px; background: var(--card); transition: background .15s, box-shadow .15s; }
+.wx-city.on { box-shadow: inset 0 0 0 2px var(--accent); }
+.wx-city-pick { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0 8px; width: 100%; padding: 10px 12px; text-align: right; border-radius: 14px; }
+.wx-city-pick:hover { background: var(--tint-1); }
+.wx-city-name { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
+.wx-city-name b { font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wx-city-name small { font-size: 11px; color: var(--accent); font-weight: 700; white-space: nowrap; }
+.wx-city-sub { grid-column: 1; font-size: var(--caption); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wx-city-temp { grid-column: 2; grid-row: 1 / 3; font-size: 24px; font-weight: 800; }
+.wx-city-x { position: absolute; top: 4px; left: 4px; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; color: var(--muted); opacity: 0; transition: opacity .15s, background .15s; }
+.wx-city-x .icon { width: 14px; height: 14px; }
+.wx-city:hover .wx-city-x, .wx-city-x:focus-visible { opacity: 1; }
+.wx-city-x:hover { background: var(--tint-2); color: var(--ink); }
+.wx-city:hover .wx-city-temp { visibility: visible; }
+.wx-add { display: flex; align-items: center; justify-content: center; gap: 6px; height: 44px; border-radius: 14px; color: var(--accent); font-weight: 700; font-size: var(--footnote);
+  background: transparent; outline: 1.5px dashed color-mix(in srgb, var(--ink) 22%, transparent); outline-offset: -2px; transition: background .15s; }
+.wx-add:hover { background: var(--tint-1); }
+.wx-add-box { display: grid; gap: 6px; }
+.wx-add-list { display: grid; max-height: 300px; overflow-y: auto; border-radius: 12px; background: var(--card); padding: 4px; }
+.wx-add-row { display: flex; justify-content: space-between; gap: 8px; padding: 7px 10px; border-radius: 8px; font-size: var(--footnote); text-align: right; }
+.wx-add-row:hover, .wx-add-row:focus-visible { background: var(--tint-1); }
+.wx-add-row .muted { font-size: var(--caption); }
+.wx-add-row.cancel { color: var(--muted); justify-content: center; }
+@media (max-width: 1080px) { .wx-page { grid-template-columns: minmax(0, 1fr) 200px; } .wx-two { grid-template-columns: 1fr; } }
+
+/* ---------- the hover-delay slider ---------- */
+.range-row { gap: 14px; }
+.range-row input[type=range] { -webkit-appearance: none; appearance: none; flex: 1; min-width: 120px; height: 22px; background: transparent; direction: rtl; margin: 0; }
+.range-row input[type=range]::-webkit-slider-runnable-track { height: 4px; border-radius: 2px;
+  background: linear-gradient(to left, var(--accent) var(--at), color-mix(in srgb, var(--ink) 16%, transparent) var(--at)); }
+.range-row input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 20px; height: 20px; margin-top: -8px; border-radius: 50%; background: #fff;
+  box-shadow: 0 1px 4px rgb(0 0 0 / .3), 0 0 0 .5px rgb(0 0 0 / .1); transition: transform .12s var(--ease-out); }
+.range-row input[type=range]:active::-webkit-slider-thumb { transform: scale(1.12); }
+.range-row input[type=range]:focus-visible { outline: none; }
+.range-row input[type=range]:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 3px var(--tint), 0 1px 4px rgb(0 0 0 / .3); }
+.range-value { min-width: 62px; text-align: left; color: var(--accent); white-space: nowrap; }
+
+/* ---------- the large calendar's tiles: no edge lines; today is the one filled tile ---------- */
+.full .day { box-shadow: none; }
+.full .day:hover { background: color-mix(in srgb, var(--ink) 7%, var(--card)); }
+.full .day.selected { background: var(--tint-soft); box-shadow: none; }
+.full .day.selected .n { color: var(--accent); }
+.full .day.today, .full .day.today:hover, .full .day.today.selected { background: var(--accent); color: var(--on-accent); box-shadow: 0 6px 16px color-mix(in srgb, var(--accent) 35%, transparent); }
+.full .day.today .n, .full .day.today:hover .n, .full .day.today.selected .n { background: none; color: var(--on-accent); font-weight: 800; border-radius: 0; }
+.full .day.today .alt { color: color-mix(in srgb, var(--on-accent) 78%, transparent); }
+.full .day.today .dots i, .full .day.today .dots i.holiday, .full .day.today .dots i.reminder { background: var(--on-accent); }
+.full .day.today .tile-top::after { content: "امروز"; order: 1; font-size: 10.5px; font-weight: 700; }
+.full .day.today .tile-top .alt { display: none; }

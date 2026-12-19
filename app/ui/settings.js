@@ -52,8 +52,13 @@ const prefs = {
       <h2 class="section">تم</h2>${themePicker(s)}
       <h2 class="section">شفافیت</h2>
       <div class="card rows">${[['پنجرهٔ کوچک', 0], ['کارت شناور', 1], ['پنجرهٔ بزرگ', 2]].map(([n, k]) =>
-        `<div class="row"><span class="nowrap">${n}</span>${segmented('opacity' + k, [[0, '۱۰۰٪'], [1, '۹۰٪'], [2, '۸۰٪'], [3, '۷۰٪']], s.opacity?.[k] || 0)}</div>`).join('')}</div>
-      <p class="caption">با درصد کمتر، کمی از دسکتاپ از پشت پنجره دیده می‌شود.</p>
+        `<div class="row"><span class="nowrap">${n}</span>${segmented('opacity' + k, [[0, '۱۰۰٪'], [1, '۸۵٪'], [2, '۷۰٪'], [3, '۵۵٪']], s.opacity?.[k] || 0)}</div>`).join('')}</div>
+      <p class="caption">با درصد کمتر، پنجره شیشه‌ای می‌شود و دسکتاپ محو از پشت آن دیده می‌شود.</p>
+      <h2 class="section">کارت شناور</h2>
+      <div class="card rows"><div class="row range-row"><span class="nowrap">نمایش پس از</span>
+        <input type="range" min="1" max="10" step="1" value="${s.hover_delay || 1}" data-s="hover_delay" aria-label="ثانیه‌های ماندن موس روی آیکون" style="--at:${((s.hover_delay || 1) - 1) / 9 * 100}%">
+        <b class="range-value" id="hover-delay">${fa(s.hover_delay || 1)} ثانیه</b></div></div>
+      <p class="caption">مدتی که موس باید روی آیکون روزپاد در ${info.mac ? 'نوار منو' : 'نوار وظیفه'} بماند تا کارت امروز نمایش داده شود.</p>
       ${info.mac ? `<h2 class="section">نوار منو</h2>
       <div class="card rows"><div class="row"><span>کنار تاریخ</span>${segmented('bar_extra', [[0, 'هیچ'], [1, 'ساعت دوم'], [2, 'اذان بعدی']], s.bar_extra || 0)}</div></div>` : ''}
       <h2 class="section">واحدها</h2>
@@ -218,9 +223,16 @@ pages.settings = async function (main) {
     else if (seg.dataset.seg === 'hanafi') saveSettings({ hanafi: e.detail === 1 });
     else if (seg.dataset.seg === 'english') saveSettings({ mask: e.detail ? s.mask | 1 << 12 : s.mask & ~(1 << 12) });
   });
+  main.oninput = e => {
+    if (e.target.dataset.s !== 'hover_delay') return;
+    const v = Number(e.target.value);
+    e.target.style.setProperty('--at', (v - 1) / 9 * 100 + '%');
+    main.querySelector('#hover-delay').textContent = `${fa(v)} ثانیه`;
+  };
   main.onchange = async e => {
     const k = e.target.dataset.s;
     if (!k) return;
+    if (k === 'hover_delay') { state.keepScroll = true; return saveSettings({ hover_delay: Number(e.target.value) }); }
     const on = e.target.checked;
     if (k === 'sync') { await invoke('set_sync', { on }); return; }
     if (k === 'autostart') { e.target.checked = await invoke('set_autostart', { on }); return; }

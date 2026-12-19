@@ -56,11 +56,15 @@ pub struct Settings {
     /// How much of the desktop shows through: the small window, the hover card and the large
     /// window, each 0 (solid), 1 (90%), 2 (80%) or 3 (70%), as in RoozPod 1.
     pub opacity: [u8; 3],
+    /// Seconds the pointer rests on the tray icon before the hover card shows (1 to 10).
+    pub hover_delay: u8,
+    /// More cities on the weather page, besides your own (indexes into roozpod_core::CITIES).
+    pub weather_cities: Vec<usize>,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { mask: roozpod_core::ALL_OPTIONS, appearance: 0, theme: 0, hotkeys: true, close_outside: false, full_size: (crate::FULL_WIDTH, crate::FULL_HEIGHT), page: "month".into(), city: 0, clocks: [0, 0], show_clocks: true, prayer_city: 0, method: 0, hanafi: false, prayers: true, adhan: false, weather: true, weather_alert: true, countdowns: crate::views::DEFAULT_COUNTDOWNS.iter().map(|k| k.to_string()).collect(), rial: false, fahrenheit: false, meeting_alert: false, sync: false, sync_path: String::new(), widgets: [false; 3], widget_places: [None; 3], update_check: true, bar_extra: 0, onboarded: false, opacity: [0; 3] }
+        Settings { mask: roozpod_core::ALL_OPTIONS, appearance: 0, theme: 0, hotkeys: true, close_outside: false, full_size: (crate::FULL_WIDTH, crate::FULL_HEIGHT), page: "month".into(), city: 0, clocks: [0, 0], show_clocks: true, prayer_city: 0, method: 0, hanafi: false, prayers: true, adhan: false, weather: true, weather_alert: true, countdowns: crate::views::DEFAULT_COUNTDOWNS.iter().map(|k| k.to_string()).collect(), rial: false, fahrenheit: false, meeting_alert: false, sync: false, sync_path: String::new(), widgets: [false; 3], widget_places: [None; 3], update_check: true, bar_extra: 0, onboarded: false, opacity: [1; 3], hover_delay: 1, weather_cities: Vec::new() }
     }
 }
 
@@ -85,6 +89,8 @@ impl Settings {
         for c in s.clocks.iter_mut() { if *c > n { *c = 0; } }
         if s.prayer_city > n { s.prayer_city = 0; }
         if s.method >= roozpod_core::geo::METHODS.len() { s.method = 0; }
+        s.hover_delay = s.hover_delay.clamp(1, 10);
+        s.weather_cities.retain(|&c| c < n);
         s
     }
 

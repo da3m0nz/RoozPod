@@ -32,8 +32,6 @@ use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut,
 
 pub const BOARD_WIDTH: f64 = 472.0;
 pub const BOARD_HEIGHT: f64 = 640.0;
-/// How long the pointer rests on the tray icon before the hover card shows.
-const HOVER_DELAY_MS: u64 = 1200;
 pub const FULL_WIDTH: f64 = 1120.0;
 pub const FULL_HEIGHT: f64 = 700.0;
 
@@ -43,6 +41,8 @@ pub struct State {
     pub data: Mutex<data::Data>,
     pub fun: Mutex<online::FunState>,
     pub weather: Mutex<weather::Weather>,
+    /// The weather of the other cities on the weather page.
+    pub others: Mutex<weather::Others>,
     /// Where the tray icon was last clicked, to place the small window beside it.
     tray_rect: Mutex<Option<Rect>>,
     /// The pointer is resting on the tray icon (and which rest it is), for the hover card.
@@ -185,13 +185,22 @@ fn reveal(app: AppHandle, label: String) {
     show_now(&app, to, if to == "full" { "board" } else { "full" });
 }
 
+/// Shows one window and lets the other fade out under it before it hides, so the switch reads as
+/// one soft movement rather than a jump.
 fn show_now(app: &AppHandle, to: &str, from: &str) {
+    let _ = app.emit_to(from, "leaving", ());
     if let Some(w) = app.get_webview_window(to) {
         let _ = w.unminimize();
         let _ = w.show();
         let _ = w.set_focus();
+        let _ = app.emit_to(to, "revealed", ());
     }
-    hide(app, from);
+    let (app, from) = (app.clone(), from.to_string());
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(130));
+        let a = app.clone();
+        let _ = app.run_on_main_thread(move || hide(&a, &from));
+    });
 }
 
 #[derive(serde::Serialize)]
@@ -256,6 +265,7 @@ fn window(app: &AppHandle, label: &str) -> WebviewWindow {
         b.inner_size(if label == "notice" { notice::WIDTH } else if menu { MENU_WIDTH } else { BOARD_WIDTH }, if hover || menu { 60.0 } else { BOARD_HEIGHT })
     };
     let w = b.build().expect("window");
+    glass(&w, label);
     if menu {
         // the menu goes as soon as you click anywhere else
         let app2 = app.clone();
@@ -297,10 +307,52 @@ fn window(app: &AppHandle, label: &str) -> WebviewWindow {
     w
 }
 
+/// The system's own frosted glass behind the page: acrylic on Windows, a visual effect view on
+/// the Mac. The page lays its paper over it, as see-through as the settings say. On Windows 11
+/// the window gets round corners and no edge line.
+#[allow(unused_variables)]
+fn glass(w: &WebviewWindow, label: &str) {
+    #[cfg(windows)]
+    {
+        use tauri::window::{Effect, EffectsBuilder};
+        let _ = w.set_effects(EffectsBuilder::new().effect(Effect::Acrylic).build());
+        if let Ok(h) = w.hwnd() {
+            use windows_sys::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_BORDER_COLOR, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND};
+            let hwnd = h.0 as windows_sys::Win32::Foundation::HWND;
+            let round: i32 = DWMWCP_ROUND;
+            let none: u32 = 0xFFFF_FFFE;   // DWMWA_COLOR_NONE
+            unsafe {
+                DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE as u32, &round as *const i32 as _, 4);
+                DwmSetWindowAttribute(hwnd, DWMWA_BORDER_COLOR as u32, &none as *const u32 as _, 4);
+            }
+        }
+    }
+    #[cfg(target_os = "macos")]
+    {
+        use tauri::window::{Effect, EffectState, EffectsBuilder};
+        let full = label == "full";
+        let fx = EffectsBuilder::new().effect(if full { Effect::UnderWindowBackground } else { Effect::Popover })
+            .state(EffectState::Active).radius(if full { 12.0 } else if label == "menu" { 10.0 } else { 16.0 }).build();
+        let _ = w.set_effects(fx);
+    }
+}
+
+/// Light or dark for the system's part of every window (the glass under the page), as the app's
+/// own appearance says; asked by each page as it draws, done only when it changes.
+#[tauri::command]
+fn window_theme(app: AppHandle, dark: bool) {
+    static LAST: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+    let v = if dark { 2 } else { 1 };
+    if LAST.swap(v, std::sync::atomic::Ordering::Relaxed) == v { return; }
+    let theme = Some(if dark { tauri::Theme::Dark } else { tauri::Theme::Light });
+    for w in app.webview_windows().values() { let _ = w.set_theme(theme); }
+}
+
 fn hide(app: &AppHandle, label: &str) {
     if let Some(w) = app.get_webview_window(label) {
         if label == "full" { let st = app.state::<State>(); st.settings.lock().unwrap().save(app); }
         let _ = w.hide();
+        let _ = app.emit_to(label, "hidden", ());
     }
 }
 
@@ -526,7 +578,7 @@ fn menu_pick(app: AppHandle, id: String) {
 
 /// Whether the pointer is on the tray icon now (Windows does not always tell when it leaves).
 fn pointer_on_icon(app: &AppHandle) -> bool {
-    let Some(r) = *app.state::<State>().tray_rect.lock().unwrap() else { return false };
+    let Some(r) = *app.state::<State>().tray_rect.lock().unwrap() else { return true };   // not known yet (only in the --hover check)
     let Ok(c) = app.cursor_position() else { return false };
     let (p, s) = (r.position.to_physical::<f64>(1.0), r.size.to_physical::<f64>(1.0));
     c.x >= p.x - 2.0 && c.x <= p.x + s.width + 2.0 && c.y >= p.y - 2.0 && c.y <= p.y + s.height + 2.0
@@ -545,7 +597,9 @@ fn rest_on_icon(app: &AppHandle) {
     };
     let app = app.clone();
     std::thread::spawn(move || {
-        std::thread::sleep(std::time::Duration::from_millis(HOVER_DELAY_MS));
+        // how long, as the settings say (1 to 10 seconds)
+        let delay = app.state::<State>().settings.lock().unwrap().hover_delay.clamp(1, 10) as u64;
+        std::thread::sleep(std::time::Duration::from_millis(delay * 1000));
         let h = *app.state::<State>().hover.lock().unwrap();
         if !h.0 || h.1 != gen { return; }
         if !pointer_on_icon(&app) { app.state::<State>().hover.lock().unwrap().0 = false; return; }
@@ -664,7 +718,7 @@ fn main() {
             engine.display_mask = settings.mask;
             let (data, migrated) = reminders::load(&handle);
             engine.reminders = data.engine_reminders();
-            app.manage(State { settings: Mutex::new(settings), engine: Mutex::new(engine), data: Mutex::new(data), fun: Mutex::new(Default::default()), weather: Mutex::new(Default::default()), tray_rect: Mutex::new(None), menu_at: Mutex::new(None), hover: Mutex::new((false, 0)), closed_outside: Mutex::new(None) });
+            app.manage(State { settings: Mutex::new(settings), engine: Mutex::new(engine), data: Mutex::new(data), fun: Mutex::new(Default::default()), weather: Mutex::new(Default::default()), others: Mutex::new(Default::default()), tray_rect: Mutex::new(None), menu_at: Mutex::new(None), hover: Mutex::new((false, 0)), closed_outside: Mutex::new(None) });
             if migrated { reminders::save(&handle); }
             online::load_fun_cache(&handle);
             online::maybe_fetch_fun(&handle, false);
@@ -716,7 +770,7 @@ fn main() {
             });
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![today, month, settings::settings_info, settings::set_autostart, settings::refresh_fun, tools::convert_date, tools::distance, tools::age, tools::shift, tools::world_time, tools::loan, tools::fix_text, tools::check_number, tools::cities, tools::clocks, weather::weather, weather::prayers, day, upcoming, search, soon, get_settings, set_settings, switch_window, reveal, ymd, from_ymd, hide_window, fit_board, quit, show_hover, tray_menu, menu_ready, menu_pick, date_text, notice::notice_ready, notice::notice_done, sync::sync_info, sync::set_sync, sync::choose_sync_folder, feeds::feeds_info, feeds::save_feeds, desk::desk_ready, extras::update_info, extras::check_update, extras::install_update, extras::qibla, desk::unpin_note, desk::open_note, desk::open_calendar,
+        .invoke_handler(tauri::generate_handler![today, month, window_theme, settings::settings_info, settings::set_autostart, settings::refresh_fun, tools::convert_date, tools::distance, tools::age, tools::shift, tools::world_time, tools::loan, tools::fix_text, tools::check_number, tools::cities, tools::clocks, weather::weather, weather::weather_city, weather::prayers, day, upcoming, search, soon, get_settings, set_settings, switch_window, reveal, ymd, from_ymd, hide_window, fit_board, quit, show_hover, tray_menu, menu_ready, menu_pick, date_text, notice::notice_ready, notice::notice_done, sync::sync_info, sync::set_sync, sync::choose_sync_folder, feeds::feeds_info, feeds::save_feeds, desk::desk_ready, extras::update_info, extras::check_update, extras::install_update, extras::qibla, desk::unpin_note, desk::open_note, desk::open_calendar,
             reminders::reminders, reminders::add_reminder, reminders::delete_reminder, reminders::toggle_countdown, reminders::quick_reminder, reminders::countdown_options, reminders::add_countdown,
             reminders::export_reminders, reminders::import_reminders, reminders::reminder_to_calendar,
             notes::notes, notes::save_note, notes::delete_note, notes::pin_note, notes::toggle_check])

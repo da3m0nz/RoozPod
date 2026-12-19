@@ -68,6 +68,18 @@ function weatherBlock(w) {
   return h;
 }
 
+/** The weather in one row, for the day card: the sky, the temperature, the range and the chance of
+ *  rain, and today the air in its band's colour. A click opens the weather page. */
+function weatherRow(w) {
+  if (!w?.day) return '';
+  const d = w.day, now = state.day === state.today, a = now ? w.aqi : null;
+  const target = wide ? 'data-page="weather"' : 'data-open="weather"';
+  return `<button class="wx-row" ${target} title="آب‌وهوای ${esc(w.city)} با جزئیات">
+    ${weatherIcon(d.icon, 40)}<b class="wx-row-temp">${d.temp}</b>
+    <span class="wx-row-text"><b>${esc(d.words)}، ${esc(w.city)}</b><span><span class="deg">${d.high}</span> / <span class="deg">${d.low}</span>${d.rain ? ` · باران ${esc(d.rain)}` : ''}</span></span>
+    ${a ? `<span class="aqi-pill lvl${a.level}" title="کیفیت هوا: ${esc(a.words)}"><i></i>هوا ${esc(a.value)}</span>` : ''}</button>`;
+}
+
 const AQI_BANDS = ['پاک', 'قابل قبول', 'ناسالم برای حساس‌ها', 'ناسالم', 'بسیار ناسالم', 'خطرناک'];
 /** The air quality, after هواشهر: the card takes the colour of the band, a half-circle gauge holds
  *  the index, then a sentence, what to do, the six bands and where the number comes from. */
@@ -96,7 +108,7 @@ function prayerGroup(p) {
 function dayCard(d, w, p) {
   let h = `<section class="card daycard"><div class="top"><h2 class="heading">${esc(d.weekday)}، ${esc(d.date)}</h2>
     <span class="rel ${d.today ? 'now' : ''}">${esc(d.relative)}</span></div>
-    <div class="dates">${d.dates.map(x => esc(x[1])).join(' ـ ')}</div>${weatherBlock(w)}<hr class="rule">`;
+    <div class="dates">${d.dates.map(x => esc(x[1])).join(' ـ ')}</div>${weatherRow(w)}<hr class="rule">`;
   const groups = d.groups.filter(g => g.items.length);
   if (!groups.some(g => g.title !== 'آسمان')) h += `<div class="empty">رویدادی برای این روز ثبت نشده است.</div>`;
   for (const g of groups) {
@@ -169,7 +181,8 @@ async function hoverCard() {
       <div class="hc-text"><h2 class="heading">${esc(d.weekday)}، ${esc(d.date)}</h2>
         <div class="muted">${d.dates.map(x => esc(x[1])).join(' ـ ')}</div>
         ${clocks ? `<div class="hc-clocks">${esc(clocks)}</div>` : ''}</div>
-      ${w ? `<div class="hc-wx">${weatherIcon(w.icon, 40)}<div><b>${w.temp}</b><span class="muted">${esc(w.words)}</span></div></div>` : ''}</div>
+      </div>
+    ${w ? `<div class="hc-wxrow">${weatherIcon(w.icon, 32)}<b class="deg">${w.temp}</b><span>${esc(w.words)}</span>${state.aqi ? `<span class="aqi-pill lvl${state.aqi.level}"><i></i>هوا ${esc(state.aqi.value)}</span>` : ''}</div>` : ''}
     ${items.length ? `<hr class="rule"><ul class="hc-list">${items.map(([t, i]) =>
       `<li>${i.phase != null ? moon(i.phase) : '<i></i>'}<span>${esc(i.text)}</span></li>`).join('')}</ul>` : ''}</div>`;
 }

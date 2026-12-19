@@ -162,24 +162,18 @@ pub fn maybe_fetch(app: &AppHandle) {
     };
     let app = app.clone();
     std::thread::spawn(move || {
-        let c = &CITIES[s.city];
         let st = app.state::<State>();
         if forecast {
-            let url = format!("https://api.open-meteo.com/v1/forecast?latitude={:.2}&longitude={:.2}&current=temperature_2m,weather_code,is_day,apparent_temperature,relative_humidity_2m,wind_speed_10m\
-                &daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&hourly=temperature_2m,weather_code,is_day&forecast_hours=24&timezone=auto&forecast_days=16", c.lat, c.lon);
             let mut n = st.weather.lock().unwrap().clone();
-            if get(&url).is_some_and(|v| parse_forecast(&v, &mut n)) {
+            if fetch_forecast(s.city, &mut n) {
                 if n.city != s.city { n.aqi = None; n.aqi_at = None; n.air_tried = None; }
-                n.ok = true; n.city = s.city; n.first_day = roozpod_core::today(); n.at = Some(SystemTime::now());
                 let mut w = st.weather.lock().unwrap();
                 let (tried, air_tried) = (w.tried, w.air_tried);
                 *w = Weather { tried, air_tried, busy: true, ..n };
             }
         }
         if air || forecast {
-            let url = if waqi { format!("https://api.waqi.info/feed/geo:{:.4};{:.4}/?token={}", c.lat, c.lon, WAQI_TOKEN) }
-                else { format!("https://air-quality-api.open-meteo.com/v1/air-quality?latitude={:.2}&longitude={:.2}&current=us_aqi,pm2_5,pm10", c.lat, c.lon) };
-            let a = get(&url).and_then(|v| parse_air(&v));
+            let a = fetch_air(s.city, waqi);
             let mut w = st.weather.lock().unwrap();
             w.air_tried = Some(SystemTime::now());
             match a {
@@ -191,6 +185,58 @@ pub fn maybe_fetch(app: &AppHandle) {
         st.weather.lock().unwrap().busy = false;
         let _ = app.emit("weather", ());
         alert(&app);
+    });
+}
+
+/// The forecast for a city, into `n`; false when it did not come.
+fn fetch_forecast(city: usize, n: &mut Weather) -> bool {
+    let c = &CITIES[city];
+    let url = format!("https://api.open-meteo.com/v1/forecast?latitude={:.2}&longitude={:.2}&current=temperature_2m,weather_code,is_day,apparent_temperature,relative_humidity_2m,wind_speed_10m\
+        &daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&hourly=temperature_2m,weather_code,is_day&forecast_hours=24&timezone=auto&forecast_days=16", c.lat, c.lon);
+    if !get(&url).is_some_and(|v| parse_forecast(&v, n)) { return false; }
+    n.ok = true; n.city = city; n.first_day = roozpod_core::today(); n.at = Some(SystemTime::now());
+    true
+}
+
+/// The air quality index at a city: the nearest WAQI station, or Open-Meteo's model.
+fn fetch_air(city: usize, waqi: bool) -> Option<i32> {
+    let c = &CITIES[city];
+    let url = if waqi { format!("https://api.waqi.info/feed/geo:{:.4};{:.4}/?token={}", c.lat, c.lon, WAQI_TOKEN) }
+        else { format!("https://air-quality-api.open-meteo.com/v1/air-quality?latitude={:.2}&longitude={:.2}&current=us_aqi,pm2_5,pm10", c.lat, c.lon) };
+    get(&url).and_then(|v| parse_air(&v))
+}
+
+/// The weather of the other cities on the weather page, kept for half an hour.
+pub type Others = std::collections::HashMap<usize, Weather>;
+
+/// Asks for another city's weather when there is none or it is older than half an hour
+/// (not more than every ten minutes); "weather" is sent when it comes.
+fn fetch_other(app: &AppHandle, city: usize) {
+    let st = app.state::<State>();
+    {
+        let mut o = st.others.lock().unwrap();
+        let w = o.entry(city).or_default();
+        if w.busy || !older(w.tried, 600) || (w.ok && !older(w.at, 1800)) { return; }
+        w.busy = true;
+        w.tried = Some(SystemTime::now());
+    }
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let st = app.state::<State>();
+        let mut n = Weather::default();
+        let got = fetch_forecast(city, &mut n);
+        if got {
+            if let Some(a) = fetch_air(city, !WAQI_TOKEN.is_empty()).or_else(|| fetch_air(city, false)) {
+                n.aqi = Some(a); n.aqi_waqi = !WAQI_TOKEN.is_empty(); n.aqi_at = Some(SystemTime::now());
+            }
+        }
+        {
+            let mut o = st.others.lock().unwrap();
+            let w = o.entry(city).or_default();
+            let tried = w.tried;
+            if got { *w = Weather { tried, ..n }; } else { w.busy = false; }
+        }
+        let _ = app.emit("weather", ());
     });
 }
 
@@ -262,7 +308,9 @@ pub struct Air { value: String, words: String, color: String, level: usize, advi
 #[derive(Serialize)]
 pub struct Hour { hour: String, temp: String, icon: String }
 #[derive(Serialize)]
-pub struct WeatherView { city: String, today: Option<DayWeather>, day: Option<DayWeather>, now: Option<Now>, hours: Vec<Hour>, aqi: Option<Air>, week: Vec<(i32, DayWeather)> }
+pub struct WeatherView { city: String, today: Option<DayWeather>, day: Option<DayWeather>, now: Option<Now>, hours: Vec<Hour>, day_hours: Vec<Hour>, aqi: Option<Air>, week: Vec<(i32, DayWeather)>,
+    /// Minutes since the forecast came.
+    updated: u64 }
 
 /// The sky's mood for a card's colours: clear, cloud, rain, snow, storm, fog; and night.
 fn mood(code: i32, day: bool) -> &'static str {
@@ -286,17 +334,38 @@ pub fn weather(state: tauri::State<State>, day: i32) -> Option<WeatherView> {
     let s = state.settings.lock().unwrap().clone();
     let w = state.weather.lock().unwrap();
     if !s.weather || !w.ok || w.city != s.city { return None; }
+    Some(view(&w, day))
+}
+
+/// A city's weather for the weather page: your city's, or another's (asked for when needed).
+#[tauri::command]
+pub fn weather_city(app: AppHandle, state: tauri::State<State>, city: usize) -> Option<WeatherView> {
+    let s = state.settings.lock().unwrap().clone();
+    if !s.weather || city >= CITIES.len() { return None; }
     let today = roozpod_core::today();
-    Some(WeatherView {
-        city: CITIES[s.city].fa.into(),
-        today: day_weather(&w, today, true),
-        day: day_weather(&w, day, day == today),
+    if city == s.city {
+        let w = state.weather.lock().unwrap();
+        return (w.ok && w.city == s.city).then(|| view(&w, today));
+    }
+    fetch_other(&app, city);
+    let o = state.others.lock().unwrap();
+    o.get(&city).filter(|w| w.ok).map(|w| view(w, today))
+}
+
+fn view(w: &Weather, day: i32) -> WeatherView {
+    let today = roozpod_core::today();
+    let hour = |&(h, t, c, d): &(i32, f64, i32, bool)| Hour { hour: persian_text(&format!("{:02}", h)), temp: degrees(t), icon: icon(c, d).into() };
+    WeatherView {
+        city: CITIES[w.city].fa.into(),
+        today: day_weather(w, today, true),
+        day: day_weather(w, day, day == today),
         now: Some(Now {
             feels: degrees(w.feels),
             humidity: (w.humidity >= 0).then(|| persian_text(&format!("{}٪", w.humidity))),
             wind: (w.wind >= 0.0).then(|| persian_text(&(w.wind.round() as i32).to_string())),
         }),
-        hours: w.hours.iter().step_by(3).take(6).map(|&(h, t, c, d)| Hour { hour: persian_text(&format!("{:02}", h)), temp: degrees(t), icon: icon(c, d).into() }).collect(),
+        hours: w.hours.iter().step_by(3).take(6).map(hour).collect(),
+        day_hours: w.hours.iter().step_by(2).take(12).map(hour).collect(),
         aqi: w.aqi.filter(|_| !older(w.aqi_at, 3 * 3600)).map(|a| {
             let level = aqi_level(a);
             // where the value sits on the gauge: each of the six bands takes a sixth of it
@@ -306,10 +375,10 @@ pub fn weather(state: tauri::State<State>, day: i32) -> Option<WeatherView> {
             Air { value: persian_text(&a.to_string()), words: aqi_words(a).into(), color: aqi_color(a).into(), level, advice: aqi_advice(a).into(),
                 source: if w.aqi_waqi { "نزدیک‌ترین ایستگاه سنجش (WAQI)".into() } else { "مدل Open-Meteo (CAMS)".into() }, at }
         }),
-        week: (today..today + 7).filter_map(|j| day_weather(&w, j, false).map(|d| (j, d))).collect(),
-    })
+        week: (today..today + 7).filter_map(|j| day_weather(w, j, false).map(|d| (j, d))).collect(),
+        updated: w.at.and_then(|t| t.elapsed().ok()).map(|d| d.as_secs() / 60).unwrap_or(0),
+    }
 }
-
 #[derive(Serialize)]
 pub struct Prayers { city: String, rows: Vec<(String, String, bool)> }
 

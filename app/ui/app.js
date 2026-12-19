@@ -4,11 +4,23 @@
 
 const tauri = window.__TAURI__;
 const invoke = (cmd, args) => tauri.core.invoke(cmd, args);
+/** Listens for an event sent to this window only (tauri.event.listen also hears those sent to the others). */
+const own = (name, fn) => tauri.webviewWindow.getCurrentWebviewWindow().listen(name, fn);
 const label = new URLSearchParams(location.search).get('window') || 'board';
 const wide = label === 'full';
 /** A sticky note or a widget on the desktop. */
 const desk = /^(sticky|widget)-/.test(label);
+document.documentElement.dataset.os = /Mac/.test(navigator.userAgent) ? 'mac' : /Windows/.test(navigator.userAgent) ? 'win' : 'linux';
 document.body.className = wide ? 'full' : label === 'hover' ? 'board hover' : label === 'notice' ? 'notice' : label === 'menu' ? 'menu' : desk ? 'desk' : 'board';
+// the small and large windows and the hover card start hidden: they settle in when they first show
+if (['board', 'full', 'hover'].includes(label)) document.body.classList.add('pre');
+/** The window has shown: its page settles into place (after a frame in the hidden pose). */
+function settle() {
+  let done = false;
+  const go = () => { if (!done) { done = true; document.body.classList.remove('pre', 'leaving'); } };
+  requestAnimationFrame(() => requestAnimationFrame(go));
+  setTimeout(go, 90);   // a just-shown window may not get frames at once
+}
 
 const state = {
   today: 0,
@@ -86,7 +98,9 @@ function applyTheme(month) {
   root.dataset.dark = dark ? 1 : '';
   // see-through windows (settings): the paper, the sidebar and the cards let the desktop show a little
   const which = wide ? 2 : label === 'hover' ? 1 : label === 'board' ? 0 : -1;
-  const alpha = [100, 90, 80, 70][which < 0 ? 0 : (state.settings?.opacity?.[which] || 0)];
+  const alpha = [100, 85, 70, 55][which < 0 ? 0 : (state.settings?.opacity?.[which] || 0)];
+  // the system's glass under the page follows the app's light or dark
+  if (!desk && applyTheme.dark !== dark) { applyTheme.dark = dark; invoke('window_theme', { dark }).catch(() => {}); }
   const see = (c, a) => a >= 100 ? c : `color-mix(in srgb, ${c} ${a}%, transparent)`;
   root.style.setProperty('--bg', see(p.paper, alpha));
   root.style.setProperty('--sidebar', see(p.sunk, alpha));
@@ -124,7 +138,7 @@ async function refreshClocks() {
 // ---------- pages ----------
 // Each page file adds a function here that fills the page's element.
 const pages = {};
-const PAGE_TITLES = { month: 'تقویم', upcoming: 'پیش رو', search: 'جست‌وجو', reminders: 'یادآور', notes: 'یادداشت', tools: 'ابزار', settings: 'تنظیمات' };
+const PAGE_TITLES = { month: 'تقویم', upcoming: 'پیش رو', weather: 'آب‌وهوا', search: 'جست‌وجو', reminders: 'یادآور', notes: 'یادداشت', tools: 'ابزار', settings: 'تنظیمات' };
 pages.soon = async main => { main.innerHTML = `<div class="page-head"><h1 class="heading">${PAGE_TITLES[state.page] || ''}</h1></div><p class="muted">این بخش هنوز به روزپاد ۲ منتقل نشده است.</p>`; };
 
 async function render() {
@@ -133,21 +147,47 @@ async function render() {
   applyTheme(state.todayMonth);
   const app = document.getElementById('app');
   const page = pages[state.page] || pages.soon;
+  // a new page rises into place; the same page drawn again stays still
+  const fresh = state.page !== render.shown;
+  render.shown = state.page;
   if (wide) {
-    const scroll = document.getElementById('main')?.scrollTop || 0;
+    const old = document.getElementById('main');
+    const scroll = old?.scrollTop || 0;
+    const pillFrom = document.querySelector('.side-pill')?.style.transform;
     app.innerHTML = sidebar() + `<div class="titlebar" data-tauri-drag-region>${windowControls()}</div><div class="main page-${state.page}" id="main"></div>`;
+    glidePill(pillFrom);
     const main = document.getElementById('main');
     await page(main);
-    if (state.keepScroll) main.scrollTop = scroll;
+    if (state.keepScroll && !fresh) main.scrollTop = scroll;
     state.keepScroll = false;
+    if (fresh && old) enter(main);
   } else {
     if (!['month', 'settings', 'welcome'].includes(state.page)) state.page = 'month';
     app.innerHTML = '';
     const main = document.createElement('div');
     app.append(main);
     await page(main);
-    requestAnimationFrame(() => invoke('fit_board', { height: Math.ceil(app.getBoundingClientRect().height) }));
+    if (fresh && !document.body.classList.contains('pre')) enter(main);
+    requestAnimationFrame(() => invoke('fit_board', { height: app.offsetHeight + 1 }));   // offsetHeight: not shrunk by the entrance's scale
   }
+}
+/** Plays the page's entrance once. */
+function enter(el) { el.classList.remove('page-enter'); void el.offsetWidth; el.classList.add('page-enter'); el.addEventListener('animationend', () => el.classList.remove('page-enter'), { once: true }); }
+/** The sidebar's highlight, a pill behind the chosen row that glides from the row chosen before. */
+function glidePill(from) {
+  const side = document.querySelector('.sidebar'), on = side?.querySelector('.side-row.on');
+  if (!on) return;
+  const pill = document.createElement('span');
+  pill.className = 'side-pill';
+  pill.setAttribute('aria-hidden', 'true');
+  side.prepend(pill);
+  side.classList.add('has-pill');
+  const to = `translateY(${on.offsetTop}px)`;
+  pill.style.top = '0';
+  if (from && from !== to) {
+    pill.style.transition = 'none'; pill.style.transform = from; void pill.offsetWidth;
+    pill.style.transition = ''; pill.style.transform = to;
+  } else pill.style.transform = to;
 }
 /** Re-renders, keeping the page where it was scrolled to. */
 function refresh() { state.keepScroll = true; return render(); }
@@ -171,15 +211,38 @@ function windowControls() {
   return `<div class="winbar">${themeSwitch()}<div class="wc-group" role="group" aria-label="پنجره">${buttons}</div></div>`;
 }
 async function toggleTheme(button) {
-  const dark = document.documentElement.dataset.dark === '1';
+  const root = document.documentElement, dark = root.dataset.dark === '1';
   const flip = () => { state.settings.appearance = dark ? 1 : 2; applyTheme(state.todayMonth); for (const s of document.querySelectorAll('.sky')) { s.classList.toggle('night', !dark); s.setAttribute('aria-checked', !dark); } };
-  // no View Transition here: the system web views (WebView2, WebKit) can fail or crash on it
+  const save = () => invoke('set_settings', { value: state.settings });
+  // The new look opens as a circle from the switch. Not a View Transition (the system web views
+  // can crash on it): a copy of the page in the old colours lies on top with a growing hole, while
+  // the page itself, already in the new colours, shows only inside the circle.
+  const canWipe = button && !matchMedia('(prefers-reduced-motion: reduce)').matches && CSS.supports('mask-image', 'radial-gradient(circle, #000 1px, transparent 2px)') && !root.classList.contains('wiping');
+  if (!canWipe) { flip(); return save(); }
+  const r = button.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
+  const radius = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y)) + 2;
+  const ghost = document.body.cloneNode(true);
+  ghost.classList.add('theme-ghost');
+  ghost.setAttribute('aria-hidden', 'true');
+  ghost.setAttribute('style', root.getAttribute('style') || '');   // the old colours
+  root.style.setProperty('--wx', x + 'px'); root.style.setProperty('--wy', y + 'px'); root.style.setProperty('--wipe', '0px');
+  root.append(ghost);
+  // keep where things were scrolled to
+  const real = [document.body, ...document.body.querySelectorAll('*')], copy = [ghost, ...ghost.querySelectorAll('*')];
+  real.forEach((el, i) => { if (el.scrollTop && copy[i]) copy[i].scrollTop = el.scrollTop; });
+  root.classList.add('wiping');
   flip();
-  await invoke('set_settings', { value: state.settings });
+  const done = () => { ghost.remove(); root.classList.remove('wiping'); root.style.removeProperty('--wipe'); };
+  try {
+    const a = root.animate([{ '--wipe': '0px' }, { '--wipe': radius + 'px' }], { duration: 520, easing: 'cubic-bezier(.45, 0, .2, 1)' });
+    a.onfinish = done; a.oncancel = done;
+  } catch { done(); }
+  setTimeout(() => { if (ghost.isConnected) done(); }, 900);
+  return save();
 }
 
 function sidebar() {
-  const rows = [['search', 'جست‌وجو', 'search'], ['month', 'تقویم', 'calendar_rtl'], ['upcoming', 'پیش رو', 'calendar_week_start'],
+  const rows = [['search', 'جست‌وجو', 'search'], ['month', 'تقویم', 'calendar_rtl'], ['upcoming', 'پیش رو', 'calendar_week_start'], ['weather', 'آب‌وهوا', 'weather_sunny'],
     ['reminders', 'یادآور', 'alert'], ['notes', 'یادداشت', 'note'], ['tools', 'ابزار', 'toolbox']];
   return `<aside class="sidebar"><div class="brand" data-tauri-drag-region><img src="assets/app-icon.svg" width="26" height="26" alt="" data-tauri-drag-region><span class="heading" data-tauri-drag-region>روزپاد</span></div>
     ${rows.map(([id, name, ic]) => `<button class="side-row ${state.page === id ? 'on' : pages[id] ? '' : 'soon'}" data-page="${id}">${icon(ic, state.page === id)}${name}</button>`).join('')}
