@@ -953,3 +953,13 @@ html[data-dark="1"] .wx-hero-card { filter: brightness(.86) saturate(1.05); }
 .full .day.today .dots i, .full .day.today .dots i.holiday, .full .day.today .dots i.reminder { background: var(--on-accent); }
 .full .day.today .tile-top::after { content: "امروز"; order: 1; font-size: 10.5px; font-weight: 700; }
 .full .day.today .tile-top .alt { display: none; }
+
+/* ---------- no edge lines anywhere else either: notices, widgets, notes, fields, pills, tooltips ---------- */
+body.notice { background: var(--bg, var(--paper)); }
+html:not([data-strong="1"]) :is(.notice-card, .notice-card .tile, body.desk .widget, .note-card, .note-item, .note-acts, .search-well, .pill, .wc-group, #tip, .cd-edit .field, .swatch) { border-color: transparent; }
+html:not([data-strong="1"]) :is(input, select, textarea):not([type=checkbox]):not([type=radio]):not([type=range]) { border-color: transparent; background-color: var(--tint-1); }
+html:not([data-strong="1"]) :is(input, select, textarea):focus { border-color: transparent; box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 55%, transparent); outline: none; }
+.notice-card .tile { background: var(--tint-1); }
+/* hairlines between rows stay, but faint */
+html:not([data-strong="1"]) { --edge-soft: color-mix(in srgb, var(--ink) 8%, transparent); }
+html:not([data-strong="1"]) :is(.card.rows > .row, .card.rows > .item, .wx-day + .wx-day, .month-item, .item.hit, .up-kind + .up-kind, .editor-card .row, .age .rows > .row) { border-top-color: var(--edge-soft); }

@@ -97,7 +97,7 @@ function applyTheme(month) {
   root.dataset.strong = THEMES[theme]?.strong ? 1 : '';
   root.dataset.dark = dark ? 1 : '';
   // see-through windows (settings): the paper, the sidebar and the cards let the desktop show a little
-  const which = wide ? 2 : label === 'hover' ? 1 : label === 'board' ? 0 : -1;
+  const which = wide ? 2 : label === 'hover' || label === 'notice' ? 1 : label === 'board' ? 0 : -1;
   const alpha = [100, 85, 70, 55][which < 0 ? 0 : (state.settings?.opacity?.[which] || 0)];
   // the system's glass under the page follows the app's light or dark
   if (!desk && applyTheme.dark !== dark) { applyTheme.dark = dark; invoke('window_theme', { dark }).catch(() => {}); }
