@@ -3,7 +3,7 @@
 
 // ---------- pieces ----------
 function monthGrid(m) {
-  let h = `<div class="weekdays">${(wide ? WEEKDAYS : SHORT).map(w => `<span>${w}</span>`).join('')}</div><div class="grid">`;
+  let h = `<div class="weekdays">${(wide ? WEEKDAYS.map((w, i) => `<span><b class="wd-long">${w}</b><b class="wd-short">${SHORT[i]}</b></span>`) : SHORT.map(w => `<span>${w}</span>`)).join('')}</div><div class="grid">`;
   const offset = m.cells[0].column;
   for (let i = 0; i < offset; i++) h += `<div class="day blank"></div>`;
   for (const c of m.cells) {
@@ -157,7 +157,7 @@ pages.month = async function (main) {
         <button class="btn prominent" data-go="0">امروز</button>
         <button class="btn" data-go="1"><span style="flex:1">${unit} بعد</span>${icon('chevron_left')}</button></div>
       <div class="views">${viewSwitch()}</div>
-      ${body}${dayCard(d, w, p)}
+      <div class="board-cal">${body}</div>${dayCard(d, w, p)}
       <div class="nav3 quick"><button class="btn" data-open="reminders">یادآور تازه</button><button class="btn" data-open="notes">یادداشت تازه</button><button class="btn" data-open="search">جست‌وجو</button></div>`;
   }
 };

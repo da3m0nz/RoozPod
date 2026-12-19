@@ -237,3 +237,12 @@ body.full #scene .sc-cloud.big { opacity: .75; }
 
 /* a fixed layer escapes the body's round clip: cut it to the window's corners itself */
 #scene { clip-path: inset(0 round var(--win-radius, 0px)); }
+
+/* readability: text that sits on no card of its own (month title, week-day row, page titles)
+   gets a soft sheet of paper behind it in the large window, and a paper halo in the small ones */
+html.has-scene body.full #main { margin: 0 0 12px 12px; border-radius: 20px;
+  background: color-mix(in srgb, var(--paper) 58%, transparent); }
+html.has-scene body:not(.full) :is(.weekdays span, .nav3, .views, .month-head, .page-head, .heading, .sub) {
+  text-shadow: 0 0 2px var(--paper), 0 0 6px var(--paper), 0 0 12px color-mix(in srgb, var(--paper) 70%, transparent); }
+html.has-scene .board-cal { margin: 0 -8px; padding: 4px 8px 6px; border-radius: 16px;
+  background: color-mix(in srgb, var(--paper) 58%, transparent); }

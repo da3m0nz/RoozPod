@@ -1028,3 +1028,12 @@ html[data-os="win"] body, html[data-os="win"] body.full, html[data-os="win"] bod
 .theme-tile .theme-name { padding: 0 4px; font-weight: 600; }
 /* a theme with one look has no light/dark switch */
 html[data-only="1"] .sky { display: none; }
+
+/* week-day names: whole names while they fit, one letter when the column is too narrow for them */
+.weekdays { container-type: inline-size; }
+.weekdays span { white-space: nowrap; overflow: hidden; }
+.weekdays b { font-weight: inherit; }
+.weekdays .wd-short { display: none; }
+@container (max-width: 500px) { .weekdays .wd-long { display: none; } .weekdays .wd-short { display: inline; } }
+.full .grid { container-type: inline-size; }
+@container (max-width: 500px) { .full .day.today .tile-top::after { display: none; } }
