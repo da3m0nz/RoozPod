@@ -45,78 +45,38 @@ const SHORT = ['ش', 'ی', 'د', 'س', 'چ', 'پ', 'ج'];
 //   paper: the window, surface: cards and controls, sunk: the sidebar,
 //   edge: hairlines, ink/muted/faint: text, accent and on (text on the accent), red: holidays.
 const THEMES = [
-  { name: 'فصل', scene: 'season', note: 'رنگ و صحنه با فصل عوض می‌شود: شکوفه، نور، برگ و برف.',
+  { name: 'فصل', note: 'رنگ تأکید با فصل عوض می‌شود.',
     light: { paper: '#F2F1EC', surface: '#FFFFFF', sunk: '#E9E7E0', edge: '#D9D6CC', ink: '#1F1E1C', muted: '#6E6D66', faint: '#A8A59C', red: '#B04028' },
     dark: { paper: '#14140F', surface: '#1F1E1C', sunk: '#191915', edge: '#34322D', ink: '#EDE9E1', muted: '#A39D94', faint: '#6F6A63', red: '#EF8070' } },
-  { name: 'ساده', scene: 'simple', note: 'سفید و سیاه خالص با دو هالهٔ رنگی آرام.',
+  { name: 'ساده', note: 'سفید و سیاه خالص با یک قرمز تیره.',
     light: { paper: '#FFFFFF', surface: '#FFFFFF', sunk: '#F5F5F5', edge: '#E3E3E3', ink: '#111111', muted: '#666666', faint: '#A6A6A6', accent: '#A4161A', on: '#FFFFFF', red: '#A4161A' },
     dark: { paper: '#0B0B0B', surface: '#161616', sunk: '#111111', edge: '#2A2A2A', ink: '#F2F2F2', muted: '#9A9A9A', faint: '#616161', accent: '#F0625C', on: '#0B0B0B', red: '#F0625C' } },
-  { name: 'فیروزه', scene: 'tile', note: 'کاشی گره‌چینی ایرانی که برق لعابش آرام رد می‌شود.',
+  { name: 'فیروزه', note: 'لاجوردی و فیروزه‌ای کاشی ایرانی.',
     light: { paper: '#E3EEEE', surface: '#F6FBFA', sunk: '#D5E5E5', edge: '#BFD5D6', ink: '#122B33', muted: '#4B656C', faint: '#89A2A7', accent: '#1F4E8C', on: '#FFFFFF', red: '#B04028' },
     dark: { paper: '#0D1726', surface: '#142236', sunk: '#101C2E', edge: '#24364F', ink: '#E8EEF5', muted: '#93A3B8', faint: '#5D6E86', accent: '#4FC7C0', on: '#0D1726', red: '#F08A78' } },
-  { name: 'شب', scene: 'night', note: 'آسمان پرستاره، هلال ماه و گه‌گاه یک شهاب.',
+  { name: 'شب', note: 'سرمه‌ای عمیق با طلایی.',
     light: { paper: '#DFE4EF', surface: '#F4F6FB', sunk: '#D2D8E6', edge: '#BDC6D8', ink: '#141C2B', muted: '#535D72', faint: '#8F99AD', accent: '#7A5600', on: '#FFFFFF', red: '#B04028' },
     dark: { paper: '#0E1422', surface: '#161E30', sunk: '#121929', edge: '#273248', ink: '#EDF0F7', muted: '#97A1B6', faint: '#5D6880', accent: '#E0A23B', on: '#0E1422', red: '#F08A78' } },
-  { name: 'باغ', scene: 'garden', note: 'باغ ایرانی با سروهای تاب‌خوران؛ شب‌ها کرم شب‌تاب.',
+  { name: 'باغ', note: 'سبز آرام روی کاغذ مریم‌گلی.',
     light: { paper: '#DFEAD9', surface: '#F5F9F1', sunk: '#D1DFC9', edge: '#BACDB0', ink: '#18241A', muted: '#516355', faint: '#8EA090', accent: '#2F6B40', on: '#FFFFFF', red: '#B04028' },
     dark: { paper: '#121814', surface: '#1A221C', sunk: '#161D18', edge: '#2C382F', ink: '#E6EEE7', muted: '#98A79B', faint: '#5F6D62', accent: '#7CC48F', on: '#121814', red: '#EF8070' } },
-  { name: 'YoRHa', scene: 'yorha', note: 'خاکی و تیز، با خط اسکن و حلقهٔ چرخان.', sharp: true,
+  { name: 'YoRHa', note: 'خاکی و قهوه‌ای، با گوشه‌های تیز.', sharp: true,
     light: { paper: '#DAD4BB', surface: '#E4DFCA', sunk: '#D1CAAE', edge: '#BDB59A', ink: '#3E3B33', muted: '#6B6656', faint: '#9C957E', accent: '#4E4B42', on: '#E4DFCA', red: '#9C3A26' },
     dark: { paper: '#25241F', surface: '#302E28', sunk: '#2A2924', edge: '#47443A', ink: '#D9D3BA', muted: '#A39C83', faint: '#6E6956', accent: '#CFC7A6', on: '#25241F', red: '#E08A6E' } },
-  { name: 'غروب', scene: 'dusk', note: 'خورشید هلویی، ابرهای گذرا و پرنده‌ها.',
+  { name: 'غروب', note: 'هلویی، سرخابی و بنفش.',
     light: { paper: '#F8E2D9', surface: '#FFF5F1', sunk: '#F0D3C7', edge: '#E4BFB1', ink: '#2A1521', muted: '#735A65', faint: '#AE949E', accent: '#A82A63', on: '#FFFFFF', red: '#A83A22' },
     dark: { paper: '#170F22', surface: '#21162F', sunk: '#1C1328', edge: '#382848', ink: '#F4E9F2', muted: '#B09BB5', faint: '#6F5D78', accent: '#FF6FA8', on: '#170F22', red: '#FF8A78' } },
-  { name: 'کنتراست بالا', scene: 'none', note: 'بیشترین خوانایی، بی‌حرکت.', strong: true,
+  { name: 'کنتراست بالا', note: 'بیشترین خوانایی.', strong: true,
     light: { paper: '#FFFFFF', surface: '#FFFFFF', sunk: '#FFFFFF', edge: '#000000', ink: '#000000', muted: '#1A1A1A', faint: '#4D4D4D', accent: '#0037B3', on: '#FFFFFF', red: '#B00000' },
     dark: { paper: '#000000', surface: '#000000', sunk: '#000000', edge: '#FFFFFF', ink: '#FFFFFF', muted: '#E6E6E6', faint: '#B3B3B3', accent: '#FFD400', on: '#000000', red: '#FF7A7A' } },
-  // RoozPod 2.1: themes with a scene of their own. «dark» or «light» alone: the theme has one look.
-  { name: 'یلدا', scene: 'yalda', note: 'دانه‌های انار و شمعی که در بلندترین شب می‌لرزد.', only: 'dark',
-    dark: { paper: '#1C0E12', surface: '#2A161C', sunk: '#231217', edge: '#43252D', ink: '#F6E7E1', muted: '#C2A29A', faint: '#7E625C', accent: '#E0384F', on: '#FFFFFF', red: '#FF8A78' } },
-  { name: 'باران', scene: 'rain', note: 'قطره‌های مورب باران و دایره‌های آب.',
-    light: { paper: '#DCE3EA', surface: '#F3F6F9', sunk: '#CFD8E1', edge: '#BAC6D2', ink: '#17212B', muted: '#55636F', faint: '#93A0AC', accent: '#2D5D8A', on: '#FFFFFF', red: '#B04028' },
-    dark: { paper: '#11171E', surface: '#1A222B', sunk: '#151C24', edge: '#2A3542', ink: '#E6EDF4', muted: '#97A5B3', faint: '#5D6B79', accent: '#7FB2E5', on: '#11171E', red: '#F08A78' } },
-  { name: 'دریا', scene: 'sea', note: 'موج‌های لایه‌لایه، مرغ دریایی و ماهی کوچک.',
-    light: { paper: '#E2EEF5', surface: '#F6FBFD', sunk: '#D3E4EE', edge: '#BCD3E1', ink: '#0F2433', muted: '#4B6475', faint: '#8AA2B2', accent: '#0E6BA8', on: '#FFFFFF', red: '#B04028' },
-    dark: { paper: '#0B1A26', surface: '#122533', sunk: '#0F202D', edge: '#1F3A4E', ink: '#E4F0F7', muted: '#93AFC2', faint: '#58758A', accent: '#4FB3E8', on: '#0B1A26', red: '#F08A78' } },
-  { name: 'هالووین', scene: 'halloween', note: 'ماه کامل، خفاش‌ها، روح سرگردان و کدوهای روشن.', only: 'dark',
-    dark: { paper: '#140C08', surface: '#21140D', sunk: '#1A100A', edge: '#3A2618', ink: '#FBEBDD', muted: '#C7A58C', faint: '#7E6352', accent: '#FF7A1A', on: '#140C08', red: '#FF8A78' } },
-  { name: 'کریسمس', scene: 'christmas', note: 'برف، ریسه‌های چراغ و درخت‌های کاج.', only: 'dark',
-    dark: { paper: '#0E1A14', surface: '#16261D', sunk: '#122019', edge: '#25392D', ink: '#F5F1E6', muted: '#B4BFAF', faint: '#6D7C70', accent: '#E0393E', on: '#FFFFFF', red: '#FF8A78' } },
-  { name: 'نوروز', scene: 'nowruz', note: 'سبزه، ماهی قرمز، تخم‌مرغ رنگی و شکوفه.',
-    light: { paper: '#EEF5E2', surface: '#FAFDF5', sunk: '#E1EBD0', edge: '#CCDAB4', ink: '#1D2A14', muted: '#5B6A4C', faint: '#9AA88A', accent: '#3E8E3A', on: '#FFFFFF', red: '#B04028' },
-    dark: { paper: '#131A10', surface: '#1C2518', sunk: '#172013', edge: '#2C3A26', ink: '#EAF2E2', muted: '#A2B396', faint: '#62725A', accent: '#8ED17E', on: '#131A10', red: '#F08A78' } },
-  { name: 'ونگوگ', scene: 'vangogh', note: 'آسمان پرچرخش و ستاره‌های پرنور شب پرستاره.', only: 'dark',
-    dark: { paper: '#0F1B3D', surface: '#172552', sunk: '#132048', edge: '#2A3C74', ink: '#F4EFD8', muted: '#B7B9C9', faint: '#6F7699', accent: '#F2C14E', on: '#0F1B3D', red: '#FF9A7A' } },
-  { name: 'سایبرپانک', scene: 'cyber', note: 'شبکهٔ نئون، بارانِ نشانه‌ها و پرش‌های تصویر.', only: 'dark',
-    dark: { paper: '#0B0716', surface: '#150E26', sunk: '#100A1E', edge: '#2B1E48', ink: '#F2ECFF', muted: '#A99BC9', faint: '#685A8A', accent: '#FF2E88', on: '#0B0716', red: '#FF6B6B' } },
-  { name: 'کهکشان', scene: 'space', note: 'میدان ستاره‌ها، پرش به ابرفضا و سیاره‌ای حلقه‌دار.', only: 'dark',
-    dark: { paper: '#05070F', surface: '#0E1222', sunk: '#0A0D1A', edge: '#1E2540', ink: '#E9EDFF', muted: '#9AA3C7', faint: '#5A6288', accent: '#FFD54A', on: '#05070F', red: '#FF8A78' } },
-  { name: 'نئون ۸۶', scene: 'neon', note: 'غروب نئونی دهه ۸۰، نخل‌ها و جادهٔ شبکه‌ای.', only: 'dark',
-    dark: { paper: '#1A0B2E', surface: '#26123F', sunk: '#200F37', edge: '#3E2160', ink: '#FFEFFB', muted: '#C9A7D9', faint: '#7E5E95', accent: '#FF4FA3', on: '#1A0B2E', red: '#FF8A78' } },
-  { name: 'برف', scene: 'snow', note: 'برفی که آرام می‌بارد و روی زمین می‌نشیند.',
-    light: { paper: '#EEF3F8', surface: '#FFFFFF', sunk: '#E2EAF2', edge: '#CDD9E5', ink: '#142030', muted: '#556578', faint: '#94A3B4', accent: '#2F6FB0', on: '#FFFFFF', red: '#B04028' },
-    dark: { paper: '#0F1722', surface: '#18222F', sunk: '#131C28', edge: '#26364A', ink: '#E8F0F8', muted: '#97A8BC', faint: '#5E6F84', accent: '#8CC4F2', on: '#0F1722', red: '#F08A78' } },
-  { name: 'دشت', scene: 'meadow', note: 'دشتی نقاشی‌شده: ابرهای پف‌دار، باد و علف.',
-    light: { paper: '#EEF4E6', surface: '#FBFDF7', sunk: '#E1EBD6', edge: '#CCD9BD', ink: '#1F2A1C', muted: '#5C6A55', faint: '#9AA694', accent: '#3F7FB8', on: '#FFFFFF', red: '#B04028' },
-    dark: { paper: '#111A1F', surface: '#1A252C', sunk: '#152026', edge: '#283842', ink: '#E7F0EE', muted: '#9AAEAA', faint: '#5E716D', accent: '#7FC4E8', on: '#111A1F', red: '#F08A78' } },
-  { name: 'توکیو', scene: 'tokyo', note: 'شهر شب‌هنگام زیر باران، پنجره‌های روشن و تابلوی نئون.', only: 'dark',
-    dark: { paper: '#0D0F1A', surface: '#161A2B', sunk: '#111424', edge: '#262C45', ink: '#F0F2FA', muted: '#A0A6C0', faint: '#61678A', accent: '#FF5C7A', on: '#0D0F1A', red: '#FF8A78' } },
-  { name: 'شکوفه', scene: 'blossom', note: 'شاخهٔ پرشکوفه و گلبرگ‌هایی که در باد می‌ریزند.',
-    light: { paper: '#F8EDEF', surface: '#FFF8F9', sunk: '#F1E0E4', edge: '#E6CBD2', ink: '#2B1A20', muted: '#7A6068', faint: '#B39AA2', accent: '#C2456E', on: '#FFFFFF', red: '#B04028' },
-    dark: { paper: '#1E1418', surface: '#2A1D22', sunk: '#24181D', edge: '#3D2B32', ink: '#F6E8EC', muted: '#BFA2AB', faint: '#77606A', accent: '#F28DB0', on: '#1E1418', red: '#FF8A78' } },
 ];
-/** The order of the themes in the settings: calm first, then nature, the sky, Iranian, festive,
- *  the city at night, and YoRHa last (its name is English). The numbers stay as saved. */
-const THEME_ORDER = [0, 1, 21, 4, 19, 13, 10, 9, 18, 6, 3, 14, 2, 8, 12, 11, 20, 17, 15, 16, 7, 5];
 // «فصل»: spring green, summer gold, autumn coral, winter blue.
 const SEASON_ACCENT = { light: ['#3D7F55', '#886000', '#B04F2E', '#3F6EA6'], dark: ['#86CF9F', '#E7BB5A', '#E0896A', '#93B9EC'] };
 const NOTE_COLOURS = { light: ['#FBE9A6', '#F8CDD6', '#CFE0F6', '#D3ECC9'], dark: ['#584A1F', '#5A2F3B', '#263B57', '#2E4A2C'] };
 
 /** The colours of a theme for a season (0 spring … 3 winter), light or dark. */
 function palette(theme, season, dark) {
-  const t = THEMES[theme] || THEMES[0];
-  if (t.only) dark = t.only === 'dark';
-  const mode = dark ? 'dark' : 'light';
+  const t = THEMES[theme] || THEMES[0], mode = dark ? 'dark' : 'light';
   const p = { ...t[mode] };
   if (!p.accent) { p.accent = SEASON_ACCENT[mode][season]; p.on = dark ? t.dark.paper : '#FFFFFF'; }
   // the chosen part of a segmented control stands out from the well it sits in
@@ -127,11 +87,9 @@ function palette(theme, season, dark) {
 }
 const darkQuery = matchMedia('(prefers-color-scheme: dark)');
 function applyTheme(month) {
-  const a = state.settings?.appearance || 0, theme = THEMES[state.settings?.theme] ? state.settings.theme : 0;
-  const t = THEMES[theme], season = Math.floor((month - 1) / 3) & 3;
-  // a theme with one look (a night theme, say) keeps it whatever the light/dark setting says
-  const dark = t.only ? t.only === 'dark' : a === 2 || (a === 0 && darkQuery.matches);
-  const p = palette(theme, season, dark);
+  const a = state.settings?.appearance || 0, theme = state.settings?.theme || 0;
+  const dark = a === 2 || (a === 0 && darkQuery.matches);
+  const p = palette(theme, Math.floor((month - 1) / 3) & 3, dark);
   const root = document.documentElement;
   for (const [k, v] of Object.entries(p)) root.style.setProperty('--' + k, v);
   root.style.colorScheme = dark ? 'dark' : 'light';
@@ -148,16 +106,6 @@ function applyTheme(month) {
   root.style.setProperty('--bg', see(p.paper, alpha));
   root.style.setProperty('--sidebar', see(p.sunk, alpha));
   root.style.setProperty('--card', see(p.surface, Math.round(alpha + (100 - alpha) / 2)));
-  root.dataset.only = t.only ? 1 : '';
-  // the theme's moving scene behind the page (not on desktop widgets or the tray menu)
-  const scene = desk || label === 'menu' ? 'none' : t.scene || 'none';
-  mountScene(scene, dark, season);
-  if (scene !== 'none') {
-    // the scene shows through the side bar and the cards, a little
-    root.style.setProperty('--sidebar', see(p.sunk, Math.min(alpha, 72)));
-    root.style.setProperty('--card', see(p.surface, Math.min(alpha, 80)));
-  }
-  root.classList.toggle('still', state.settings?.theme_motion === false || applyTheme.hidden === true);
   // the arrow of the drop-down lists, in the theme's muted colour
   const chevron = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20"><path fill="${p.muted}" d="M15.85 7.65a.5.5 0 0 1 0 .7l-5.46 5.49a.55.55 0 0 1-.78 0L4.15 8.35a.5.5 0 0 1 .7-.7L10 12.81l5.15-5.16a.5.5 0 0 1 .7 0Z"/></svg>`;
   root.style.setProperty('--chevron', `url("data:image/svg+xml,${encodeURIComponent(chevron)}")`);

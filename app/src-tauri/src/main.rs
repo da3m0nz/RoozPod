@@ -634,7 +634,7 @@ fn rest_on_icon(app: &AppHandle) {
 
 fn hide_hover(app: &AppHandle) {
     app.state::<State>().hover.lock().unwrap().0 = false;
-    if let Some(w) = app.get_webview_window("hover") { let _ = w.hide(); let _ = app.emit_to("hover", "hover-hide", ()); }
+    if let Some(w) = app.get_webview_window("hover") { let _ = w.hide(); }
 }
 
 /// The hover card has drawn itself: show it at its height, if the pointer is still on the icon,

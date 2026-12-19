@@ -513,12 +513,12 @@ button.item.hit:hover { background: var(--hover-cell); }
 .theme-tile:hover { background: var(--hover-cell); }
 .theme-tile.on { border-color: var(--accent); background: var(--tint-soft); }
 .swatch { display: block; position: relative; height: 64px; border-radius: 10px; border: 1px solid; overflow: hidden; }
-.swatch.sharp, .swatch.sharp > i { border-radius: 1px; }
-.swatch:not(.live) i { position: absolute; inset: 10px 10px 18px 28px; border-radius: 6px; border: 1px solid; display: flex; flex-direction: column; gap: 5px; padding: 8px; }
-.swatch:not(.live) b { display: block; height: 4px; border-radius: 2px; width: 70%; }
-.swatch:not(.live) b + b { width: 45%; }
-.swatch:not(.live) em { position: absolute; bottom: 6px; width: 16px; height: 6px; border-radius: 3px; }
-.swatch:not(.live) em:first-of-type { right: 10px; } .swatch:not(.live) em:last-of-type { right: 30px; }
+.swatch.sharp, .swatch.sharp i { border-radius: 1px; }
+.swatch i { position: absolute; inset: 10px 10px 18px 28px; border-radius: 6px; border: 1px solid; display: flex; flex-direction: column; gap: 5px; padding: 8px; }
+.swatch b { display: block; height: 4px; border-radius: 2px; width: 70%; }
+.swatch b + b { width: 45%; }
+.swatch em { position: absolute; bottom: 6px; width: 16px; height: 6px; border-radius: 3px; }
+.swatch em:first-of-type { right: 10px; } .swatch em:last-of-type { right: 30px; }
 .theme-name { display: flex; align-items: center; gap: 4px; font-size: var(--footnote); }
 .theme-name .icon { width: 16px; height: 16px; color: var(--accent); }
 
@@ -1010,24 +1010,6 @@ html[data-os="win"] body, html[data-os="win"] body.full, html[data-os="win"] bod
 .wx-add-box .search-well { margin: 0; height: 40px; padding: 0 12px; border-radius: 14px; }
 .wx-add-row { min-width: 0; }
 .wx-add-row > :first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-
-/* theme tiles: a live preview of the scene behind a small card */
-.theme-grid { grid-template-columns: repeat(auto-fill, minmax(128px, 1fr)); gap: 12px; }
-.board .theme-grid { grid-template-columns: repeat(2, 1fr); gap: 8px; }
-.theme-tile { border: 0; padding: 0; gap: 7px; background: none !important; }
-.theme-tile .swatch.live { height: 92px; border: 0; border-radius: 14px; box-shadow: 0 0 0 1px color-mix(in srgb, var(--ink) 8%, transparent); transition: transform .15s ease-out, box-shadow .15s; }
-.board .theme-tile .swatch.live { height: 84px; }
-.theme-tile:hover .swatch.live { transform: translateY(-2px); }
-.theme-tile.on .swatch.live { box-shadow: 0 0 0 2.5px var(--accent); }
-.theme-tile:focus-visible { outline: none; } .theme-tile:focus-visible .swatch.live { box-shadow: 0 0 0 2.5px var(--accent); }
-.swatch.live.sharp { border-radius: 2px; }
-.swatch.live .mini-card { position: absolute; right: 10px; bottom: 10px; width: 46%; height: 34%; border-radius: 8px; display: flex; flex-direction: column; justify-content: center; gap: 4px; padding: 0 8px; z-index: 1; }
-.swatch.live.sharp .mini-card { border-radius: 1px; }
-.swatch.live .mini-card b { display: block; height: 3.5px; border-radius: 2px; width: 75%; } .swatch.live .mini-card b + b { width: 50%; }
-.swatch.live .mini-card em { position: absolute; left: 8px; top: 50%; width: 12px; height: 12px; margin-top: -6px; border-radius: 4px; }
-.theme-tile .theme-name { padding: 0 4px; font-weight: 600; }
-/* a theme with one look has no light/dark switch */
-html[data-only="1"] .sky { display: none; }
 
 /* week-day names: whole names while they fit, one letter when the column is too narrow for them */
 .weekdays { container-type: inline-size; }
