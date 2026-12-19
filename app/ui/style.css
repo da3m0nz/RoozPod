@@ -946,7 +946,7 @@ html[data-dark="1"] .wx-hero-card { filter: brightness(.86) saturate(1.05); }
 .full .day:hover { background: color-mix(in srgb, var(--ink) 7%, var(--card)); }
 .full .day.selected { background: var(--tint-soft); box-shadow: none; }
 .full .day.selected .n { color: var(--accent); }
-.full .day.today, .full .day.today:hover, .full .day.today.selected { background: var(--accent); color: var(--on-accent); box-shadow: 0 6px 16px color-mix(in srgb, var(--accent) 35%, transparent); }
+.full .day.today, .full .day.today:hover, .full .day.today.selected { background: var(--accent); color: var(--on-accent); box-shadow: none; }
 .full .day.today .n, .full .day.today:hover .n, .full .day.today.selected .n { background: none; color: var(--on-accent); font-weight: 800; border-radius: 0; }
 .full .day.today .alt { color: color-mix(in srgb, var(--on-accent) 78%, transparent); }
 .full .day.today .dots i, .full .day.today .dots i.holiday, .full .day.today .dots i.reminder { background: var(--on-accent); }
