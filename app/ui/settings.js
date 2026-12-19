@@ -21,6 +21,8 @@ const sw = (key, label, on, enabled = true) => `<label class="row switch-row ${e
   <input type="checkbox" class="switch" data-s="${key}" ${on ? 'checked' : ''} ${enabled ? '' : 'disabled'}></label>`;
 const navRow = (key, label, value) => `<button class="row nav" data-s="${key}"><span class="grow-label">${label}</span>
   <span class="muted">${esc(value)}</span>${icon('chevron_left')}</button>`;
+/** Seconds in Persian digits, with the Persian decimal sign: ۰٫۵ */
+const secs = (v) => fa(String(v).replace('.', '٫'));
 const bit = (mask, i) => (mask >> i & 1) === 1;
 
 /** See-through windows: only on the Mac, where the system's glass shows the desktop. Windows
@@ -63,8 +65,8 @@ const prefs = {
       ${glassRows(s)}
       <h2 class="section">کارت شناور</h2>
       <div class="card rows"><div class="row range-row"><span class="nowrap">نمایش پس از</span>
-        <input type="range" min="1" max="10" step="1" value="${s.hover_delay || 1}" data-s="hover_delay" aria-label="ثانیه‌های ماندن موس روی آیکون" style="--at:${((s.hover_delay || 1) - 1) / 9 * 100}%">
-        <b class="range-value" id="hover-delay">${fa(s.hover_delay || 1)} ثانیه</b></div></div>
+        <input type="range" min="0.5" max="10" step="0.5" value="${s.hover_delay || 1}" data-s="hover_delay" aria-label="ثانیه‌های ماندن موس روی آیکون" style="--at:${((s.hover_delay || 1) - 0.5) / 9.5 * 100}%">
+        <b class="range-value" id="hover-delay">${secs(s.hover_delay || 1)} ثانیه</b></div></div>
       <p class="caption">مدتی که موس باید روی آیکون روزپاد در ${info.mac ? 'نوار منو' : 'نوار وظیفه'} بماند تا کارت امروز نمایش داده شود.</p>
       ${info.mac ? `<h2 class="section">نوار منو</h2>
       <div class="card rows"><div class="row"><span>کنار تاریخ</span>${segmented('bar_extra', [[0, 'هیچ'], [1, 'ساعت دوم'], [2, 'اذان بعدی']], s.bar_extra || 0)}</div></div>` : ''}
@@ -233,8 +235,8 @@ pages.settings = async function (main) {
   main.oninput = e => {
     if (e.target.dataset.s !== 'hover_delay') return;
     const v = Number(e.target.value);
-    e.target.style.setProperty('--at', (v - 1) / 9 * 100 + '%');
-    main.querySelector('#hover-delay').textContent = `${fa(v)} ثانیه`;
+    e.target.style.setProperty('--at', (v - 0.5) / 9.5 * 100 + '%');
+    main.querySelector('#hover-delay').textContent = `${secs(v)} ثانیه`;
   };
   main.onchange = async e => {
     const k = e.target.dataset.s;

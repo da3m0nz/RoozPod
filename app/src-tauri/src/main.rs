@@ -608,7 +608,7 @@ fn pointer_on_icon(app: &AppHandle) -> bool {
 }
 
 /// The pointer rests on the tray icon: after a moment the card with today's summary shows,
-/// unless a window of RoozPod is already open. Every movement on the icon starts the wait again.
+/// unless the small window or the menu is open. Every movement on the icon starts the wait again.
 fn rest_on_icon(app: &AppHandle) {
     if app.get_webview_window("hover").is_some_and(|w| w.is_visible().unwrap_or(false)) { return; }
     let gen = {
@@ -620,13 +620,14 @@ fn rest_on_icon(app: &AppHandle) {
     };
     let app = app.clone();
     std::thread::spawn(move || {
-        // how long, as the settings say (1 to 10 seconds)
-        let delay = app.state::<State>().settings.lock().unwrap().hover_delay.clamp(1, 10) as u64;
-        std::thread::sleep(std::time::Duration::from_millis(delay * 1000));
+        // how long, as the settings say (half a second to ten)
+        let delay = app.state::<State>().settings.lock().unwrap().hover_delay.clamp(0.5, 10.0);
+        std::thread::sleep(std::time::Duration::from_millis((delay * 1000.0) as u64));
         let h = *app.state::<State>().hover.lock().unwrap();
         if !h.0 || h.1 != gen { return; }
         if !pointer_on_icon(&app) { app.state::<State>().hover.lock().unwrap().0 = false; return; }
-        let open = ["board", "full", "menu"].iter().any(|l| app.get_webview_window(l).is_some_and(|w| w.is_visible().unwrap_or(false)));
+        // the large window may be open: the card still shows over it
+        let open = ["board", "menu"].iter().any(|l| app.get_webview_window(l).is_some_and(|w| w.is_visible().unwrap_or(false)));
         if !open { let _ = app.emit_to("hover", "hover-show", ()); }
     });
 }

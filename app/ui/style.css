@@ -1001,3 +1001,12 @@ html[data-os="win"] body, html[data-os="win"] body.full, html[data-os="win"] bod
 #sbar.on { opacity: 1; pointer-events: auto; transition: opacity .12s ease, width .15s ease, background-color .15s ease; }
 #sbar:hover, #sbar.drag { width: 10px; background: color-mix(in srgb, var(--ink) 52%, transparent); }
 @media (prefers-reduced-motion: reduce) { #sbar { transition: none; } }
+
+/* Search wells: the field inside is bare (no box or ring of its own), the well shows the focus.
+   The add-city box fits its column instead of pushing it out of the window. */
+.search-well input, .search-well input:focus { border: 0 !important; background: none !important; box-shadow: none !important; outline: none !important; padding: 0; width: 100%; min-width: 0; }
+.search-well:focus-within { box-shadow: 0 0 0 2px var(--accent); }
+.wx-cities, .wx-add-box, .wx-add-box .search-well { min-width: 0; }
+.wx-add-box .search-well { margin: 0; height: 40px; padding: 0 12px; border-radius: 14px; }
+.wx-add-row { min-width: 0; }
+.wx-add-row > :first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
