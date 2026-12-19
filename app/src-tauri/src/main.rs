@@ -316,18 +316,10 @@ fn glass(w: &WebviewWindow, label: &str) {
     {
         use tauri::window::{Effect, EffectsBuilder};
         let _ = w.set_effects(EffectsBuilder::new().effect(Effect::Acrylic).build());
-        if let Ok(h) = w.hwnd() {
-            use windows_sys::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_BORDER_COLOR, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND};
-            let hwnd = h.0 as windows_sys::Win32::Foundation::HWND;
-            // Windows' own round corners. Cutting the window to a rounder shape (SetWindowRgn)
-            // switches the glass off and paints the invisible resize edge white, so don't.
-            let corners: i32 = DWMWCP_ROUND;
-            let none: u32 = 0xFFFF_FFFE;   // DWMWA_COLOR_NONE: no edge line
-            unsafe {
-                DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE as u32, &corners as *const i32 as _, 4);
-                DwmSetWindowAttribute(hwnd, DWMWA_BORDER_COLOR as u32, &none as *const u32 as _, 4);
-            }
-        }
+        edge(w);
+        // Windows puts its own edge line back when the light or dark look changes
+        let w2 = w.clone();
+        w.on_window_event(move |e| if matches!(e, tauri::WindowEvent::ThemeChanged(_) | tauri::WindowEvent::Focused(_) | tauri::WindowEvent::Resized(_)) { edge(&w2); });
     }
     #[cfg(target_os = "macos")]
     {
@@ -335,6 +327,20 @@ fn glass(w: &WebviewWindow, label: &str) {
         let fx = EffectsBuilder::new().effect(if label == "full" { Effect::UnderWindowBackground } else { Effect::Popover })
             .state(EffectState::Active).radius(corner_radius(label)).build();
         let _ = w.set_effects(fx);
+    }
+}
+
+/// Windows 11: its own round corners and no edge line around the window.
+#[cfg(windows)]
+fn edge(w: &WebviewWindow) {
+    use windows_sys::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_BORDER_COLOR, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND};
+    let Ok(h) = w.hwnd() else { return };
+    let hwnd = h.0 as windows_sys::Win32::Foundation::HWND;
+    let corners: i32 = DWMWCP_ROUND;
+    let none: u32 = 0xFFFF_FFFE;   // DWMWA_COLOR_NONE
+    unsafe {
+        DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE as u32, &corners as *const i32 as _, 4);
+        DwmSetWindowAttribute(hwnd, DWMWA_BORDER_COLOR as u32, &none as *const u32 as _, 4);
     }
 }
 
@@ -352,7 +358,11 @@ fn window_theme(app: AppHandle, dark: bool) {
     let v = if dark { 2 } else { 1 };
     if LAST.swap(v, std::sync::atomic::Ordering::Relaxed) == v { return; }
     let theme = Some(if dark { tauri::Theme::Dark } else { tauri::Theme::Light });
-    for w in app.webview_windows().values() { let _ = w.set_theme(theme); }
+    for w in app.webview_windows().values() {
+        let _ = w.set_theme(theme);
+        #[cfg(windows)]
+        edge(w);
+    }
 }
 
 fn hide(app: &AppHandle, label: &str) {

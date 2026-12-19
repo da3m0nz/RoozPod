@@ -991,3 +991,11 @@ html:is([data-os="win"], [data-os="mac"]) body.board:not(.hover) { overflow-y: a
 
 /* Windows rounds its windows by 8 px itself (a rounder cut turns the glass off), so the page matches it */
 html[data-os="win"] body, html[data-os="win"] body.full, html[data-os="win"] body.menu { --win-radius: 8px; }
+
+/* The small window's scroll bar sits on its edge, where it read as a frame: hidden until the
+   pointer is over the window, thin, and kept off the edge */
+body.board:not(.hover)::-webkit-scrollbar { width: 10px; background: transparent; }
+body.board:not(.hover)::-webkit-scrollbar-track { background: transparent; }
+body.board:not(.hover)::-webkit-scrollbar-thumb { background-color: transparent; border: 3px solid transparent; background-clip: padding-box; border-radius: 5px; min-height: 40px; }
+body.board:not(.hover):hover::-webkit-scrollbar-thumb { background-color: var(--tint-2); }
+body.board:not(.hover)::-webkit-scrollbar-thumb:hover { background-color: color-mix(in srgb, var(--ink) 22%, transparent); }
