@@ -234,3 +234,6 @@ html.still .scene *, html.still .scene *::before, html.still .scene *::after { a
 .sc-vangogh .sc-swirl { opacity: .45; }
 body.full .sc-vangogh .sc-swirl { opacity: .3; }
 body.full #scene .sc-cloud.big { opacity: .75; }
+
+/* a fixed layer escapes the body's round clip: cut it to the window's corners itself */
+#scene { clip-path: inset(0 round var(--win-radius, 0px)); }
