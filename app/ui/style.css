@@ -39,8 +39,6 @@ html, body { margin: 0; height: 100%; overflow: hidden; }
 html { background: transparent; }
 body { background: var(--bg, var(--paper)); }
 body.board:not(.hover) { overflow-y: auto; overscroll-behavior: contain; }
-body.board:not(.hover)::-webkit-scrollbar { width: 6px; }
-body.board:not(.hover)::-webkit-scrollbar-thumb { background: var(--edge); border-radius: 3px; }
 body.hover { height: auto; }
 button { font: inherit; color: inherit; border: 0; background: none; padding: 0; cursor: default; }
 button:focus-visible, [tabindex]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
@@ -702,8 +700,9 @@ html[data-strong="1"] #tip { background: var(--surface); border-color: var(--edg
 .sky .cloud::before { content: ""; position: absolute; bottom: 2px; left: 4px; width: 8px; height: 8px; border-radius: 50% !important; background: inherit; }
 .sky.night .cloud { opacity: 0; transform: translateY(10px); }
 .sky .stars i { position: absolute; width: 2px; height: 2px; border-radius: 50% !important; background: #fff; opacity: 0; transform: scale(0); transition: opacity .3s, transform .3s; }
-.sky .stars i:nth-child(1) { top: 6px; left: 30px; } .sky .stars i:nth-child(2) { top: 15px; left: 36px; width: 1.5px; height: 1.5px; }
-.sky .stars i:nth-child(3) { top: 8px; left: 42px; width: 1.5px; height: 1.5px; } .sky .stars i:nth-child(4) { top: 18px; left: 26px; }
+/* the moon rests on the right at night, so the stars shine on the left */
+.sky .stars i:nth-child(1) { top: 6px; left: 8px; } .sky .stars i:nth-child(2) { top: 15px; left: 14px; width: 1.5px; height: 1.5px; }
+.sky .stars i:nth-child(3) { top: 8px; left: 19px; width: 1.5px; height: 1.5px; } .sky .stars i:nth-child(4) { top: 18px; left: 6px; }
 .sky.night .stars i { opacity: 1; transform: scale(1); }
 .sky.night .stars i:nth-child(2) { transition-delay: .1s; } .sky.night .stars i:nth-child(3) { transition-delay: .2s; } .sky.night .stars i:nth-child(4) { transition-delay: .3s; }
 @media (prefers-reduced-motion: reduce) { .sky, .sky *, .sky::before { transition: none !important; } }
@@ -992,10 +991,13 @@ html:is([data-os="win"], [data-os="mac"]) body.board:not(.hover) { overflow-y: a
 /* Windows rounds its windows by 8 px itself (a rounder cut turns the glass off), so the page matches it */
 html[data-os="win"] body, html[data-os="win"] body.full, html[data-os="win"] body.menu { --win-radius: 8px; }
 
-/* The small window's scroll bar sits on its edge, where it read as a frame: hidden until the
-   pointer is over the window, thin, and kept off the edge */
-body.board:not(.hover)::-webkit-scrollbar { width: 10px; background: transparent; }
-body.board:not(.hover)::-webkit-scrollbar-track { background: transparent; }
-body.board:not(.hover)::-webkit-scrollbar-thumb { background-color: transparent; border: 3px solid transparent; background-clip: padding-box; border-radius: 5px; min-height: 40px; }
-body.board:not(.hover):hover::-webkit-scrollbar-thumb { background-color: var(--tint-2); }
-body.board:not(.hover)::-webkit-scrollbar-thumb:hover { background-color: color-mix(in srgb, var(--ink) 22%, transparent); }
+
+/* Scroll bars as on the Mac: the system's bars are hidden everywhere and scrollbar.js draws a
+   thin pill over the content while it scrolls, wider and darker under the pointer */
+* { scrollbar-width: none; }
+::-webkit-scrollbar { display: none; }
+#sbar { position: fixed; z-index: 2147483000; width: 7px; border-radius: 99px !important; background: color-mix(in srgb, var(--ink) 38%, transparent);
+  opacity: 0; pointer-events: none; transition: opacity .35s ease, width .15s ease, background-color .15s ease; }
+#sbar.on { opacity: 1; pointer-events: auto; transition: opacity .12s ease, width .15s ease, background-color .15s ease; }
+#sbar:hover, #sbar.drag { width: 10px; background: color-mix(in srgb, var(--ink) 52%, transparent); }
+@media (prefers-reduced-motion: reduce) { #sbar { transition: none; } }

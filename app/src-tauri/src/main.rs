@@ -258,7 +258,7 @@ fn window(app: &AppHandle, label: &str) -> WebviewWindow {
         .always_on_top(!full)
         .focused(!hover)
         .transparent(true)   // the paper is drawn by the page, see-through as the settings say
-        .shadow(!menu && !test_edge("noshadow") && !test_edge("both"));   // the menu draws its own rounded edge
+        .shadow(!menu && !cfg!(windows));   // on Windows the shadow's frame brings a grey edge line that won't go away
     let b = if full {
         b.inner_size(size.0.max(960.0), size.1.max(600.0)).min_inner_size(960.0, 600.0).center()
     } else {
@@ -315,8 +315,12 @@ fn glass(w: &WebviewWindow, label: &str) {
     #[cfg(windows)]
     {
         use tauri::window::{Effect, EffectsBuilder};
-        if !test_edge("noglass") && !test_edge("both") {
-            let _ = w.set_effects(EffectsBuilder::new().effect(Effect::Acrylic).build());
+        {
+            // Windows' acrylic is a heavy grey frost: lowering the paper's opacity showed grey,
+            // not what is behind. The small windows use plain blur, so the desktop shows through
+            // softened. The large window keeps acrylic, which stays smooth while it is dragged.
+            let fx = if label == "full" { Effect::Acrylic } else { Effect::Blur };
+            let _ = w.set_effects(EffectsBuilder::new().effect(fx).build());
         }
         edge(w);
         // Windows puts its own edge line back when the light or dark look changes
@@ -339,17 +343,12 @@ fn edge(w: &WebviewWindow) {
     let Ok(h) = w.hwnd() else { return };
     let hwnd = h.0 as windows_sys::Win32::Foundation::HWND;
     let corners: i32 = DWMWCP_ROUND;
-    // RP_EDGE=red paints Windows' edge line red, to tell it apart from the page's own edge
-    let none: u32 = if test_edge("red") { 0x0000_00FF } else { 0xFFFF_FFFE };   // DWMWA_COLOR_NONE
+    let none: u32 = 0xFFFF_FFFE;   // DWMWA_COLOR_NONE
     unsafe {
         DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE as u32, &corners as *const i32 as _, 4);
         DwmSetWindowAttribute(hwnd, DWMWA_BORDER_COLOR as u32, &none as *const u32 as _, 4);
     }
 }
-
-/// Window edge experiments for CI screenshots (RP_EDGE=noshadow, noglass, both or red).
-#[allow(dead_code)]
-fn test_edge(v: &str) -> bool { std::env::var("RP_EDGE").map(|e| e == v).unwrap_or(false) }
 
 /// The corners of each window, in logical pixels (the page rounds its paper the same, in style.css).
 #[cfg(target_os = "macos")]

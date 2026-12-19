@@ -65,10 +65,16 @@ pub fn notice_ready(app: AppHandle, height: f64) {
         let s = m.scale_factor();
         let area = m.work_area();
         let (ww, wh) = ((WIDTH * s) as i32, (height * s) as i32);
-        let gap = (12.0 * s) as i32;
-        let x = area.position.x + area.size.width as i32 - ww - gap;
+        let gap = (16.0 * s) as i32;
+        // Windows keeps an invisible frame around the window (for its shadow): place the
+        // visible card, not the frame, the gap away from the screen's edge
+        let (left, top) = match (w.outer_position(), w.inner_position()) {
+            (Ok(o), Ok(i)) => (i.x - o.x, i.y - o.y),
+            _ => (0, 0),
+        };
+        let x = area.position.x + area.size.width as i32 - ww - gap - left;
         // under the menu bar on the Mac, above the taskbar elsewhere
-        let y = if cfg!(target_os = "macos") { area.position.y + gap } else { area.position.y + area.size.height as i32 - wh - gap };
+        let y = if cfg!(target_os = "macos") { area.position.y + gap } else { area.position.y + area.size.height as i32 - wh - gap - top };
         let _ = w.set_position(PhysicalPosition::new(x, y));
     }
     let _ = w.show();
