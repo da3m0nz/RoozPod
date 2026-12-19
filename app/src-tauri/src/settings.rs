@@ -9,7 +9,8 @@ pub struct Settings {
     pub mask: u32,
     /// 0 follows the system, 1 light, 2 dark.
     pub appearance: u8,
-    /// The theme: 0 «فصل», 1 «ساده», 2 «فیروزه», 3 «شب», 4 «باغ», 5 «YoRHa», 6 «غروب», 7 «کنتراست بالا».
+    /// The theme, by its number in THEMES (app.js): 0 «فصل», 1 «ساده», 2 «فیروزه», 3 «شب», 4 «باغ»,
+    /// 5 «YoRHa», 6 «غروب», 7 «کنتراست بالا», then the 2.1 themes 8 to 21. The order shown is THEME_ORDER.
     pub theme: u8,
     /// Ctrl+Alt+R and Ctrl+Alt+Shift+R.
     pub hotkeys: bool,
@@ -58,13 +59,15 @@ pub struct Settings {
     pub opacity: [u8; 3],
     /// Seconds the pointer rests on the tray icon before the hover card shows (1 to 10).
     pub hover_delay: f32,
+    /// Whether the theme's scene moves.
+    pub theme_motion: bool,
     /// More cities on the weather page, besides your own (indexes into roozpod_core::CITIES).
     pub weather_cities: Vec<usize>,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { mask: roozpod_core::ALL_OPTIONS, appearance: 0, theme: 0, hotkeys: true, close_outside: false, full_size: (crate::FULL_WIDTH, crate::FULL_HEIGHT), page: "month".into(), city: 0, clocks: [0, 0], show_clocks: true, prayer_city: 0, method: 0, hanafi: false, prayers: true, adhan: false, weather: true, weather_alert: true, countdowns: crate::views::DEFAULT_COUNTDOWNS.iter().map(|k| k.to_string()).collect(), rial: false, fahrenheit: false, meeting_alert: false, sync: false, sync_path: String::new(), widgets: [false; 3], widget_places: [None; 3], update_check: true, bar_extra: 0, onboarded: false, opacity: [1; 3], hover_delay: 1.0, weather_cities: Vec::new() }
+        Settings { mask: roozpod_core::ALL_OPTIONS, appearance: 0, theme: 0, hotkeys: true, close_outside: false, full_size: (crate::FULL_WIDTH, crate::FULL_HEIGHT), page: "month".into(), city: 0, clocks: [0, 0], show_clocks: true, prayer_city: 0, method: 0, hanafi: false, prayers: true, adhan: false, weather: true, weather_alert: true, countdowns: crate::views::DEFAULT_COUNTDOWNS.iter().map(|k| k.to_string()).collect(), rial: false, fahrenheit: false, meeting_alert: false, sync: false, sync_path: String::new(), widgets: [false; 3], widget_places: [None; 3], update_check: true, bar_extra: 0, onboarded: false, opacity: [1; 3], hover_delay: 1.0, theme_motion: true, weather_cities: Vec::new() }
     }
 }
 
@@ -91,6 +94,7 @@ impl Settings {
         if s.method >= roozpod_core::geo::METHODS.len() { s.method = 0; }
         // half a second to ten, in halves
         s.hover_delay = if s.hover_delay.is_finite() { (s.hover_delay.clamp(0.5, 10.0) * 2.0).round() / 2.0 } else { 1.0 };
+        if s.theme > 21 { s.theme = 0; }
         s.weather_cities.retain(|&c| c < n);
         s
     }

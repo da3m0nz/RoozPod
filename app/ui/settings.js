@@ -45,15 +45,19 @@ async function saveSettings(change) {
 function themePicker(s) {
   const dark = document.documentElement.style.colorScheme === 'dark';
   const season = Math.floor((state.todayMonth - 1) / 3) & 3;
-  return `<div class="theme-grid" role="radiogroup" aria-label="تم">${THEMES.map((t, i) => {
-    const p = palette(i, season, dark), on = i === (s.theme || 0);
+  const chosen = THEMES[s.theme] ? s.theme : 0;
+  return `<div class="theme-grid" role="radiogroup" aria-label="تم">${THEME_ORDER.map(i => {
+    const t = THEMES[i], d = t.only ? t.only === 'dark' : dark, p = palette(i, season, d), on = i === chosen;
+    // a live preview: the theme's scene behind a small calendar; it moves under the pointer
+    const vars = `--paper:${p.paper};--ink:${p.ink};--muted:${p.muted};--accent:${p.accent};--edge:${p.edge}`;
     return `<button class="theme-tile ${on ? 'on' : ''}" data-s="theme" data-i="${i}" role="radio" aria-checked="${on}" title="${esc(t.note)}">
-      <span class="swatch ${t.sharp ? 'sharp' : ''}" style="background:${p.paper};border-color:${p.edge}">
-        <i style="background:${p.surface};border-color:${p.edge}"><b style="background:${p.ink}"></b><b style="background:${p.muted}"></b></i>
-        <em style="background:${p.accent}"></em><em style="background:${p.red}"></em></span>
+      <span class="swatch live ${t.sharp ? 'sharp' : ''}" style="${vars}">${sceneHTML(t.scene, d, season, i + 3)}
+        <i class="mini-card" style="background:color-mix(in srgb, ${p.surface} 82%, transparent)"><b style="background:${p.ink}"></b><b style="background:${p.muted}"></b><em style="background:${p.accent}"></em></i></span>
       <span class="theme-name">${esc(t.name)}${on ? icon('checkmark') : ''}</span></button>`;
   }).join('')}</div>
-  <p class="caption">${esc(THEMES[s.theme || 0].note)}</p>`;
+  <p class="caption">${esc(THEMES[chosen].note)}${THEMES[chosen].only ? ' این تم فقط حالت تیره دارد.' : ''}</p>
+  <div class="card rows">${sw('theme_motion', 'حرکت تم', s.theme_motion !== false)}</div>
+  <p class="caption">صحنهٔ پشت صفحه فقط وقتی پنجره باز است حرکت می‌کند. با خاموش کردن، تصویر ثابت می‌ماند.</p>`;
 }
 
 const prefs = {
@@ -245,6 +249,7 @@ pages.settings = async function (main) {
     const on = e.target.checked;
     if (k === 'sync') { await invoke('set_sync', { on }); return; }
     if (k === 'autostart') { e.target.checked = await invoke('set_autostart', { on }); return; }
+    if (k === 'theme_motion') return saveSettings({ theme_motion: on });
     if (['hotkeys', 'close_outside', 'adhan', 'meeting_alert', 'show_clocks', 'weather', 'weather_alert', 'prayers', 'update_check'].includes(k)) return saveSettings({ [k]: on });
     if (k.startsWith('widget')) { const w = [...(s.widgets || [false, false, false])]; w[Number(k.slice(6))] = on; return saveSettings({ widgets: w }); }
     if (k === 'sky') return saveSettings({ mask: on ? s.mask & ~(1 << 13) : s.mask | 1 << 13 });

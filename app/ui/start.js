@@ -9,6 +9,7 @@ async function startHover() {
     await refreshClocks();
     const wv = await invoke('weather', { day: state.today });
     state.wx = wv?.today; state.aqi = wv?.aqi;
+    applyTheme.hidden = false;
     applyTheme(state.todayMonth);
     const app = document.getElementById('app');
     document.body.classList.add('pre');
@@ -21,6 +22,7 @@ async function startHover() {
     settle();
   };
   own('hover-show', draw);
+  own('hover-hide', () => { applyTheme.hidden = true; document.documentElement.classList.add('still'); });
 }
 
 // A notification card: today's day in a tile, what it is, the title and the detail.
@@ -32,13 +34,14 @@ async function startNotice() {
   const done = action => {
     clearTimeout(timer);
     app.classList.remove('in');
-    setTimeout(() => invoke('notice_done', { action }), action === 'close' ? 300 : 0);
+    setTimeout(() => { applyTheme.hidden = true; document.documentElement.classList.add('still'); invoke('notice_done', { action }); }, action === 'close' ? 300 : 0);
   };
   const wait = () => { clearTimeout(timer); timer = setTimeout(() => done('close'), 8000); };
   own('notice', async e => {
     const n = current = e.payload;
     state.settings = await invoke('get_settings');
     await refreshToday();
+    applyTheme.hidden = false;
     applyTheme(state.todayMonth);
     const day = (await invoke('ymd', { day: state.today, cal: 0 })).d;
     app.innerHTML = `<div class="notice-card" role="alert">
@@ -104,11 +107,13 @@ async function startMenu() {
   own('open-note', e => { state.openNote = e.payload; open('notes'); });
   // a change this window just saved itself (a note) needs no new drawing
   tauri.event.listen('data', () => { if (Date.now() < (state.quietUntil || 0)) return; if (!document.activeElement?.closest('input,textarea,[contenteditable]')) refresh(); });
-  own('shown', async () => { await render(); settle(); });
+  // the scene moves only while its window is on screen
+  const still = (on) => { applyTheme.hidden = on; document.documentElement.classList.toggle('still', on || state.settings?.theme_motion === false); };
+  own('shown', async () => { still(false); await render(); settle(); });
   // switching windows: this one shows as the other fades; hiding puts the page back in its hidden pose
-  own('revealed', () => settle());
+  own('revealed', () => { still(false); settle(); });
   own('leaving', () => document.body.classList.add('leaving'));
-  own('hidden', () => { document.body.classList.remove('leaving'); document.body.classList.add('pre'); });
+  own('hidden', () => { still(true); document.body.classList.remove('leaving'); document.body.classList.add('pre'); });
   tauri.event.listen('sync', () => { if (state.page === 'settings') refresh(); });
   tauri.event.listen('update', () => { if (state.page === 'settings' && state.pref?.section === 'about') refresh(); });
   own('closing', () => flushNote().catch(() => {}));
