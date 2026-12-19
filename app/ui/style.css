@@ -36,7 +36,7 @@ html[data-strong="1"] .card, html[data-strong="1"] .btn { border-width: 1.5px; }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 html, body { margin: 0; height: 100%; overflow: hidden; }
-html { background: transparent; }
+html { background: transparent linear-gradient(transparent, transparent); }   /* an image keeps the body's paper from spreading over the whole window, past its round corners */
 body { background: var(--bg, var(--paper)); }
 body.board:not(.hover) { overflow-y: auto; overscroll-behavior: contain; }
 body.hover { height: auto; }
