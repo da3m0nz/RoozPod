@@ -258,6 +258,52 @@ jobs:
           grep -q '"theme": 2' "$HOME/Library/Application Support/io.github.da3m0nz.RoozPod/settings.json" || { echo "::error::RoozPod 1's theme was not carried over"; exit 1; }
           kill $pid
           sudo rm -rf "/Applications/YoRHa Software"
+      - name: Capture RoozPod 2's windows (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          # a colourful wallpaper, so the glass and the corners show
+          Add-Type -AssemblyName System.Drawing, System.Windows.Forms
+          $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+          $g = [System.Drawing.Graphics]::FromImage($bmp)
+          $brush = New-Object System.Drawing.Drawing2D.LinearGradientBrush ([System.Drawing.Point]::new(0, 0)), ([System.Drawing.Point]::new($b.Width, $b.Height)), ([System.Drawing.Color]::FromArgb(255, 122, 89)), ([System.Drawing.Color]::FromArgb(47, 120, 220))
+          $g.FillRectangle($brush, 0, 0, $b.Width, $b.Height)
+          $bmp.Save("$PWD\wall.bmp", [System.Drawing.Imaging.ImageFormat]::Bmp)
+          Add-Type 'using System.Runtime.InteropServices; public class W { [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int SystemParametersInfo(int a, int b, string c, int d); }'
+          [W]::SystemParametersInfo(20, 0, "$PWD\wall.bmp", 3) | Out-Null
+          New-Item -ItemType Directory -Force shots2 | Out-Null
+          function Shot($name) {
+            $s = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+            $sg = [System.Drawing.Graphics]::FromImage($s)
+            $sg.CopyFromScreen(0, 0, 0, 0, $s.Size)
+            $s.Save("$PWD\shots2\$name.png", [System.Drawing.Imaging.ImageFormat]::Png)
+          }
+          foreach ($arg in '--open', '--full', '--hover') {
+            $p = Start-Process stage/RoozPod.exe -ArgumentList $arg -PassThru
+            Start-Sleep 12
+            Shot ("win" + $arg)
+            Stop-Process -Id $p.Id -ErrorAction SilentlyContinue
+            Start-Sleep 2
+          }
+      - name: Capture RoozPod 2's windows (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          mkdir -p shots2
+          app=target/universal-apple-darwin/release/bundle/macos/RoozPod.app
+          bin="$app/Contents/MacOS/$(ls "$app/Contents/MacOS" | head -1)"
+          for arg in --open --full --hover; do
+            "$bin" $arg & pid=$!
+            sleep 12
+            screencapture -x "shots2/mac$arg.png" || true
+            kill $pid || true
+            sleep 2
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: roozpod2-screens-${{ runner.os }}
+          path: shots2/*.png
       - uses: actions/upload-artifact@v4
         with:
           name: roozpod2-${{ runner.os }}
