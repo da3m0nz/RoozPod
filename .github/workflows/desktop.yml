@@ -286,6 +286,16 @@ jobs:
             Stop-Process -Id $p.Id -ErrorAction SilentlyContinue
             Start-Sleep 2
           }
+          # the small window with each edge experiment (see test_edge in main.rs)
+          foreach ($v in 'red', 'noshadow', 'noglass', 'both') {
+            $env:RP_EDGE = $v
+            $p = Start-Process stage/RoozPod.exe -ArgumentList '--open' -PassThru
+            Start-Sleep 12
+            Shot ("edge-" + $v)
+            Stop-Process -Id $p.Id -ErrorAction SilentlyContinue
+            Start-Sleep 2
+          }
+          Remove-Item Env:RP_EDGE
       - name: Capture RoozPod 2's windows (macOS)
         if: runner.os == 'macOS'
         run: |
