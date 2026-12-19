@@ -317,23 +317,46 @@ fn glass(w: &WebviewWindow, label: &str) {
         use tauri::window::{Effect, EffectsBuilder};
         let _ = w.set_effects(EffectsBuilder::new().effect(Effect::Acrylic).build());
         if let Ok(h) = w.hwnd() {
-            use windows_sys::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_BORDER_COLOR, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND};
+            use windows_sys::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_BORDER_COLOR, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND};
             let hwnd = h.0 as windows_sys::Win32::Foundation::HWND;
-            let round: i32 = DWMWCP_ROUND;
-            let none: u32 = 0xFFFF_FFFE;   // DWMWA_COLOR_NONE
+            // Windows rounds by only 8 px; the window is cut to a rounder shape below instead
+            let corners: i32 = DWMWCP_DONOTROUND;
+            let none: u32 = 0xFFFF_FFFE;   // DWMWA_COLOR_NONE: no edge line
             unsafe {
-                DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE as u32, &round as *const i32 as _, 4);
+                DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE as u32, &corners as *const i32 as _, 4);
                 DwmSetWindowAttribute(hwnd, DWMWA_BORDER_COLOR as u32, &none as *const u32 as _, 4);
             }
         }
+        round_corners(w);
+        let w2 = w.clone();
+        w.on_window_event(move |e| if matches!(e, tauri::WindowEvent::Resized(_) | tauri::WindowEvent::ScaleFactorChanged { .. }) { round_corners(&w2); });
     }
     #[cfg(target_os = "macos")]
     {
         use tauri::window::{Effect, EffectState, EffectsBuilder};
-        let full = label == "full";
-        let fx = EffectsBuilder::new().effect(if full { Effect::UnderWindowBackground } else { Effect::Popover })
-            .state(EffectState::Active).radius(if full { 12.0 } else if label == "menu" { 10.0 } else { 16.0 }).build();
+        let fx = EffectsBuilder::new().effect(if label == "full" { Effect::UnderWindowBackground } else { Effect::Popover })
+            .state(EffectState::Active).radius(corner_radius(label)).build();
         let _ = w.set_effects(fx);
+    }
+}
+
+/// The corners of each window, in logical pixels (the page rounds its paper the same, in style.css).
+#[cfg(any(windows, target_os = "macos"))]
+fn corner_radius(label: &str) -> f64 {
+    match label { "full" => 14.0, "menu" => 12.0, _ => 18.0 }
+}
+
+/// Cuts a Windows window to a rounded rectangle (none while it fills the screen).
+#[cfg(windows)]
+fn round_corners(w: &WebviewWindow) {
+    use windows_sys::Win32::Graphics::Gdi::{CreateRoundRectRgn, SetWindowRgn};
+    let (Ok(h), Ok(size)) = (w.hwnd(), w.outer_size()) else { return };
+    let hwnd = h.0 as windows_sys::Win32::Foundation::HWND;
+    let max = w.is_maximized().unwrap_or(false) || w.is_fullscreen().unwrap_or(false);
+    let d = (corner_radius(w.label()) * w.scale_factor().unwrap_or(1.0) * 2.0).round() as i32;
+    unsafe {
+        if max { SetWindowRgn(hwnd, std::ptr::null_mut(), 1); }
+        else { SetWindowRgn(hwnd, CreateRoundRectRgn(0, 0, size.width as i32 + 1, size.height as i32 + 1, d, d), 1); }
     }
 }
 
