@@ -23,6 +23,16 @@ const navRow = (key, label, value) => `<button class="row nav" data-s="${key}"><
   <span class="muted">${esc(value)}</span>${icon('chevron_left')}</button>`;
 const bit = (mask, i) => (mask >> i & 1) === 1;
 
+/** See-through windows: only on the Mac, where the system's glass shows the desktop. Windows
+    shows a grey frost there instead, so the choice isn't offered. */
+function glassRows(s) {
+  if (document.documentElement.dataset.os === 'win') return '';
+  return `<h2 class="section">شفافیت</h2>
+      <div class="card rows">${[['پنجرهٔ کوچک', 0], ['کارت شناور', 1], ['پنجرهٔ بزرگ', 2]].map(([n, k]) =>
+        `<div class="row"><span class="nowrap">${n}</span>${segmented('opacity' + k, [[0, '۱۰۰٪'], [1, '۸۵٪'], [2, '۷۰٪'], [3, '۵۵٪']], s.opacity?.[k] || 0)}</div>`).join('')}</div>
+      <p class="caption">با درصد کمتر، پنجره شیشه‌ای می‌شود و دسکتاپ محو از پشت آن دیده می‌شود.</p>`;
+}
+
 /** Saves a change to the settings; the page draws again when Rust sends "settings". */
 async function saveSettings(change) {
   Object.assign(state.settings, change);
@@ -50,10 +60,7 @@ const prefs = {
     return `<h2 class="section">ظاهر</h2>
       <div class="card rows"><div class="row"><span class="nowrap">حالت نمایش</span>${segmented('appearance', [[0, 'سیستم'], [1, 'روشن'], [2, 'تیره']], s.appearance)}</div></div>
       <h2 class="section">تم</h2>${themePicker(s)}
-      <h2 class="section">شفافیت</h2>
-      <div class="card rows">${[['پنجرهٔ کوچک', 0], ['کارت شناور', 1], ['پنجرهٔ بزرگ', 2]].map(([n, k]) =>
-        `<div class="row"><span class="nowrap">${n}</span>${segmented('opacity' + k, [[0, '۱۰۰٪'], [1, '۸۵٪'], [2, '۷۰٪'], [3, '۵۵٪']], s.opacity?.[k] || 0)}</div>`).join('')}</div>
-      <p class="caption">با درصد کمتر، پنجره شیشه‌ای می‌شود و دسکتاپ محو از پشت آن دیده می‌شود.</p>
+      ${glassRows(s)}
       <h2 class="section">کارت شناور</h2>
       <div class="card rows"><div class="row range-row"><span class="nowrap">نمایش پس از</span>
         <input type="range" min="1" max="10" step="1" value="${s.hover_delay || 1}" data-s="hover_delay" aria-label="ثانیه‌های ماندن موس روی آیکون" style="--at:${((s.hover_delay || 1) - 1) / 9 * 100}%">
