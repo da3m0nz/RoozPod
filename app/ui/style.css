@@ -988,3 +988,6 @@ html:is([data-os="win"], [data-os="mac"]) body.board:not(.hover) { overflow-y: a
 .segment button { border-radius: 9px; }
 .side-row, .side-pill { border-radius: 11px; }
 .wx-strip > div { min-width: 38px; }
+
+/* Windows rounds its windows by 8 px itself (a rounder cut turns the glass off), so the page matches it */
+html[data-os="win"] body, html[data-os="win"] body.full, html[data-os="win"] body.menu { --win-radius: 8px; }
