@@ -35,8 +35,8 @@ async function startNotice() {
     setTimeout(() => invoke('notice_done', { action }), action === 'close' ? 300 : 0);
   };
   const wait = () => { clearTimeout(timer); timer = setTimeout(() => done('close'), 8000); };
-  own('notice', async e => {
-    const n = current = e.payload;
+  const show = async n => {
+    current = n;
     state.settings = await invoke('get_settings');
     await refreshToday();
     applyTheme(state.todayMonth);
@@ -50,7 +50,11 @@ async function startNotice() {
     await invoke('notice_ready', { height: height() });
     requestAnimationFrame(() => { app.classList.add('in'); invoke('notice_ready', { height: height() }); });
     wait();
-  });
+  };
+  own('notice', e => show(e.payload));
+  // a window made for this card: fetch it now that the page listens
+  const waiting = await invoke('notice_current');
+  if (waiting) show(waiting);
   app.addEventListener('mouseenter', () => clearTimeout(timer));
   app.addEventListener('mouseleave', () => { if (current) wait(); });
   app.addEventListener('click', e => { if (!current) return; current = null; done(e.target.closest('[data-snooze]') ? 'snooze' : 'open'); });
@@ -61,7 +65,7 @@ async function startNotice() {
 async function startMenu() {
   const app = document.getElementById('app');
   const pick = id => invoke('menu_pick', { id });
-  own('menu-show', async () => {
+  const showMenu = async () => {
     state.settings = await invoke('get_settings');
     await refreshToday();
     applyTheme(state.todayMonth);
@@ -71,7 +75,9 @@ async function startMenu() {
     const height = () => Math.ceil(app.firstElementChild.getBoundingClientRect().height);
     await invoke('menu_ready', { height: height() });
     requestAnimationFrame(() => { invoke('menu_ready', { height: height() }); app.querySelector('.tm-item')?.focus(); });
-  });
+  };
+  own('menu-show', showMenu);
+  if (await invoke('menu_wanted')) showMenu();   // this window was made for a right-click
   app.addEventListener('click', e => { const b = e.target.closest('[data-id]'); if (b) pick(b.dataset.id); });
   app.addEventListener('mousemove', e => { const b = e.target.closest('.tm-item'); if (b && document.activeElement !== b) b.focus({ preventScroll: true }); });
   document.addEventListener('keydown', e => {
@@ -104,11 +110,13 @@ async function startMenu() {
   own('open-note', e => { state.openNote = e.payload; open('notes'); });
   // a change this window just saved itself (a note) needs no new drawing
   tauri.event.listen('data', () => { if (Date.now() < (state.quietUntil || 0)) return; if (!document.activeElement?.closest('input,textarea,[contenteditable]')) refresh(); });
-  own('shown', async () => { await render(); settle(); });
+  // drawn while hidden (below), so it shows at once; drawn now only if the day has turned since
+  own('shown', async () => { if (state.drawnFor !== state.today) await render(); state.drawnFor = 0; settle(); });
   // switching windows: this one shows as the other fades; hiding puts the page back in its hidden pose
   own('revealed', () => settle());
   own('leaving', () => document.body.classList.add('leaving'));
-  own('hidden', () => { state.refit = true; if (wide && state.page !== 'month') { state.page = 'month'; render.shown = null; } document.body.classList.remove('leaving'); document.body.classList.add('pre'); });
+  own('hidden', async () => { state.refit = true; if (wide && state.page !== 'month') { state.page = 'month'; render.shown = null; } document.body.classList.remove('leaving'); document.body.classList.add('pre');
+    await render(); state.drawnFor = state.today; });
   tauri.event.listen('sync', () => { if (state.page === 'settings') refresh(); });
   tauri.event.listen('update', () => { if (state.page === 'settings' && state.pref?.section === 'about') refresh(); });
   own('closing', () => flushNote().catch(() => {}));

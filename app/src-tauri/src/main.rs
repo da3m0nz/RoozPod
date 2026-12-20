@@ -244,7 +244,7 @@ fn quit(app: AppHandle) { app.exit(0); }
 
 // ---------- windows ----------
 
-fn window(app: &AppHandle, label: &str) -> WebviewWindow {
+pub(crate) fn window(app: &AppHandle, label: &str) -> WebviewWindow {
     if let Some(w) = app.get_webview_window(label) { return w; }
     let full = label == "full";
     let hover = label == "hover" || label == "notice";
@@ -419,7 +419,31 @@ fn show_board(app: &AppHandle) {
     let _ = w.show();
     let _ = w.set_focus();
     let _ = w.emit_to(w.label(), "shown", ());
+    // make the large window now, while the small one is open, so switching to it is instant
+    if app.get_webview_window("full").is_none() {
+        let app = app.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(1500));
+            let a = app.clone();
+            let _ = app.run_on_main_thread(move || { window(&a, "full"); });
+        });
+    }
 }
+
+/// The tray menu, made the first time it is asked for (it then asks menu_wanted when ready).
+static MENU_WANTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+fn show_menu(app: &AppHandle) {
+    if app.get_webview_window("menu").is_none() {
+        MENU_WANTED.store(true, std::sync::atomic::Ordering::Relaxed);
+        window(app, "menu");
+    } else {
+        let _ = app.emit_to("menu", "menu-show", ());
+    }
+}
+
+/// A just-made menu window asks whether it should show itself.
+#[tauri::command]
+fn menu_wanted() -> bool { MENU_WANTED.swap(false, std::sync::atomic::Ordering::Relaxed) }
 
 pub fn open_full(app: &AppHandle) { hide_hover(app); hide(app, "board"); show_full(app); }
 
@@ -527,7 +551,7 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
                     *app.state::<State>().tray_rect.lock().unwrap() = Some(rect);
                     hide_hover(app);
                     *app.state::<State>().menu_at.lock().unwrap() = Some((position.x, position.y));
-                    let _ = app.emit_to("menu", "menu-show", ());
+                    show_menu(app);
                 }
                 TrayIconEvent::Enter { rect, .. } | TrayIconEvent::Move { rect, .. } => {
                     *app.state::<State>().tray_rect.lock().unwrap() = Some(rect);
@@ -711,7 +735,7 @@ fn open_from_args(app: &AppHandle, args: &[String], again: bool) {
         // opens the tray menu near the top right (for checking it without a tray)
         *app.state::<State>().menu_at.lock().unwrap() = Some((1500.0, 40.0));
         let app = app.clone();
-        std::thread::spawn(move || { std::thread::sleep(std::time::Duration::from_secs(3)); let _ = app.emit_to("menu", "menu-show", ()); });
+        std::thread::spawn(move || { std::thread::sleep(std::time::Duration::from_secs(3)); let a = app.clone(); let _ = app.run_on_main_thread(move || show_menu(&a)); });
     }
     if args.iter().any(|a| a == "--hover") {
         // shows the hover card as if the pointer rested on the icon (for checking it without a tray)
@@ -763,12 +787,12 @@ fn main() {
             weather::maybe_fetch(&handle);
             build_tray(&handle)?;
             register_hotkeys(&handle);
-            // Both windows are made now, hidden, so the first switch between them is instant.
+            // Only the small window and the hover card are made at the start, hidden, so they show at
+            // once. Each window is a web view of its own and costs memory: the large window is made
+            // the first time the small one opens (a moment later), the menu and the notice card
+            // when they are first needed.
             window(&handle, "board");
-            window(&handle, "full");
             window(&handle, "hover");
-            window(&handle, "menu");
-            window(&handle, "notice");
             desk::sync_stickies(&handle);
             desk::sync_widgets(&handle);
             open_from_args(&handle, &std::env::args().collect::<Vec<_>>(), false);
@@ -808,7 +832,7 @@ fn main() {
             });
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![today, month, window_theme, settings::settings_info, settings::set_autostart, settings::refresh_fun, tools::convert_date, tools::distance, tools::age, tools::shift, tools::world_time, tools::loan, tools::fix_text, tools::check_number, tools::cities, tools::clocks, weather::weather, weather::weather_city, weather::prayers, day, upcoming, search, soon, get_settings, set_settings, switch_window, reveal, ymd, from_ymd, hide_window, fit_board, quit, show_hover, tray_menu, menu_ready, menu_pick, date_text, notice::notice_ready, notice::notice_done, sync::sync_info, sync::set_sync, sync::choose_sync_folder, feeds::feeds_info, feeds::save_feeds, desk::desk_ready, extras::update_info, extras::check_update, extras::install_update, extras::qibla, desk::unpin_note, desk::open_note, desk::open_calendar,
+        .invoke_handler(tauri::generate_handler![today, month, window_theme, settings::settings_info, settings::set_autostart, settings::refresh_fun, tools::convert_date, tools::distance, tools::age, tools::shift, tools::world_time, tools::loan, tools::fix_text, tools::check_number, tools::cities, tools::clocks, weather::weather, weather::weather_city, weather::prayers, day, upcoming, search, soon, get_settings, set_settings, switch_window, reveal, ymd, from_ymd, hide_window, fit_board, quit, show_hover, tray_menu, menu_ready, menu_wanted, menu_pick, date_text, notice::notice_ready, notice::notice_done, notice::notice_current, sync::sync_info, sync::set_sync, sync::choose_sync_folder, feeds::feeds_info, feeds::save_feeds, desk::desk_ready, extras::update_info, extras::check_update, extras::install_update, extras::qibla, desk::unpin_note, desk::open_note, desk::open_calendar,
             reminders::reminders, reminders::add_reminder, reminders::delete_reminder, reminders::toggle_countdown, reminders::quick_reminder, reminders::countdown_options, reminders::add_countdown,
             reminders::export_reminders, reminders::import_reminders, reminders::reminder_to_calendar,
             notes::notes, notes::save_note, notes::delete_note, notes::pin_note, notes::toggle_check])

@@ -135,6 +135,8 @@ function moon(e) {
 function hourLabel(h) {
   return state.settings?.hour12 ? `${fa(String(h % 12 || 12))} ${h < 12 ? 'ق.ظ' : 'ب.ظ'}` : fa(String(h).padStart(2, '0'));
 }
+/** The small window's height (logical pixels; shorter screens get what they have). */
+const BOARD_HEIGHT = 720;
 function clockText() { return (state.clocks || []).map(([c, t]) => `${c} ${t}`).join(' ـ '); }
 /** The same clocks one under another, for the sidebar's narrow card. */
 function clockRows() { return (state.clocks || []).map(([c, t]) => `<div><span>${esc(c)}</span><b>${t}</b></div>`).join(''); }
@@ -177,16 +179,9 @@ async function render() {
     app.append(main);
     await page(main);
     if (fresh && !document.body.classList.contains('pre')) enter(main);
-    // The window's height is measured when it opens (and when its page changes), with room for a
-    // six-week month, and then kept: going from month to month never resizes it.
-    if (fresh || state.refit !== false) {
-      state.refit = false;
-      requestAnimationFrame(() => {
-        const g = app.querySelector('.grid'), d = g?.querySelector('.day');
-        const extra = g && d ? (6 - Math.ceil(g.children.length / 7)) * d.offsetHeight : 0;
-        invoke('fit_board', { height: app.offsetHeight + 1 + extra });   // offsetHeight: not shrunk by the entrance's scale
-      });
-    }
+    // One fixed height, as in RoozPod 1: a six-week month and a day card. Nothing it shows (a long
+    // day, the weather arriving, another month or page) ever resizes it; longer content scrolls.
+    if (fresh || state.refit !== false) { state.refit = false; invoke('fit_board', { height: BOARD_HEIGHT }); }
   }
 }
 /** Plays the page's entrance once. */

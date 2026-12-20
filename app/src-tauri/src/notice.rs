@@ -39,8 +39,16 @@ fn next(app: &AppHandle) {
         n
     };
     let app = app.clone();
-    let _ = app.clone().run_on_main_thread(move || { let _ = app.emit_to("notice", "notice", n); });
+    // the card's window is made when a card comes and closed when the last one goes; a just-made
+    // window asks for its card with notice_current once it is listening
+    let _ = app.clone().run_on_main_thread(move || {
+        if app.get_webview_window("notice").is_none() { crate::window(&app, "notice"); } else { let _ = app.emit_to("notice", "notice", n); }
+    });
 }
+
+/// The card waiting to be shown, for a notice window that has just started.
+#[tauri::command]
+pub fn notice_current() -> Option<Notice> { QUEUE.lock().unwrap().showing.clone() }
 
 /// Called every 20 seconds: snoozed cards come back after ten minutes.
 pub fn tick(app: &AppHandle) {
@@ -96,4 +104,8 @@ pub fn notice_done(app: AppHandle, action: String) {
         _ => {}
     }
     next(&app);
+    // nothing more to show: close the window, it is made again for the next card
+    if QUEUE.lock().unwrap().showing.is_none() {
+        if let Some(w) = app.get_webview_window("notice") { let _ = w.destroy(); }
+    }
 }
