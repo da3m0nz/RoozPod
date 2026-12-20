@@ -1044,3 +1044,11 @@ html[data-dark="1"] { --spot: rgb(255 255 255 / .11); --spot-rim: color-mix(in s
 html[data-strong="1"] .lit::before, html[data-strong="1"] .lit::after { display: none; }
 @container (max-width: 340px) { .full .weekdays span { font-size: 10.5px; letter-spacing: -.3px; } }
 .sep-bar { margin: 0 6px; opacity: .45; }
+/* narrow columns: taller tiles, the Persian number on top and the Gregorian number and the dots
+   on a row of their own below, so nothing runs into anything */
+@container (max-width: 520px) {
+  .full .day { aspect-ratio: auto; height: 58px; position: relative; }
+  .full .day .tile-top .n { width: auto; height: auto; line-height: 1.3; }
+  .full .day .tile-top .alt { position: absolute; left: 6px; bottom: 5px; font-size: 10px; line-height: 1; }
+  .full .day .dots { position: absolute; right: 6px; bottom: 19px; margin: 0; }
+}
