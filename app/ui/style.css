@@ -1044,11 +1044,23 @@ html[data-dark="1"] { --spot: rgb(255 255 255 / .11); --spot-rim: color-mix(in s
 html[data-strong="1"] .lit::before, html[data-strong="1"] .lit::after { display: none; }
 @container (max-width: 340px) { .full .weekdays span { font-size: 10.5px; letter-spacing: -.3px; } }
 .sep-bar { margin: 0 6px; opacity: .45; }
-/* narrow columns: taller tiles, the Persian number on top and the Gregorian number and the dots
-   on a row of their own below, so nothing runs into anything */
-@container (max-width: 520px) {
-  .full .day { aspect-ratio: auto; height: 58px; position: relative; }
-  .full .day .tile-top .n { width: auto; height: auto; line-height: 1.3; }
-  .full .day .tile-top .alt { position: absolute; left: 6px; bottom: 5px; font-size: 10px; line-height: 1; }
-  .full .day .dots { position: absolute; right: 6px; bottom: 19px; margin: 0; }
-}
+/* the month's tiles: squares with round corners; the Persian number in the middle, the Gregorian
+   under it, and a soft bar at the bottom for a day with events. Everything grows with the grid. */
+.full .grid { gap: clamp(5px, 1.1cqi, 9px) !important; }
+.full .day { aspect-ratio: 1 / 1; height: auto; position: relative; padding: 0 !important;
+  border-radius: clamp(10px, 2.4cqi, 16px) !important; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+.full .day .tile-top { display: flex; flex-direction: column; align-items: center; gap: 0; margin: 0; }
+.full .day .tile-top .n { width: auto; height: auto; line-height: 1.15; margin: 0; align-self: center;
+  font-size: clamp(15px, 4.4cqi, 27px); font-weight: 700; }
+.full .day .tile-top .alt { font-size: clamp(9.5px, 2.1cqi, 13px); line-height: 1.1; }
+.full .day .dots { position: absolute; left: 26%; right: 26%; bottom: clamp(4px, 1cqi, 7px); height: 3px; margin: 0; padding: 0;
+  display: flex; gap: 2px; opacity: .55; }
+.full .day .dots i { flex: 1; width: auto; height: 3px; border-radius: 2px; }
+.full .day.today .dots { opacity: .8; }
+/* the week-day names grow with the grid too */
+.full .weekdays span { font-size: clamp(10.5px, 2.4cqi, 14px) !important; letter-spacing: 0 !important; }
+.full .day .tile-top { margin-bottom: clamp(6px, 1.3cqi, 8px); }
+@container (max-width: 360px) { .full .weekdays span { font-size: 10px !important; letter-spacing: -.3px !important; } }
+@container (max-width: 520px) { .full .day .dots, .full .day .dots i { height: 2px; } }
+/* a note in the day card: its heading, then its list on the next line */
+.daycard li, .hc-list li span { white-space: pre-line; }

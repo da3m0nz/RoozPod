@@ -55,6 +55,16 @@ pub fn excerpt(s: &str, keep: usize) -> String {
     format!("{}…", cut.trim_end())
 }
 
+/// A note in the day card: its first line as a heading with a colon, then the rest (a list's items)
+/// on the next line, joined by « ـ », cut to `keep` characters like `excerpt`.
+pub fn card_text(s: &str, keep: usize) -> String {
+    let lines: Vec<&str> = s.split('\n').map(str::trim).filter(|l| !l.is_empty()).collect();
+    let Some((first, rest)) = lines.split_first() else { return String::new() };
+    if rest.is_empty() { return excerpt(first, keep); }
+    let head = first.trim_end_matches([':', '：', '-', 'ـ', ' ']);
+    format!("{}:\n{}", head, excerpt(&rest.join("\n"), keep.saturating_sub(head.chars().count()).max(24)))
+}
+
 #[derive(Serialize)]
 pub struct Row { pub index: usize, pub text: String, pub color: i32, pub pinned: bool, pub day: i32, pub date: String }
 
@@ -127,5 +137,7 @@ mod tests {
         assert_eq!(plain("[not a link](ftp://x)"), "[not a link](ftp://x)");
         assert_eq!(plain("# خرید\n  [ ] ==نان==\n> گفت\n---\n1. یک"), "خرید\n  ☐ نان\nگفت\n—\n1. یک");
         assert_eq!(excerpt("یک دو سه چهار", 8), "یک دو…");
+        assert_eq!(card_text("خرید\n☐ نان\n☑ شیر", 140), "خرید:\n☐ نان ـ ☑ شیر");
+        assert_eq!(card_text("فقط یک خط", 140), "فقط یک خط");
     }
 }

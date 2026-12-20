@@ -77,7 +77,7 @@ fn day(app: AppHandle, state: tauri::State<State>, day: i32) -> views::Day {
     let mut v = views::day(&state.engine.lock().unwrap(), day, mask);
     // the notes put on this day, before the sky
     let items: Vec<views::Item> = state.data.lock().unwrap().notes.iter().filter(|n| n.day == day)
-        .map(|n| views::Item { text: notes::excerpt(&notes::plain(&n.text), 140), phase: None }).collect();
+        .map(|n| views::Item { text: notes::card_text(&notes::plain(&n.text), 140), phase: None }).collect();
     if !items.is_empty() {
         let at = v.groups.iter().position(|g| g.title == "آسمان").unwrap_or(v.groups.len());
         v.groups.insert(at, views::Group { title: "یادداشت‌ها".into(), items });
