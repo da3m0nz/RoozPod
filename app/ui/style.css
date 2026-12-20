@@ -1064,3 +1064,5 @@ html[data-strong="1"] .lit::before, html[data-strong="1"] .lit::after { display:
 @container (max-width: 520px) { .full .day .dots, .full .day .dots i { height: 2px; } }
 /* a note in the day card: its heading, then its list on the next line */
 .daycard li, .hc-list li span { white-space: pre-line; }
+/* the small window's week-day letters: a little larger and bolder */
+.board .weekdays span { font-size: 13px; font-weight: 700; }
