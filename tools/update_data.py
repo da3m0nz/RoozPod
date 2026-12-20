@@ -89,11 +89,13 @@ def main():
     for name, body in tables.items():
         (ASSETS / name).write_bytes(body)
     subprocess.run([sys.executable, 'tools/generate.py'], cwd=ROOT, check=True)
+    # RoozPod 2's engine (core/src/tables.rs) is made from the same tables
+    subprocess.run([sys.executable, 'tools/tables_rs.py'], cwd=ROOT, check=True)
     build = ROOT / 'build'
     build.mkdir(exist_ok=True)
     subprocess.run(['cc', '-O2', 'src/core.cpp', 'tests/core.c', '-o', str(build / 'check'), '-lstdc++', '-lm'], cwd=ROOT, check=True)
     subprocess.run([str(build / 'check')], cwd=ROOT, check=True, stdout=subprocess.DEVNULL)
-    print('\nUpdated ' + ', '.join(changed) + '; src/tables.h regenerated and the calendar tests pass.')
+    print('\nUpdated ' + ', '.join(changed) + '; src/tables.h and core/src/tables.rs regenerated and the calendar tests pass.')
     if old_src != new_src:
         print('Also update the year of the official calendar in SOURCES.md and README.md.')
 

@@ -60,11 +60,13 @@ pub struct Settings {
     pub hover_delay: f32,
     /// More cities on the weather page, besides your own (indexes into roozpod_core::CITIES).
     pub weather_cities: Vec<usize>,
+    /// Times on a 12-hour clock (with ق.ظ and ب.ظ) instead of 24 hours.
+    pub hour12: bool,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { mask: roozpod_core::ALL_OPTIONS, appearance: 0, theme: 0, hotkeys: true, close_outside: false, full_size: (crate::FULL_WIDTH, crate::FULL_HEIGHT), page: "month".into(), city: 0, clocks: [0, 0], show_clocks: true, prayer_city: 0, method: 0, hanafi: false, prayers: true, adhan: false, weather: true, weather_alert: true, countdowns: crate::views::DEFAULT_COUNTDOWNS.iter().map(|k| k.to_string()).collect(), rial: false, fahrenheit: false, meeting_alert: false, sync: false, sync_path: String::new(), widgets: [false; 3], widget_places: [None; 3], update_check: true, bar_extra: 0, onboarded: false, opacity: [1; 3], hover_delay: 1.0, weather_cities: Vec::new() }
+        Settings { mask: roozpod_core::ALL_OPTIONS, appearance: 0, theme: 0, hotkeys: true, close_outside: false, full_size: (crate::FULL_WIDTH, crate::FULL_HEIGHT), page: "month".into(), city: 0, clocks: [0, 0], show_clocks: true, prayer_city: 0, method: 0, hanafi: false, prayers: true, adhan: false, weather: true, weather_alert: true, countdowns: crate::views::DEFAULT_COUNTDOWNS.iter().map(|k| k.to_string()).collect(), rial: false, fahrenheit: false, meeting_alert: false, sync: false, sync_path: String::new(), widgets: [false; 3], widget_places: [None; 3], update_check: true, bar_extra: 0, onboarded: false, opacity: [1; 3], hover_delay: 1.0, weather_cities: Vec::new(), hour12: false }
     }
 }
 

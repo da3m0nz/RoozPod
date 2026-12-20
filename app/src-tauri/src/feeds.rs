@@ -143,7 +143,7 @@ pub fn maybe_fetch(app: &AppHandle, now: bool) {
 
 fn hhmm(t: i64) -> String {
     use chrono::TimeZone;
-    chrono::Local.timestamp_opt(t, 0).single().map(|d| persian_text(&d.format("%H:%M").to_string())).unwrap_or_default()
+    chrono::Local.timestamp_opt(t, 0).single().map(|d| { use chrono::Timelike; persian_text(&roozpod_core::hm(d.hour() as i64, d.minute() as i64)) }).unwrap_or_default()
 }
 
 /// The personal events of a day, as lines for the day card: «۰۹:۳۰ جلسهٔ تیم».

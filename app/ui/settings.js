@@ -72,7 +72,8 @@ const prefs = {
       <div class="card rows"><div class="row"><span>کنار تاریخ</span>${segmented('bar_extra', [[0, 'هیچ'], [1, 'ساعت دوم'], [2, 'اذان بعدی']], s.bar_extra || 0)}</div></div>` : ''}
       <h2 class="section">واحدها</h2>
       <div class="card rows"><div class="row"><span>پول</span>${segmented('rial', [[0, 'تومان'], [1, 'ریال']], s.rial ? 1 : 0)}</div>
-        <div class="row"><span>دما</span>${segmented('fahrenheit', [[0, 'سلسیوس °C'], [1, 'فارنهایت °F']], s.fahrenheit ? 1 : 0)}</div></div>
+        <div class="row"><span>دما</span>${segmented('fahrenheit', [[0, 'سلسیوس °C'], [1, 'فارنهایت °F']], s.fahrenheit ? 1 : 0)}</div>
+        <div class="row"><span>ساعت</span>${segmented('hour12', [[0, '۲۴ ساعته'], [1, '۱۲ ساعته']], s.hour12 ? 1 : 0)}</div></div>
       <h2 class="section">روی دسکتاپ</h2>
       <div class="card rows">${['تقویم ماه', 'امروز', 'اوقات شرعی'].map((n, k) => sw('widget' + k, n, s.widgets?.[k])).join('')}</div>
       <p class="caption">ابزارک‌ها زیر پنجره‌های دیگر روی دسکتاپ می‌مانند. با کشیدن جابه‌جا می‌شوند و با دو بار کلیک تقویم را باز می‌کنند. یادداشت‌ها را از صفحهٔ یادداشت با دکمهٔ سنجاق روی دسکتاپ بگذارید.</p>
@@ -229,6 +230,7 @@ pages.settings = async function (main) {
     else if (seg.dataset.seg === 'bar_extra') saveSettings({ bar_extra: e.detail });
     else if (seg.dataset.seg === 'rial') saveSettings({ rial: e.detail === 1 });
     else if (seg.dataset.seg === 'fahrenheit') saveSettings({ fahrenheit: e.detail === 1 });
+    else if (seg.dataset.seg === 'hour12') saveSettings({ hour12: e.detail === 1 });
     else if (seg.dataset.seg === 'hanafi') saveSettings({ hanafi: e.detail === 1 });
     else if (seg.dataset.seg === 'english') saveSettings({ mask: e.detail ? s.mask | 1 << 12 : s.mask & ~(1 << 12) });
   });

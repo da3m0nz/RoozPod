@@ -87,7 +87,8 @@ const tools = {
   async world(el, t) {
     const [home, homeOff, cities] = await invoke('world_time');
     const two = n => fa(String(n).padStart(2, '0'));
-    const clock = sec => { sec = ((sec % 86400) + 86400) % 86400; return `${two(Math.floor(sec / 3600))}:${two(Math.floor(sec / 60) % 60)}:${two(sec % 60)}`; };
+    const clock = sec => { sec = ((sec % 86400) + 86400) % 86400; const h = Math.floor(sec / 3600), rest = `${two(Math.floor(sec / 60) % 60)}:${two(sec % 60)}`;
+      return state.settings?.hour12 ? `${fa(String(h % 12 || 12))}:${rest} ${h < 12 ? 'ق.ظ' : 'ب.ظ'}` : `${two(h)}:${rest}`; };
     // the moment shown, in seconds since UTC midnight of today (home's today)
     const moment = () => {
       const now = Date.now() / 1000;

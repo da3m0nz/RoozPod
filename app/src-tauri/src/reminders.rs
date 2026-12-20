@@ -73,7 +73,7 @@ pub fn rows(state: &State) -> Vec<Row> {
         let next = next_day(r);
         let years = years_since(r, next);
         let lead = (r.lead & 3).min(2) as usize;
-        let mut when = format!("{} ـ {:02}:{:02} ـ {}", date_label_with(PERSIAN, r.day), r.minute / 60, r.minute % 60, REPEATS[r.repeat.clamp(0, 4) as usize]);
+        let mut when = format!("{} ـ {} ـ {}", date_label_with(PERSIAN, r.day), roozpod_core::hm(r.minute as i64 / 60, r.minute as i64 % 60), REPEATS[r.repeat.clamp(0, 4) as usize]);
         if years > 0 { when += &format!(" ـ {} سال", years); }
         if lead > 0 { when += &format!(" ـ هشدار {}", LEADS[lead]); }
         Row { index: i, title: r.title.clone(), when: persian_text(&when), note: r.note.clone(), countdown: r.lead & REMINDER_COUNTDOWN != 0, next }
@@ -191,7 +191,7 @@ pub fn tick(app: &AppHandle) {
                     if e.matches(o) && r.lead_last != o && now_m >= at - before && now_m < at - before + 30 && now_m < at {
                         r.lead_last = o;
                         dirty = true;
-                        let detail = persian_text(&format!("{} ـ ساعت {:02}:{:02}", date_label_with(PERSIAN, o), r.minute / 60, r.minute % 60));
+                        let detail = persian_text(&format!("{} ـ ساعت {}", date_label_with(PERSIAN, o), roozpod_core::hm(r.minute as i64 / 60, r.minute as i64 % 60)));
                         notices.push((if lead == 1 { "یادآور ـ یک ساعت دیگر" } else { "یادآور ـ فردا" }.to_string(), r.title.clone(), detail));
                     }
                 }
@@ -200,7 +200,7 @@ pub fn tick(app: &AppHandle) {
                 r.last = j;
                 dirty = true;
                 let years = years_since(r, j);
-                let mut detail = format!("{} ـ ساعت {:02}:{:02} ـ {}", date_label_with(PERSIAN, j), r.minute / 60, r.minute % 60, REPEATS[r.repeat.clamp(0, 4) as usize]);
+                let mut detail = format!("{} ـ ساعت {} ـ {}", date_label_with(PERSIAN, j), roozpod_core::hm(r.minute as i64 / 60, r.minute as i64 % 60), REPEATS[r.repeat.clamp(0, 4) as usize]);
                 if years > 0 { detail += &format!(" ـ {} سال", years); }
                 let mut detail = persian_text(&detail);
                 if !r.note.is_empty() { detail += "\n"; detail += &r.note; }

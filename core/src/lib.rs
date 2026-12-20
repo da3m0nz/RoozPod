@@ -373,9 +373,25 @@ fn local_midnight(y: i32, m: i32, d: i32) -> Option<i64> {
     }
     None
 }
+/// Times show on a 12-hour clock (۶:۱۰ ب.ظ) instead of 24 hours (۱۸:۱۰).
+pub static HOUR12: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// An hour and minute as the user wants to read them, in Latin digits (callers make them Persian).
+pub fn hm(h: i64, m: i64) -> String {
+    if !HOUR12.load(std::sync::atomic::Ordering::Relaxed) { return format!("{:02}:{:02}", h, m); }
+    let twelve = if h % 12 == 0 { 12 } else { h % 12 };
+    format!("{}:{:02} {}", twelve, m, if h < 12 { "ق.ظ" } else { "ب.ظ" })
+}
+
+/// Only the hour, for the weather's hourly strip.
+pub fn hour_only(h: i64) -> String {
+    if !HOUR12.load(std::sync::atomic::Ordering::Relaxed) { return format!("{:02}", h); }
+    format!("{} {}", if h % 12 == 0 { 12 } else { h % 12 }, if h < 12 { "ق.ظ" } else { "ب.ظ" })
+}
+
 fn clock_text(t: i64) -> String {
     let l = Local.timestamp_opt(t + 30, 0).single().unwrap_or_else(|| Local.timestamp_opt(0, 0).unwrap());
-    persian_text(&format!("{:02}:{:02}", l.hour(), l.minute()))
+    persian_text(&hm(l.hour() as i64, l.minute() as i64))
 }
 fn sky_line(out: &mut String, text: &str) { append(out, "• "); append(out, &persian_text(text)); append(out, "\n"); }
 

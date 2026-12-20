@@ -148,6 +148,7 @@ fn set_settings(app: AppHandle, state: tauri::State<State>, mut value: Settings)
     value.widget_places = state.settings.lock().unwrap().widget_places;
     let hotkeys_changed = state.settings.lock().unwrap().hotkeys != value.hotkeys;
     weather::FAHRENHEIT.store(value.fahrenheit, std::sync::atomic::Ordering::Relaxed);
+    roozpod_core::HOUR12.store(value.hour12, std::sync::atomic::Ordering::Relaxed);
     value.save(&app);
     *state.settings.lock().unwrap() = value;
     if hotkeys_changed { register_hotkeys(&app); }
@@ -444,23 +445,35 @@ fn toggle(app: &AppHandle, label: &str) {
 // ---------- tray ----------
 
 fn tray_icon(day: i32, dark: bool) -> tauri::image::Image<'static> {
-    macro_rules! icons { ($d:literal) => { [
-        include_bytes!(concat!("../tray/", $d, "-1.png")).as_slice(), include_bytes!(concat!("../tray/", $d, "-2.png")), include_bytes!(concat!("../tray/", $d, "-3.png")),
-        include_bytes!(concat!("../tray/", $d, "-4.png")), include_bytes!(concat!("../tray/", $d, "-5.png")), include_bytes!(concat!("../tray/", $d, "-6.png")),
-        include_bytes!(concat!("../tray/", $d, "-7.png")), include_bytes!(concat!("../tray/", $d, "-8.png")), include_bytes!(concat!("../tray/", $d, "-9.png")),
-        include_bytes!(concat!("../tray/", $d, "-10.png")), include_bytes!(concat!("../tray/", $d, "-11.png")), include_bytes!(concat!("../tray/", $d, "-12.png")),
-        include_bytes!(concat!("../tray/", $d, "-13.png")), include_bytes!(concat!("../tray/", $d, "-14.png")), include_bytes!(concat!("../tray/", $d, "-15.png")),
-        include_bytes!(concat!("../tray/", $d, "-16.png")), include_bytes!(concat!("../tray/", $d, "-17.png")), include_bytes!(concat!("../tray/", $d, "-18.png")),
-        include_bytes!(concat!("../tray/", $d, "-19.png")), include_bytes!(concat!("../tray/", $d, "-20.png")), include_bytes!(concat!("../tray/", $d, "-21.png")),
-        include_bytes!(concat!("../tray/", $d, "-22.png")), include_bytes!(concat!("../tray/", $d, "-23.png")), include_bytes!(concat!("../tray/", $d, "-24.png")),
-        include_bytes!(concat!("../tray/", $d, "-25.png")), include_bytes!(concat!("../tray/", $d, "-26.png")), include_bytes!(concat!("../tray/", $d, "-27.png")),
-        include_bytes!(concat!("../tray/", $d, "-28.png")), include_bytes!(concat!("../tray/", $d, "-29.png")), include_bytes!(concat!("../tray/", $d, "-30.png")),
-        include_bytes!(concat!("../tray/", $d, "-31.png"))] } }
-    static LIGHT: [&[u8]; 31] = icons!("0");
-    static DARK: [&[u8]; 31] = icons!("1");
-    let d = roozpod_core::from_day(roozpod_core::PERSIAN, day).d.clamp(1, 31) as usize;
-    tauri::image::Image::from_bytes(if dark { DARK[d - 1] } else { LIGHT[d - 1] }).expect("tray icon")
+    // each file holds the 31 days side by side, drawn at one size (tools/tray_icons.py)
+    macro_rules! strips { ($d:literal) => { [
+        include_bytes!(concat!("../tray/", $d, "-16.png")).as_slice(), include_bytes!(concat!("../tray/", $d, "-20.png")),
+        include_bytes!(concat!("../tray/", $d, "-24.png")), include_bytes!(concat!("../tray/", $d, "-32.png")),
+        include_bytes!(concat!("../tray/", $d, "-40.png")), include_bytes!(concat!("../tray/", $d, "-48.png")),
+        include_bytes!(concat!("../tray/", $d, "-64.png"))] } }
+    const SIZES: [u32; 7] = [16, 20, 24, 32, 40, 48, 64];
+    static LIGHT: [&[u8]; 7] = strips!("0");
+    static DARK: [&[u8]; 7] = strips!("1");
+    let want = tray_size();
+    let i = SIZES.iter().position(|&s| s >= want).unwrap_or(SIZES.len() - 1);
+    let strip = tauri::image::Image::from_bytes(if dark { DARK[i] } else { LIGHT[i] }).expect("tray icon");
+    let (size, d) = (SIZES[i] as usize, roozpod_core::from_day(roozpod_core::PERSIAN, day).d.clamp(1, 31) as usize);
+    let (rgba, row) = (strip.rgba(), strip.width() as usize * 4);
+    let mut out = Vec::with_capacity(size * size * 4);
+    for y in 0..size { let at = y * row + (d - 1) * size * 4; out.extend_from_slice(&rgba[at..at + size * 4]); }
+    tauri::image::Image::new_owned(out, size as u32, size as u32)
 }
+
+/// The size of a notification-area icon on this screen, in pixels (16 at 100%, 24 at 150%, ...),
+/// so the system shows the picture as drawn instead of shrinking a larger one.
+#[cfg(windows)]
+fn tray_size() -> u32 {
+    use windows_sys::Win32::UI::{HiDpi::{GetDpiForSystem, GetSystemMetricsForDpi}, WindowsAndMessaging::SM_CXSMICON};
+    let px = unsafe { GetSystemMetricsForDpi(SM_CXSMICON, GetDpiForSystem()) };
+    if px > 0 { px as u32 } else { 16 }
+}
+#[cfg(not(windows))]
+fn tray_size() -> u32 { 64 }
 
 /// Today's date on the tray icon and in its tooltip (and as the menu bar title on macOS).
 fn refresh_tray(app: &AppHandle) {
@@ -738,6 +751,7 @@ fn main() {
             let handle = app.handle().clone();
             let settings = Settings::load(&handle);
             weather::FAHRENHEIT.store(settings.fahrenheit, std::sync::atomic::Ordering::Relaxed);
+            roozpod_core::HOUR12.store(settings.hour12, std::sync::atomic::Ordering::Relaxed);
             let mut engine = roozpod_core::Engine::new();
             engine.display_mask = settings.mask;
             let (data, migrated) = reminders::load(&handle);

@@ -41,7 +41,7 @@ async function datePicker(el, day, onChange, cal = 0) {
 /** Hours and minutes (in fives) as two lists. */
 function timePicker(minute) {
   const h = Math.floor(minute / 60), m = minute % 60;
-  return `<span class="timepick" dir="ltr"><select data-time="h" aria-label="ساعت">${[...Array(24)].map((_, i) => `<option value="${i}" ${i === h ? 'selected' : ''}>${fa(String(i).padStart(2, '0'))}</option>`).join('')}</select>
+  return `<span class="timepick" dir="ltr"><select data-time="h" aria-label="ساعت">${[...Array(24)].map((_, i) => `<option value="${i}" ${i === h ? 'selected' : ''}>${hourLabel(i)}</option>`).join('')}</select>
     <b>:</b><select data-time="m" aria-label="دقیقه">${[...Array(12)].map((_, i) => `<option value="${i * 5}" ${i * 5 === m - m % 5 ? 'selected' : ''}>${fa(String(i * 5).padStart(2, '0'))}</option>`).join('')}</select></span>`;
 }
 

@@ -355,7 +355,7 @@ pub fn weather_city(app: AppHandle, state: tauri::State<State>, city: usize) -> 
 
 fn view(w: &Weather, day: i32) -> WeatherView {
     let today = roozpod_core::today();
-    let hour = |&(h, t, c, d): &(i32, f64, i32, bool)| Hour { hour: persian_text(&format!("{:02}", h)), temp: degrees(t), icon: icon(c, d).into() };
+    let hour = |&(h, t, c, d): &(i32, f64, i32, bool)| Hour { hour: persian_text(&roozpod_core::hour_only(h as i64)), temp: degrees(t), icon: icon(c, d).into() };
     WeatherView {
         city: CITIES[w.city].fa.into(),
         today: day_weather(w, today, true),

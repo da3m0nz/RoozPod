@@ -131,6 +131,10 @@ function moon(e) {
 }
 
 /** "تهران ۱۹:۰۷ ـ لندن ۱۵:۳۷": your city's clock, then the others chosen in settings. */
+/** An hour (0 to 23) for a list: «۱۸», or «۶ ب.ظ» on a 12-hour clock. */
+function hourLabel(h) {
+  return state.settings?.hour12 ? `${fa(String(h % 12 || 12))} ${h < 12 ? 'ق.ظ' : 'ب.ظ'}` : fa(String(h).padStart(2, '0'));
+}
 function clockText() { return (state.clocks || []).map(([c, t]) => `${c} ${t}`).join(' ـ '); }
 /** The same clocks one under another, for the sidebar's narrow card. */
 function clockRows() { return (state.clocks || []).map(([c, t]) => `<div><span>${esc(c)}</span><b>${t}</b></div>`).join(''); }

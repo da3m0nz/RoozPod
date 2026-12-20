@@ -87,7 +87,7 @@ pub fn from_text(text: &str) -> Option<(Vec<Rem>, Vec<Note>)> {
 fn stamp(what: &str) -> String {
     use chrono::Timelike;
     let t = chrono::Local::now();
-    persian_text(&format!("{what} ساعت {:02}:{:02}", t.hour(), t.minute()))
+    persian_text(&format!("{what} ساعت {}", roozpod_core::hm(t.hour() as i64, t.minute() as i64)))
 }
 
 /// Writes the sync file after a change, if sync is on.
