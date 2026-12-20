@@ -260,8 +260,8 @@ async function toggleTheme(button) {
 function sidebar() {
   const rows = [['search', 'جست‌وجو', 'search'], ['month', 'تقویم', 'calendar_rtl'], ['upcoming', 'پیش رو', 'calendar_week_start'], ['weather', 'آب‌وهوا', 'weather_sunny'],
     ['reminders', 'یادآور', 'alert'], ['notes', 'یادداشت', 'note'], ['tools', 'ابزار', 'toolbox']];
-  return `<aside class="sidebar"><div class="brand" data-tauri-drag-region><img src="assets/app-icon.svg" width="26" height="26" alt="" data-tauri-drag-region><span class="heading" data-tauri-drag-region>روزپاد</span></div>
-    ${rows.map(([id, name, ic]) => `<button class="side-row ${state.page === id ? 'on' : pages[id] ? '' : 'soon'}" data-page="${id}">${icon(ic, state.page === id)}${name}</button>`).join('')}
+  return `<aside class="sidebar" aria-label="بخش‌ها"><div class="brand" data-tauri-drag-region><img src="assets/app-icon.svg" width="26" height="26" alt="" data-tauri-drag-region><span class="heading" data-tauri-drag-region>روزپاد</span></div>
+    ${rows.map(([id, name, ic]) => `<button class="side-row ${state.page === id ? 'on' : pages[id] ? '' : 'soon'}" data-page="${id}" ${state.page === id ? 'aria-current="page"' : ''}>${icon(ic, state.page === id)}${name}</button>`).join('')}
     <div class="grow" data-tauri-drag-region></div>
     <div class="card today-card"><div class="k">امروز</div><div class="v">${esc(state.todayLabel || '')}</div><div class="clock-rows">${clockRows()}</div>${state.wx ? `<div class="today-wx">${weatherIcon(state.wx.icon, 24)}<b>${state.wx.temp}</b><span class="muted">${esc(state.wx.words)}</span></div>` : ''}</div>
     <button class="side-row ${state.page === 'settings' ? 'on' : pages.settings ? '' : 'soon'}" data-page="settings">${icon('settings')}تنظیمات</button></aside>`;
@@ -330,14 +330,18 @@ document.addEventListener('keydown', e => {
   if (k === 'Escape') { if (!wide && state.page !== 'month') open('month'); else flushNote().finally(() => invoke('hide_window', { label })); return; }
   // the calendar's keys, when not typing
   if (state.page !== 'month' || e.target.closest('input,textarea,select,[contenteditable]')) return;
-  // arrows move the selection; right is back in time in a right-to-left calendar
-  if (k === 'ArrowLeft') { state.day += 1; render(); }
-  else if (k === 'ArrowRight') { state.day -= 1; render(); }
-  else if (k === 'ArrowDown') { state.day += 7; render(); }
-  else if (k === 'ArrowUp') { state.day -= 7; render(); }
-  else if (k === 'PageDown') go(1);
-  else if (k === 'PageUp') go(-1);
-  else if (k === 'Home' || k === 't') go(0);
+  // a focused day: Enter or Space chooses it, as a click does
+  if ((k === 'Enter' || k === ' ') && e.target.matches?.('.day[data-day]')) { e.preventDefault(); e.target.click(); return; }
+  // arrows move the selection; right is back in time in a right-to-left calendar. When the
+  // keyboard was on a day, it stays on the new one after the page draws again.
+  const onDay = !!e.target.closest?.('.grid');
+  const moved = { ArrowLeft: 1, ArrowRight: -1, ArrowDown: 7, ArrowUp: -7 }[k];
+  let done = null;
+  if (moved) { e.preventDefault(); state.day += moved; done = render(); }
+  else if (k === 'PageDown') done = go(1);
+  else if (k === 'PageUp') done = go(-1);
+  else if (k === 'Home' || k === 't') done = go(0);
+  if (done && onDay) Promise.resolve(done).then(() => document.querySelector('.grid .day.selected')?.focus());
 });
 
 // The small window closes itself after 90 seconds in the background.

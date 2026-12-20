@@ -1066,3 +1066,9 @@ html[data-strong="1"] .lit::before, html[data-strong="1"] .lit::after { display:
 .daycard li, .hc-list li span { white-space: pre-line; }
 /* the small window's week-day letters: a little larger and bolder */
 .board .weekdays span { font-size: 13px; font-weight: 700; }
+/* «reduce motion»: no movement anywhere, only instant changes (fades included) */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
+}
+/* the keyboard's place in the calendar */
+.grid .day:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }

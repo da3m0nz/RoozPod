@@ -329,6 +329,18 @@ fn day_weather(w: &Weather, j: i32, now: bool) -> Option<DayWeather> {
     Some(DayWeather { temp: degrees(t), words: words(c).into(), icon: icon(c, d).into(), high: degrees(hi), low: degrees(lo), hi: shown(hi).round(), lo: shown(lo).round(), rain, kind: mood(c, d) })
 }
 
+/// A day's weather for the macOS widgets: the temperature, its words, the weather code and
+/// whether it is day (now for today, the day's high for the coming days).
+pub fn widget_weather(state: &State, j: i32) -> Option<(String, String, i32, bool)> {
+    let s = state.settings.lock().unwrap().clone();
+    let w = state.weather.lock().unwrap();
+    if !s.weather || !w.ok || w.city != s.city { return None; }
+    let now = j == roozpod_core::today();
+    let d = day_weather(&w, j, now)?;
+    let (code, day) = if now { (w.code, w.is_day) } else { (w.days.get(usize::try_from(j - w.first_day).ok()?)?.2, true) };
+    Some((d.temp, d.words, code, day))
+}
+
 /// The weather for the day card (`day`), now, the next hours, the air and the coming days.
 #[tauri::command]
 pub fn weather(state: tauri::State<State>, day: i32) -> Option<WeatherView> {
@@ -385,7 +397,21 @@ pub struct Prayers { city: String, rows: Vec<(String, String, bool)> }
 
 /// A day's six prayer times in the prayer city (the next one marked, today).
 #[tauri::command]
-pub fn prayers(state: tauri::State<State>, day: i32) -> Prayers {
+pub fn prayers(state: tauri::State<State>, day: i32) -> Prayers { prayer_rows(&state, day) }
+
+/// The six prayer times of a day as in `prayers`, with the moment of each (for the macOS widgets).
+pub fn prayer_moments(state: &State, day: i32) -> Vec<(String, String, i64)> {
+    let s = state.settings.lock().unwrap().clone();
+    if !s.prayers { return Vec::new(); }
+    let c = &CITIES[if s.prayer_city > 0 { s.prayer_city - 1 } else { s.city }];
+    let g = roozpod_core::from_day(roozpod_core::GREGORIAN, day);
+    let t = geo::prayer_times(g.y, g.m, g.d, c.lat, c.lon, s.method, if s.hanafi { 2 } else { 1 });
+    let rows = prayer_rows(state, day).rows;
+    let ids = if geo::METHODS[s.method].shia { [geo::FAJR, geo::SUNRISE, geo::DHUHR, geo::SUNSET, geo::MAGHRIB, geo::MIDNIGHT] } else { [geo::FAJR, geo::SUNRISE, geo::DHUHR, geo::ASR, geo::MAGHRIB, geo::ISHA] };
+    rows.into_iter().zip(ids).map(|((name, time, _), k)| (name, time, t[k])).collect()
+}
+
+fn prayer_rows(state: &State, day: i32) -> Prayers {
     let s = state.settings.lock().unwrap().clone();
     let c = &CITIES[if s.prayer_city > 0 { s.prayer_city - 1 } else { s.city }];
     let g = roozpod_core::from_day(roozpod_core::GREGORIAN, day);

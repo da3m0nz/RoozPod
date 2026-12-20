@@ -238,6 +238,9 @@ jobs:
           app=target/universal-apple-darwin/release/bundle/macos/RoozPod.app
           lipo "$app/Contents/MacOS/$(ls "$app/Contents/MacOS" | head -1)" -verify_arch arm64 x86_64
           version=$(node -p "require('./app/src-tauri/tauri.conf.json').version")
+          # the widgets for the widget gallery (mac/widgets), inside the app
+          bash tools/mac_widgets.sh "$app" "$version"
+          codesign --verify --deep --strict "$app"
           mkdir -p downloads2
           bash tools/macos-pkg.sh "$app" "$version" tools/installer/installer-background.png downloads2/RoozPod-macOS.pkg
       - name: Install over RoozPod 1, launch and remove
@@ -251,7 +254,13 @@ jobs:
           app="/Applications/YoRHa Software/RoozPod.app"
           codesign --verify --deep --strict "$app"
           test "$(defaults read "$app/Contents/Info" CFBundleShortVersionString)" = "$(node -p "require('./app/src-tauri/tauri.conf.json').version")"
-          if [ -e "$app/Contents/PlugIns" ]; then echo "::error::RoozPod 1's widget extension was left in the app"; ls -R "$app/Contents/PlugIns"; exit 1; fi
+          # the widgets: built for both chips, sandboxed, and known to macOS once installed
+          ext="$app/Contents/PlugIns/RoozPodWidgets.appex"
+          lipo "$ext/Contents/MacOS/RoozPodWidgets" -verify_arch arm64 x86_64
+          codesign -d --entitlements - "$ext" 2>/dev/null | grep -q app-sandbox
+          test "$(defaults read "$ext/Contents/Info" CFBundleShortVersionString)" = "$(node -p "require('./app/src-tauri/tauri.conf.json').version")"
+          /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$app"
+          pluginkit -m -v -i io.github.da3m0nz.RoozPod.Widgets || true
           "$app/Contents/MacOS/$(ls "$app/Contents/MacOS" | head -1)" & pid=$!
           sleep 12
           kill -0 $pid || { echo "::error::RoozPod 2 exited at start"; exit 1; }

@@ -21,6 +21,7 @@ mod tools;
 mod v1;
 mod views;
 mod weather;
+mod widgetkit;
 
 use settings::Settings;
 use std::sync::Mutex;
@@ -811,6 +812,7 @@ fn main() {
                     feeds::alert_tick(&handle);
                     weather::adhan_tick(&handle);
                     extras::maybe_check(&handle);
+                    widgetkit::write(&handle);
                     let minute = now_minute();
                     if minute != last_minute {
                         last_minute = minute;

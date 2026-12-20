@@ -3,9 +3,12 @@
 
 // ---------- pieces ----------
 function monthGrid(m) {
-  let h = `<div class="weekdays">${(wide ? WEEKDAYS : SHORT).map(w => `<span>${w}</span>`).join('')}</div><div class="grid">`;
+  let h = `<div class="weekdays" aria-hidden="true">${(wide ? WEEKDAYS : SHORT).map(w => `<span>${w}</span>`).join('')}</div><div class="grid" role="group" aria-label="${esc(m.title)}">`;
   const offset = m.cells[0].column;
-  for (let i = 0; i < offset; i++) h += `<div class="day blank"></div>`;
+  for (let i = 0; i < offset; i++) h += `<div class="day blank" aria-hidden="true"></div>`;
+  // the selected day is the one stop for Tab; arrows move from day to day. A screen reader hears
+  // the whole date and what the day holds.
+  const month = String(m.title || '').split(' ')[0];
   for (const c of m.cells) {
     const cls = ['day', c.today && 'today', c.day === state.day && 'selected', c.holiday && 'holiday', c.column === 6 && 'fri'].filter(Boolean).join(' ');
     let inner = `<span class="n">${c.number}</span>`;
@@ -15,7 +18,9 @@ function monthGrid(m) {
       if (c.chips.length) inner += `<div class="dots" title="${esc(c.chips.map(x => x.text).join('\n'))}">${c.chips.slice(0, 4).map(x =>
         `<i class="${['', 'holiday', 'reminder'][x.role]}"></i>`).join('')}</div>`;
     } else if (c.reminder) inner += `<span class="dot"></span>`;
-    h += `<div class="${cls}" data-day="${c.day}" role="button" tabindex="-1" aria-label="${c.number}">${inner}</div>`;
+    const said = [`${WEEKDAYS[c.column]} ${c.number} ${month}`, c.today && 'امروز', c.holiday && 'تعطیل', c.reminder && 'یادآور دارد',
+      c.chips.length && c.chips.map(x => x.text).join('، ')].filter(Boolean).join('، ');
+    h += `<div class="${cls}" data-day="${c.day}" role="button" tabindex="${c.day === state.day ? 0 : -1}" aria-label="${esc(said)}" ${c.day === state.day ? 'aria-current="date"' : ''}>${inner}</div>`;
   }
   h += '</div>';
   if (wide) {
