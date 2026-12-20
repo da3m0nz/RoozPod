@@ -1,25 +1,26 @@
 # RoozPod (روزپاد)
 
-A Persian (Solar Hijri) calendar for the macOS menu bar and the Windows taskbar. The calendar engine is C++ (`src/core.cpp`); the interface is C on Windows (`src/windows.c`) and Objective-C on macOS (`src/mac.m`), sharing one design (`src/planner.h`, `src/design.h`, `src/theme.h`). There is no Linux version.
+A Persian (Solar Hijri) calendar for the macOS menu bar and the Windows taskbar. RoozPod 2 is a Tauri 2 app: the calendar engine is Rust (`core/`, a line-for-line port of RoozPod 1's `src/core.cpp`, checked against it by `tests/golden.c`), the app is Rust (`app/src-tauri/`) and the interface is HTML, CSS and plain JavaScript (`app/ui/`, no framework). The macOS widget gallery's widgets are Swift (`mac/widgets/`). RoozPod 1 (C, C++ and Objective-C in `src/`) is kept for reference. There is no Linux version.
 
 ## This project
 - Skills: `.claude/skills/ui-design` (from ckorhonen/claude-skills, MIT), used for all interface work.
-- Build: `python tools/build.py` (macOS) or `python tools/build.py windows` (needs Zig 0.13 and NSIS). Packages are written to `downloads/`.
-- Test the engine: `cc -O2 src/core.cpp tests/core.c -o /tmp/roozpod-test -lstdc++ && /tmp/roozpod-test`. Preview every page with `python tools/type_atlas.py && python tools/preview.py preview.png`.
+- Build: `cd app && npm install && npx tauri build --no-bundle` (Windows) or `npx tauri build --target universal-apple-darwin` (macOS). The installers are made as `.github/workflows/desktop.yml` and `release.yml` do: NSIS on Windows; `tools/mac_widgets.sh` then `tools/macos-pkg.sh` on macOS. The interface is embedded in the binary, so rebuild after changing `app/ui`.
+- Test: `cargo test` (the engine in `core/`, the app's own tests in `app/src-tauri`).
+- Tray icons: `python tools/tray_icons.py` draws `app/src-tauri/tray/` (a strip of the 31 days for each size; the app picks the taskbar's size).
 - Icons: interface icons are [Fluent UI System Icons](https://github.com/microsoft/fluentui-system-icons) (MIT, `assets/fluent`): the regular (outline) icon normally, the filled one for something switched on. Weather icons are Meteocons (MIT, `assets/meteocons`). Don't draw icons by hand: add the `_20_regular` and `_20_filled` SVGs to `assets/fluent`, list the icon in `tools/ui_icons.py` and run it to regenerate `src/ui_icons.h`. Use Fluent's `_rtl` version where there is one.
 - The interface is Persian first. Text is drawn by the app itself with Vazirmatn (body) and Doran (headings); keep both.
 - Installers:
   - Windows: `tools/installer.nsi`, for all users in `C:\Program Files\YoRHa Software\RoozPod` (asks for administrator rights). It removes per-user copies from earlier versions (`%LOCALAPPDATA%\Programs\RoozPod`, `C:\YoRHa Software\RoozPod`) and points "open at sign-in" at the new copy.
-  - macOS: `tools/macos-pkg.sh` (shared with every YoRHa Software app), called from `tools/package.py`. `RoozPod-macOS.dmg` still ships, holding the `.pkg`, because 1.4.4 and earlier download it to update.
+  - macOS: `tools/macos-pkg.sh` (shared with every YoRHa Software app), called from the desktop and release workflows. `RoozPod-macOS.dmg` still ships, holding the `.pkg`, because 1.4.4 and earlier download it to update.
   - Installer artwork: `tools/installer/`, from the brand kit.
-- In-app update links point at `RoozPod-Windows-Setup.exe` (`src/windows.c`) and `RoozPod-macOS.pkg` (`src/mac.m`). Don't rename those files.
-- CI: `.github/workflows/desktop.yml` builds, tests, installs and uninstalls on every push and pull request.
+- In-app update links point at `RoozPod-Windows-Setup.exe` and `RoozPod-macOS.pkg` (`app/src-tauri/src/extras.rs`, and in RoozPod 1 `src/windows.c` and `src/mac.m`). Don't rename those files.
+- CI: `.github/workflows/desktop.yml` builds, tests, installs (over the last release) and uninstalls on every push and pull request. `release.yml` builds RoozPod 2 the same way.
 - Release:
   1. Change `RP_VERSION` and `RP_VERSION_FA` in `src/version.h`.
   2. Write the notes in Persian in a new file, `docs/releases/vX.Y.Z.md` (start with `## روزپاد X.Y.Z`), then run `python tools/rtl.py` on it.
   3. Merge to `main`: `.github/workflows/release.yml` publishes the release automatically, with the notes from `tools/release_notes.sh`.
   4. To fix a published version's notes, edit its file in `docs/releases/`; `.github/workflows/release-notes.yml` updates the release page.
-- Calendar data is updated once a year; see `docs/MAINTENANCE.md`.
+- Calendar data is updated once a year; see `docs/MAINTENANCE.md`. `tools/update_data.py` regenerates both `src/tables.h` and `core/src/tables.rs`.
 - `tools/rtl.py` is the brand kit's right-to-left tool; CI checks `README.md` and `docs/releases/` with it.
 
 ## YoRHa Software rules (shared by every YoRHa Software project)

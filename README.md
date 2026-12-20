@@ -26,14 +26,12 @@
 
 <table>
 <tr>
-<td width="50%" valign="top"><img src="docs/screenshots/mac-month-light.png" alt="Persian month and weather on macOS" width="100%"><br><sub>macOS · Light</sub></td>
-<td width="50%" valign="top"><img src="docs/screenshots/win-month-dark.png" alt="Persian month and daily events on Windows" width="100%"><br><sub>Windows · Dark</sub></td>
+<td width="50%" valign="top"><img src="docs/screenshots/month-light.png" alt="The Persian month, the selected day's events and prayer times in the large window" width="100%"><br><sub>Large window · Light</sub></td>
+<td width="50%" valign="top"><img src="docs/screenshots/month-dark.png" alt="The same month in the dark theme" width="100%"><br><sub>Large window · Dark</sub></td>
 </tr>
 </table>
 
-[Convert a date on macOS](docs/screenshots/mac-convert-dark.png) · [Take notes on Windows](docs/screenshots/win-notes-light.png)
-
-Captured by the [desktop build](https://github.com/da3m0nz/RoozPod/actions/runs/49149981125) on both platforms.
+[The small window, opened from the taskbar or menu bar](docs/screenshots/small-dark.png)
 
 ## Download
 
@@ -112,23 +110,24 @@ Each release includes a `SHA256SUMS.txt` file. Compare it with:
 
 ## Build from source
 
-The calendar engine is written in C++, and the interface in C (Windows) and Objective-C (macOS). Both share one design (`src/planner.h`, `src/design.h`) and need no other interface library.
+RoozPod 2 is a [Tauri 2](https://tauri.app) app: the calendar engine and the app are written in Rust (`core/`, `app/src-tauri/`), and the interface in HTML, CSS and plain JavaScript (`app/ui/`), shown by the system's own web view (WebView2 on Windows, WebKit on macOS). It needs [Rust](https://rustup.rs) and [Node.js](https://nodejs.org) 22.
 
 ```sh
-python -m pip install Pillow uharfbuzz freetype-py
-python tools/build.py          # on macOS (needs Xcode command line tools)
-python tools/build.py windows  # on Windows, Linux or macOS (needs Zig 0.13 and NSIS)
+cd app
+npm install
+npx tauri build --no-bundle                             # Windows: target/release/roozpod.exe
+npx tauri build --target universal-apple-darwin         # macOS: RoozPod.app
 ```
 
-Packages are written to `downloads`. Test the calendar engine with:
+The installers are made from those as the [desktop build](.github/workflows/desktop.yml) does: NSIS with `tools/installer.nsi` on Windows, and `tools/mac_widgets.sh` (the widget gallery's widgets) then `tools/macos-pkg.sh` on macOS. Test the calendar engine with:
 
 ```sh
-cc -O2 src/core.cpp tests/core.c -o /tmp/roozpod-test -lstdc++ && /tmp/roozpod-test
+cargo test -p roozpod-core
 ```
 
 ## Builds and releases
 
-On every push, GitHub Actions builds RoozPod for Windows and macOS, runs the tests, installs and uninstalls it, and captures every page. A new release is published when `RP_VERSION` in `src/version.h` changes, with the notes in `docs/releases/<tag>.md`; editing a published version's notes file updates its release page. The installers share one layout with every YoRHa Software app:
+On every push, GitHub Actions builds RoozPod for Windows and macOS, runs the tests, installs it over the last release (checking that settings, reminders and notes move across), starts it, uninstalls it, and captures its windows. A new release is published when `RP_VERSION` in `src/version.h` changes, with the notes in `docs/releases/<tag>.md`; editing a published version's notes file updates its release page. The installers share one layout with every YoRHa Software app:
 
 | | Windows | macOS |
 |---|---|---|
@@ -140,13 +139,13 @@ On every push, GitHub Actions builds RoozPod for Windows and macOS, runs the tes
 
 | Path | Contents |
 |---|---|
-| `src/core.cpp` | Date conversion, events, holidays and search |
-| `src/theme.h` | Colours, type sizes and spacing |
-| `src/version.h` | Version, publisher and copyright |
-| `src/design.h` | Icons, the day card and the hover card |
-| `src/planner.h` | The main window's pages and how they're drawn |
-| `src/windows.c`, `src/mac.m` | Windows and macOS integration |
-| `tools/` | Data, fonts, icons, installers and packages |
+| `core/` | The calendar engine in Rust: date conversion, events, holidays, search, prayer times and the sky |
+| `app/src-tauri/` | The app: windows, tray and menu bar, reminders, notes, weather, sync and settings |
+| `app/ui/` | The interface: every page, in HTML, CSS and JavaScript |
+| `mac/widgets/` | The macOS widget gallery's widgets (Swift) |
+| `src/version.h` | Version, publisher and copyright (a release is published when it changes) |
+| `src/` | RoozPod 1 (C++, C and Objective-C), kept for reference and its engine's tests |
+| `tools/` | Data, icons, installers and packages |
 
 ## Contributors
 
@@ -173,7 +172,7 @@ Ideas, bug reports and pull requests are welcome. See [CONTRIBUTING.md](.github/
 
 ‏**روزپاد** روز ماه شمسی را در نوار منوی مک یا نوار وظیفهٔ ویندوز نشان می‌دهد. روی عدد روز کلیک کنید تا مناسبت‌ها را ببینید، تاریخ شمسی را به میلادی و قمری تبدیل کنید یا برای یک روز یادآور بگذارید.
 
-[نمای روشن در مک](docs/screenshots/mac-month-light.png) · [نمای تیره در ویندوز](docs/screenshots/win-month-dark.png)
+[نمای روشن](docs/screenshots/month-light.png) · [نمای تیره](docs/screenshots/month-dark.png) · [پنجرهٔ کوچک](docs/screenshots/small-dark.png)
 
 ### ‏دریافت
 
@@ -222,7 +221,7 @@ Ideas, bug reports and pull requests are welcome. See [CONTRIBUTING.md](.github/
 - ‏**نسخهٔ تازه:** روزی یک بار بررسی می‌شود و اگر نسخهٔ تازه‌ای منتشر شده باشد، یک اعلان بی‌صدا نشان داده می‌شود. فقط نشانی عمومی انتشارهای GitHub خوانده می‌شود و می‌توانید این کار را در تنظیمات خاموش کنید.
 - ‏**دسته‌های رویداد:** رسمی ایران، ایران باستان، بین‌المللی (شامل مناسبت‌های آمریکا مثل روز شکرگزاری، روز استقلال، روز یادبود و روز کارگر، و مناسبت‌های مسیحی مثل عید پاک و کریسمس)، شیعی، اصناف و مشاغل و شخصی. هر دسته جداگانه روشن یا خاموش می‌شود. نام دری ماه‌های شمسی (حمل، ثور…) و نام انگلیسی ماه‌های میلادی هم قابل انتخاب است.
 
-تصویرهای [تقویم](docs/screenshots/mac-month-light.png)، [تبدیل تاریخ](docs/screenshots/mac-convert-dark.png) و [یادداشت‌ها](docs/screenshots/win-notes-light.png) را ببینید.
+‏تصویرهای [پنجرهٔ بزرگ](docs/screenshots/month-light.png) و [پنجرهٔ کوچک](docs/screenshots/small-dark.png) را ببینید.
 
 ### ‏استفاده
 
@@ -256,25 +255,22 @@ Ideas, bug reports and pull requests are welcome. See [CONTRIBUTING.md](.github/
 
 ### ‏ساخت از سورس
 
-‏موتور تقویم با C++ و رابط کاربری با C و Objective-C نوشته شده است. هر دو سیستم یک طراحی مشترک دارند (`src/planner.h` و `src/design.h`) و هیچ کتابخانهٔ رابط کاربری دیگری لازم نیست.
+‏روزپاد ۲ یک برنامهٔ Tauri 2 است: موتور تقویم و خود برنامه با Rust نوشته شده‌اند (`core/` و `app/src-tauri/`) و رابط کاربری با HTML، CSS و JavaScript ساده (`app/ui/`) که با نمایشگر وب خود سیستم نشان داده می‌شود (WebView2 در ویندوز و WebKit در مک). برای ساخت، Rust و Node.js 22 لازم است.
 
 </div>
 
 ```sh
-python -m pip install Pillow uharfbuzz freetype-py
-python tools/build.py          # on macOS (needs Xcode command line tools)
-python tools/build.py windows  # on Windows, Linux or macOS (needs Zig 0.13; set ZIG if not on PATH)
+cd app
+npm install
+npx tauri build --no-bundle                             # Windows: target/release/roozpod.exe
+npx tauri build --target universal-apple-darwin         # macOS: RoozPod.app
 ```
 
 <div dir="rtl">
 
-‏بسته‌ها در پوشهٔ `downloads` ساخته می‌شوند. برای دیدن پیش‌نمایش همهٔ صفحه‌ها روی هر سیستمی (به Pillow با پشتیبانی RAQM نیاز دارد):
+‏نصب‌کننده‌ها همان‌طور که در [ساخت خودکار](.github/workflows/desktop.yml) آمده ساخته می‌شوند: در ویندوز با NSIS و `tools/installer.nsi`، و در مک با `tools/mac_widgets.sh` (ویجت‌های مک) و سپس `tools/macos-pkg.sh`.
 
 </div>
-
-```sh
-python tools/type_atlas.py && python tools/preview.py preview.png
-```
 
 <div dir="rtl">
 
@@ -283,22 +279,22 @@ python tools/type_atlas.py && python tools/preview.py preview.png
 </div>
 
 ```sh
-cc -O2 src/core.cpp tests/core.c -o /tmp/roozpod-test -lstdc++ && /tmp/roozpod-test
+cargo test -p roozpod-core
 ```
 
 <div dir="rtl">
 
 | ‏مسیر | ‏محتوا |
 |---|---|
-| `src/core.cpp` | ‏تبدیل تاریخ، رویدادها، تعطیلات و جست‌وجو |
-| `src/theme.h` | ‏رنگ‌ها، اندازهٔ متن و فاصله‌ها |
-| `src/version.h` | ‏نسخه، ناشر و متن حق نشر |
-| `src/design.h` | ‏آیکون‌ها، کارت روز و کارت شناور |
-| `src/planner.h` | ‏صفحه‌های پنجرهٔ اصلی و نحوهٔ رسم آن‌ها |
-| `src/windows.c`، `src/mac.m` | ‏اتصال به ویندوز و مک |
-| `tools/` | ‏ساخت داده، فونت، آیکون و بسته‌ها |
+| `core/` | ‏موتور تقویم با Rust: تبدیل تاریخ، رویدادها، تعطیلات، جست‌وجو، اوقات شرعی و آسمان |
+| `app/src-tauri/` | ‏خود برنامه: پنجره‌ها، نوار وظیفه و نوار منو، یادآورها، یادداشت‌ها، آب‌وهوا، همگام‌سازی و تنظیمات |
+| `app/ui/` | ‏رابط کاربری: همهٔ صفحه‌ها با HTML، CSS و JavaScript |
+| `mac/widgets/` | ‏ویجت‌های مک (Swift) |
+| `src/version.h` | ‏نسخه، ناشر و متن حق نشر (با تغییرش نسخهٔ تازه منتشر می‌شود) |
+| `src/` | ‏روزپاد ۱ (C++، C و Objective-C)، برای مرجع و آزمون‌های موتور |
+| `tools/` | ‏ساخت داده، آیکون‌ها، نصب‌کننده‌ها و بسته‌ها |
 
-‏با هر push، GitHub Actions نسخهٔ ویندوز و مک را از سورس می‌سازد، آزمون‌ها را اجرا می‌کند و از همهٔ صفحه‌ها اسکرین‌شات می‌گیرد. با ساخت برچسب `v*`، نسخهٔ جدید در صفحهٔ Releases منتشر می‌شود.
+‏با هر push، GitHub Actions نسخهٔ ویندوز و مک را از سورس می‌سازد، آزمون‌ها را اجرا می‌کند، برنامه را روی آخرین نسخهٔ منتشرشده نصب می‌کند (و بررسی می‌کند تنظیمات، یادآورها و یادداشت‌ها منتقل شوند)، اجرا و حذفش می‌کند و از پنجره‌ها اسکرین‌شات می‌گیرد. با تغییر `RP_VERSION` در `src/version.h`، نسخهٔ جدید با یادداشت‌های `docs/releases/<tag>.md` در صفحهٔ Releases منتشر می‌شود.
 
 #### ‏مجوز
 
