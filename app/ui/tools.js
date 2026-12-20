@@ -193,7 +193,7 @@ const groupDigits = s => fa(latin(s).replace(/\D/g, '').replace(/\B(?=(\d{3})+(?
 pages.tools = async function (main) {
   const t = state.tool;
   for (const k of ['a', 'b']) if (!t[k]) t[k] = state.today;
-  if (!t.born) t.born = state.today - 11000;
+  if (!t.born) t.born = 2451290;   // 1 Ordibehesht 1378 (21 April 1999)
   main.innerHTML = `<div class="tools">
     <nav class="card tool-list" aria-label="ابزارها">${TOOLS.map(([id, name, ic]) =>
       `<button class="side-row ${t.mode === id ? 'on' : ''}" data-t="mode" data-k="${id}">${icon(ic, t.mode === id)}${name}</button>`).join('')}</nav>

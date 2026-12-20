@@ -17,8 +17,6 @@ function monthGrid(m) {
     } else if (c.reminder) inner += `<span class="dot"></span>`;
     h += `<div class="${cls}" data-day="${c.day}" role="button" tabindex="-1" aria-label="${c.number}">${inner}</div>`;
   }
-  // the small window always shows six weeks, so nothing under the grid moves from month to month
-  if (!wide) for (let i = offset + m.cells.length; i < 42; i++) h += `<div class="day blank"></div>`;
   h += '</div>';
   if (wide) {
     // under the grid: this month's holidays and reminders, in order
@@ -76,7 +74,7 @@ function weatherRow(w) {
   const target = wide ? 'data-page="weather"' : 'data-open="weather"';
   return `<button class="wx-row" ${target} title="آب‌وهوای ${esc(w.city)} با جزئیات">
     ${weatherIcon(d.icon, 40)}<b class="wx-row-temp">${d.temp}</b>
-    <span class="wx-row-text"><b>${esc(d.words)}، ${esc(w.city)}</b><span><span class="deg">${d.high}</span> / <span class="deg">${d.low}</span>${d.rain ? ` · باران ${esc(d.rain)}` : ''}</span></span>
+    <span class="wx-row-text"><b>${esc(d.words)}، ${esc(w.city)}</b><span><span class="deg">${d.high}</span> / <span class="deg">${d.low}</span>${d.rain ? `<span class="sep-bar">|</span>باران ${esc(d.rain)}` : ''}</span></span>
     ${a ? `<span class="aqi-pill lvl${a.level}" title="کیفیت هوا: ${esc(a.words)}"><i></i>هوا ${esc(a.value)}</span>` : ''}</button>`;
 }
 

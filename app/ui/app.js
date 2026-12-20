@@ -11,6 +11,9 @@ const wide = label === 'full';
 /** A sticky note or a widget on the desktop. */
 const desk = /^(sticky|widget)-/.test(label);
 document.documentElement.dataset.os = /Mac/.test(navigator.userAgent) ? 'mac' : /Windows/.test(navigator.userAgent) ? 'win' : 'linux';
+// the web view's own menu (Back, Refresh, Print…) means nothing here, in any window: only text
+// fields keep theirs (cut, copy, paste)
+document.addEventListener('contextmenu', e => { if (!e.target.closest?.('input, textarea, [contenteditable="true"], [contenteditable=""]')) e.preventDefault(); });
 document.body.className = wide ? 'full' : label === 'hover' ? 'board hover' : label === 'notice' ? 'notice' : label === 'menu' ? 'menu' : desk ? 'desk' : 'board';
 // the small and large windows and the hover card start hidden: they settle in when they first show
 if (['board', 'full', 'hover'].includes(label)) document.body.classList.add('pre');
@@ -46,26 +49,26 @@ const SHORT = ['ش', 'ی', 'د', 'س', 'چ', 'پ', 'ج'];
 //   edge: hairlines, ink/muted/faint: text, accent and on (text on the accent), red: holidays.
 const THEMES = [
   { name: 'فصل', note: 'رنگ تأکید با فصل عوض می‌شود.',
-    light: { g: '#E6E2D3', paper: '#F2F1EC', surface: '#FFFFFF', sunk: '#E9E7E0', edge: '#D9D6CC', ink: '#1F1E1C', muted: '#6E6D66', faint: '#A8A59C', red: '#B04028' },
-    dark: { g: '#1D1B15', paper: '#14140F', surface: '#1F1E1C', sunk: '#191915', edge: '#34322D', ink: '#EDE9E1', muted: '#A39D94', faint: '#6F6A63', red: '#EF8070' } },
+    light: { g: '#E9DCC4', paper: '#F2F1EC', surface: '#FFFFFF', sunk: '#E9E7E0', edge: '#D9D6CC', ink: '#1F1E1C', muted: '#6E6D66', faint: '#A8A59C', red: '#B04028' },
+    dark: { g: '#2A2216', paper: '#14140F', surface: '#1F1E1C', sunk: '#191915', edge: '#34322D', ink: '#EDE9E1', muted: '#A39D94', faint: '#6F6A63', red: '#EF8070' } },
   { name: 'ساده', note: 'سفید و سیاه خالص با یک قرمز تیره.',
-    light: { g: '#F3F3F3', paper: '#FFFFFF', surface: '#FFFFFF', sunk: '#F5F5F5', edge: '#E3E3E3', ink: '#111111', muted: '#666666', faint: '#A6A6A6', accent: '#A4161A', on: '#FFFFFF', red: '#A4161A' },
-    dark: { g: '#151515', paper: '#0B0B0B', surface: '#161616', sunk: '#111111', edge: '#2A2A2A', ink: '#F2F2F2', muted: '#9A9A9A', faint: '#616161', accent: '#F0625C', on: '#0B0B0B', red: '#F0625C' } },
+    light: { g: '#ECECEC', paper: '#FFFFFF', surface: '#FFFFFF', sunk: '#F5F5F5', edge: '#E3E3E3', ink: '#111111', muted: '#666666', faint: '#A6A6A6', accent: '#A4161A', on: '#FFFFFF', red: '#A4161A' },
+    dark: { g: '#1B1B1B', paper: '#0B0B0B', surface: '#161616', sunk: '#111111', edge: '#2A2A2A', ink: '#F2F2F2', muted: '#9A9A9A', faint: '#616161', accent: '#F0625C', on: '#0B0B0B', red: '#F0625C' } },
   { name: 'فیروزه', note: 'لاجوردی و فیروزه‌ای کاشی ایرانی.',
-    light: { g: '#D2E2F0', paper: '#E3EEEE', surface: '#F6FBFA', sunk: '#D5E5E5', edge: '#BFD5D6', ink: '#122B33', muted: '#4B656C', faint: '#89A2A7', accent: '#1F4E8C', on: '#FFFFFF', red: '#B04028' },
-    dark: { g: '#0E2633', paper: '#0D1726', surface: '#142236', sunk: '#101C2E', edge: '#24364F', ink: '#E8EEF5', muted: '#93A3B8', faint: '#5D6E86', accent: '#4FC7C0', on: '#0D1726', red: '#F08A78' } },
+    light: { g: '#C2DAF0', paper: '#E3EEEE', surface: '#F6FBFA', sunk: '#D5E5E5', edge: '#BFD5D6', ink: '#122B33', muted: '#4B656C', faint: '#89A2A7', accent: '#1F4E8C', on: '#FFFFFF', red: '#B04028' },
+    dark: { g: '#0C3142', paper: '#0D1726', surface: '#142236', sunk: '#101C2E', edge: '#24364F', ink: '#E8EEF5', muted: '#93A3B8', faint: '#5D6E86', accent: '#4FC7C0', on: '#0D1726', red: '#F08A78' } },
   { name: 'شب', note: 'سرمه‌ای عمیق با طلایی.',
-    light: { g: '#E9E3D3', paper: '#DFE4EF', surface: '#F4F6FB', sunk: '#D2D8E6', edge: '#BDC6D8', ink: '#141C2B', muted: '#535D72', faint: '#8F99AD', accent: '#7A5600', on: '#FFFFFF', red: '#B04028' },
-    dark: { g: '#1B1A35', paper: '#0E1422', surface: '#161E30', sunk: '#121929', edge: '#273248', ink: '#EDF0F7', muted: '#97A1B6', faint: '#5D6880', accent: '#E0A23B', on: '#0E1422', red: '#F08A78' } },
+    light: { g: '#EADFC2', paper: '#DFE4EF', surface: '#F4F6FB', sunk: '#D2D8E6', edge: '#BDC6D8', ink: '#141C2B', muted: '#535D72', faint: '#8F99AD', accent: '#7A5600', on: '#FFFFFF', red: '#B04028' },
+    dark: { g: '#25234D', paper: '#0E1422', surface: '#161E30', sunk: '#121929', edge: '#273248', ink: '#EDF0F7', muted: '#97A1B6', faint: '#5D6880', accent: '#E0A23B', on: '#0E1422', red: '#F08A78' } },
   { name: 'باغ', note: 'سبز آرام روی کاغذ مریم‌گلی.',
-    light: { g: '#E8EDD4', paper: '#DFEAD9', surface: '#F5F9F1', sunk: '#D1DFC9', edge: '#BACDB0', ink: '#18241A', muted: '#516355', faint: '#8EA090', accent: '#2F6B40', on: '#FFFFFF', red: '#B04028' },
-    dark: { g: '#122219', paper: '#121814', surface: '#1A221C', sunk: '#161D18', edge: '#2C382F', ink: '#E6EEE7', muted: '#98A79B', faint: '#5F6D62', accent: '#7CC48F', on: '#121814', red: '#EF8070' } },
+    light: { g: '#E5ECC2', paper: '#DFEAD9', surface: '#F5F9F1', sunk: '#D1DFC9', edge: '#BACDB0', ink: '#18241A', muted: '#516355', faint: '#8EA090', accent: '#2F6B40', on: '#FFFFFF', red: '#B04028' },
+    dark: { g: '#0F3220', paper: '#121814', surface: '#1A221C', sunk: '#161D18', edge: '#2C382F', ink: '#E6EEE7', muted: '#98A79B', faint: '#5F6D62', accent: '#7CC48F', on: '#121814', red: '#EF8070' } },
   { name: 'YoRHa', note: 'خاکی و قهوه‌ای، با گوشه‌های تیز.', sharp: true,
-    light: { g: '#CFC8AB', paper: '#DAD4BB', surface: '#E4DFCA', sunk: '#D1CAAE', edge: '#BDB59A', ink: '#3E3B33', muted: '#6B6656', faint: '#9C957E', accent: '#4E4B42', on: '#E4DFCA', red: '#9C3A26' },
-    dark: { g: '#2C2A23', paper: '#25241F', surface: '#302E28', sunk: '#2A2924', edge: '#47443A', ink: '#D9D3BA', muted: '#A39C83', faint: '#6E6956', accent: '#CFC7A6', on: '#25241F', red: '#E08A6E' } },
+    light: { g: '#C9C09C', paper: '#DAD4BB', surface: '#E4DFCA', sunk: '#D1CAAE', edge: '#BDB59A', ink: '#3E3B33', muted: '#6B6656', faint: '#9C957E', accent: '#4E4B42', on: '#E4DFCA', red: '#9C3A26' },
+    dark: { g: '#37342A', paper: '#25241F', surface: '#302E28', sunk: '#2A2924', edge: '#47443A', ink: '#D9D3BA', muted: '#A39C83', faint: '#6E6956', accent: '#CFC7A6', on: '#25241F', red: '#E08A6E' } },
   { name: 'غروب', note: 'هلویی، سرخابی و بنفش.',
-    light: { g: '#EED3E6', paper: '#F8E2D9', surface: '#FFF5F1', sunk: '#F0D3C7', edge: '#E4BFB1', ink: '#2A1521', muted: '#735A65', faint: '#AE949E', accent: '#A82A63', on: '#FFFFFF', red: '#A83A22' },
-    dark: { g: '#2A1131', paper: '#170F22', surface: '#21162F', sunk: '#1C1328', edge: '#382848', ink: '#F4E9F2', muted: '#B09BB5', faint: '#6F5D78', accent: '#FF6FA8', on: '#170F22', red: '#FF8A78' } },
+    light: { g: '#F0C6E0', paper: '#F8E2D9', surface: '#FFF5F1', sunk: '#F0D3C7', edge: '#E4BFB1', ink: '#2A1521', muted: '#735A65', faint: '#AE949E', accent: '#A82A63', on: '#FFFFFF', red: '#A83A22' },
+    dark: { g: '#3B1342', paper: '#170F22', surface: '#21162F', sunk: '#1C1328', edge: '#382848', ink: '#F4E9F2', muted: '#B09BB5', faint: '#6F5D78', accent: '#FF6FA8', on: '#170F22', red: '#FF8A78' } },
   { name: 'کنتراست بالا', note: 'بیشترین خوانایی.', strong: true,
     light: { paper: '#FFFFFF', surface: '#FFFFFF', sunk: '#FFFFFF', edge: '#000000', ink: '#000000', muted: '#1A1A1A', faint: '#4D4D4D', accent: '#0037B3', on: '#FFFFFF', red: '#B00000' },
     dark: { paper: '#000000', surface: '#000000', sunk: '#000000', edge: '#FFFFFF', ink: '#FFFFFF', muted: '#E6E6E6', faint: '#B3B3B3', accent: '#FFD400', on: '#000000', red: '#FF7A7A' } },
@@ -170,7 +173,16 @@ async function render() {
     app.append(main);
     await page(main);
     if (fresh && !document.body.classList.contains('pre')) enter(main);
-    requestAnimationFrame(() => invoke('fit_board', { height: app.offsetHeight + 1 }));   // offsetHeight: not shrunk by the entrance's scale
+    // The window's height is measured when it opens (and when its page changes), with room for a
+    // six-week month, and then kept: going from month to month never resizes it.
+    if (fresh || state.refit !== false) {
+      state.refit = false;
+      requestAnimationFrame(() => {
+        const g = app.querySelector('.grid'), d = g?.querySelector('.day');
+        const extra = g && d ? (6 - Math.ceil(g.children.length / 7)) * d.offsetHeight : 0;
+        invoke('fit_board', { height: app.offsetHeight + 1 + extra });   // offsetHeight: not shrunk by the entrance's scale
+      });
+    }
   }
 }
 /** Plays the page's entrance once. */

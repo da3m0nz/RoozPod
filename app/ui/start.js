@@ -94,7 +94,7 @@ async function startMenu() {
   state.wx = (await invoke('weather', { day: state.today }))?.today;
   await refreshToday();
   state.day = state.today;
-  if (wide && pages[state.settings.page]) state.page = state.settings.page;
+  if (wide) state.page = 'month';   // the large window always opens on the calendar
   if (!wide && !state.settings.onboarded) state.page = 'welcome';
   await render();
   // shown before this page was listening (started with the window open): settle now
@@ -108,12 +108,13 @@ async function startMenu() {
   // switching windows: this one shows as the other fades; hiding puts the page back in its hidden pose
   own('revealed', () => settle());
   own('leaving', () => document.body.classList.add('leaving'));
-  own('hidden', () => { document.body.classList.remove('leaving'); document.body.classList.add('pre'); });
+  own('hidden', () => { state.refit = true; if (wide && state.page !== 'month') { state.page = 'month'; render.shown = null; } document.body.classList.remove('leaving'); document.body.classList.add('pre'); });
   tauri.event.listen('sync', () => { if (state.page === 'settings') refresh(); });
   tauri.event.listen('update', () => { if (state.page === 'settings' && state.pref?.section === 'about') refresh(); });
   own('closing', () => flushNote().catch(() => {}));
   // switching windows: draw the page while hidden, then ask to be shown
   own('prepare', async e => {
+    state.refit = true;
     try {
       state.wx = (await invoke('weather', { day: state.today }))?.today;   // it may have come before this window was listening
       await refreshClocks();
@@ -122,7 +123,7 @@ async function startMenu() {
     finally { requestAnimationFrame(() => invoke('reveal', { label: wide ? 'full' : 'board' }).then(settle)); }
   });
   tauri.event.listen('new-day', async () => { const was = state.day === state.today; await refreshToday(); if (was) state.day = state.today; render(); });
-  tauri.event.listen('settings', async () => { state.settings = await invoke('get_settings'); await refreshClocks(); state.wx = (await invoke('weather', { day: state.today }))?.today; render(); });
+  tauri.event.listen('settings', async () => { state.refit = true; state.settings = await invoke('get_settings'); await refreshClocks(); state.wx = (await invoke('weather', { day: state.today }))?.today; render(); });
   setInterval(refreshClocks, 15000);
-  tauri.event.listen('weather', async () => { state.wx = (await invoke('weather', { day: state.today }))?.today; if (!document.activeElement?.closest('input,textarea,[contenteditable]')) refresh(); });
+  tauri.event.listen('weather', async () => { state.refit = true; state.wx = (await invoke('weather', { day: state.today }))?.today; if (!document.activeElement?.closest('input,textarea,[contenteditable]')) refresh(); });
 })();
