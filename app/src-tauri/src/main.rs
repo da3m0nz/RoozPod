@@ -10,6 +10,7 @@ mod data;
 mod desk;
 mod extras;
 mod feeds;
+mod messages;
 mod notes;
 mod ical;
 mod notice;
@@ -813,6 +814,7 @@ fn main() {
                     weather::adhan_tick(&handle);
                     extras::maybe_check(&handle);
                     widgetkit::write(&handle);
+                    messages::tick(&handle);
                     let minute = now_minute();
                     if minute != last_minute {
                         last_minute = minute;

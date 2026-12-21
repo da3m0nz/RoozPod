@@ -147,6 +147,9 @@ const prefs = {
         <div class="row"><span class="grow-label caption ${u.state === 3 || u.state === 5 ? 'red' : ''}" role="status">${status || 'هنوز بررسی نشده است.'}</span>
           ${u.state === 7 || u.state === 5 ? `<button class="btn prominent" data-s="install">دریافت و نصب ${u.state === 7 ? 'نسخهٔ ' + v : ''}</button>`
             : u.state === 1 || u.state === 4 ? '' : '<button class="link" data-s="check">بررسی الآن</button>'}</div></div>
+      <h2 class="section">پیام‌ها</h2>
+      <div class="card rows">${sw('messages', 'پیام‌های روزپاد', s.messages !== false)}</div>
+      <p class="caption">گاهی پیام کوتاهی از سازندهٔ روزپاد، مثل تبریک یک مناسبت. فقط یک فایل عمومی از GitHub خوانده می‌شود و چیزی از رایانهٔ شما فرستاده نمی‌شود.</p>
       <h2 class="section">نرم‌افزارها و داده‌های آزاد</h2>
       <div class="card rows credits">${CREDITS.map(([n, l, w]) => `<div class="row"><span class="grow-label">${n}<span class="caption">${w}</span></span><span class="caption" dir="ltr">${l}</span></div>`).join('')}</div>
       <button class="btn wide-btn" data-s="github">صفحهٔ روزپاد در GitHub</button>
@@ -247,7 +250,7 @@ pages.settings = async function (main) {
     const on = e.target.checked;
     if (k === 'sync') { await invoke('set_sync', { on }); return; }
     if (k === 'autostart') { e.target.checked = await invoke('set_autostart', { on }); return; }
-    if (['hotkeys', 'close_outside', 'adhan', 'meeting_alert', 'show_clocks', 'weather', 'weather_alert', 'prayers', 'update_check'].includes(k)) return saveSettings({ [k]: on });
+    if (['hotkeys', 'close_outside', 'adhan', 'meeting_alert', 'show_clocks', 'weather', 'weather_alert', 'prayers', 'update_check', 'messages'].includes(k)) return saveSettings({ [k]: on });
     if (k.startsWith('widget')) { const w = [...(s.widgets || [false, false, false])]; w[Number(k.slice(6))] = on; return saveSettings({ widgets: w }); }
     if (k === 'sky') return saveSettings({ mask: on ? s.mask & ~(1 << 13) : s.mask | 1 << 13 });
     if (k.startsWith('bit')) { const i = Number(k.slice(3)); return saveSettings({ mask: on ? s.mask | 1 << i : s.mask & ~(1 << i) }); }
