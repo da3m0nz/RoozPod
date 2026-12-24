@@ -1141,5 +1141,4 @@ html[data-strong="1"] .lit::before, html[data-strong="1"] .lit::after { display:
 .wall-steps { display: flex; justify-content: space-between; gap: 8px; padding: 0 12px 12px; }
 .wall-steps .btn { display: inline-flex; align-items: center; gap: 6px; padding-inline: 14px; }
 .wall-steps .btn:disabled { opacity: .4; }
-.wall-about b { display: flex; gap: .3em; }
-.wall-about b bdi { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; unicode-bidi: isolate; }
+.wall-about .t { unicode-bidi: plaintext; text-align: right; }

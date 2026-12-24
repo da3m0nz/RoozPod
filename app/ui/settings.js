@@ -100,8 +100,8 @@ function wallpaperPage(s, info) {
   const today = c ? `<div class="wall-today">
       <div class="wall-preview" style="background:${w.thumb ? `url(${w.thumb}) center / cover` : 'var(--sunk)'}">${stamp}
         ${w.locked ? `<span class="wall-locked">${icon('lock_closed', true)} قفل</span>` : ''}</div>
-      <div class="wall-bar"><span class="wall-about"><b title="${esc(c.title)}">${w.locked ? '' : 'امروز: '}<bdi dir="auto">${esc(c.title)}</bdi></b>
-          <span class="caption">از ${esc(c.source)}${c.credit ? ` ـ <bdi>${esc(c.credit)}</bdi>` : ''} | ${sizeOf(c.w, c.h)}</span></span>
+      <div class="wall-bar"><span class="wall-about"><b class="t" dir="auto" title="${esc(c.title)}">${esc(c.title)}</b>
+          <span class="caption">${w.locked ? 'قفل شده' : 'امروز'} | از ${esc(c.source)}${c.credit ? ` ـ <bdi>${esc(c.credit)}</bdi>` : ''} | ${sizeOf(c.w, c.h)}</span></span>
         <span class="wall-actions">
         <button class="btn round ${w.liked ? 'on' : ''}" data-s="wall-like" title="${w.liked ? 'دوست داشتم (این عکس پاک نمی‌شود)' : 'دوست دارم'}" aria-pressed="${!!w.liked}">${icon('heart', w.liked)}</button>
         <button class="btn round ${w.locked ? 'on' : ''}" data-s="wall-lock" title="${w.locked ? 'برداشتن قفل' : 'قفل کردن این والپیپر'}" aria-pressed="${!!w.locked}">${icon(w.locked ? 'lock_closed' : 'lock_open', w.locked)}</button>
