@@ -1136,3 +1136,5 @@ html[data-strong="1"] .lit::before, html[data-strong="1"] .lit::after { display:
 .wall-about b, .wall-about .caption { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .wall-actions { display: flex; align-items: center; gap: 8px; }
 .wall-actions .wall-next { margin-inline-start: auto; }
+.wide-btn.subtle-danger { background: none; color: var(--red); font-size: var(--footnote); height: 32px; }
+.wide-btn.subtle-danger:hover { background: var(--hover-cell); }

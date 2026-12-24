@@ -275,7 +275,8 @@ const prefs = {
       <h2 class="section">نرم‌افزارها و داده‌های آزاد</h2>
       <div class="card rows credits">${CREDITS.map(([n, l, w]) => `<div class="row"><span class="grow-label">${n}<span class="caption">${w}</span></span><span class="caption" dir="ltr">${l}</span></div>`).join('')}</div>
       <button class="btn wide-btn" data-s="github">صفحهٔ روزپاد در GitHub</button>
-      <button class="btn wide-btn danger" data-s="quit">خروج از روزپاد</button>`;
+      <button class="btn wide-btn danger" data-s="quit">خروج از روزپاد</button>
+      <button class="btn wide-btn subtle-danger" data-s="uninstall">حذف روزپاد از این رایانه</button>`;
   },
 };
 
@@ -463,5 +464,6 @@ pages.settings = async function (main) {
     else if (k === 'refresh') { await invoke('refresh_fun'); refresh(); }
     else if (k === 'github') invoke('plugin:opener|open_url', { url: 'https://github.com/da3m0nz/RoozPod' });
     else if (k === 'quit') invoke('quit');
+    else if (k === 'uninstall') invoke('uninstall_app').catch(err => console.error(err));
   };
 };

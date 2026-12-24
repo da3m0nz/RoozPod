@@ -189,7 +189,57 @@ pub fn install_update(app: AppHandle) {
         #[cfg(not(any(windows, target_os = "macos")))]
         let opened = false;
         set(&app, |u| u.state = if opened { 6 } else { 5 });
+        // RoozPod closes so the installer can replace it (the new copy starts from the installer)
+        if opened { std::thread::sleep(Duration::from_millis(1500)); app.exit(0); }
     });
+}
+
+// ---------- removing RoozPod ----------
+
+/// «حذف روزپاد»: on Windows the uninstaller opens (it asks what to remove); on the Mac, which
+/// has no uninstaller, RoozPod asks, then removes itself (macOS asks for the password) and,
+/// if chosen, the person's data.
+#[tauri::command]
+pub async fn uninstall_app(app: AppHandle) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        use tauri_plugin_opener::OpenerExt;
+        let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+        let un = exe.parent().ok_or("no folder")?.join("Uninstall.exe");
+        if !un.exists() { return Err("Uninstall.exe was not found".into()); }
+        app.opener().open_path(un.to_string_lossy(), None::<&str>).map_err(|e| e.to_string())?;
+        std::thread::sleep(Duration::from_millis(800));
+        app.exit(0);
+        return Ok(());
+    }
+    #[cfg(target_os = "macos")]
+    {
+        use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
+        let ok = app.dialog().message("روزپاد از این مک حذف می‌شود. macOS برای این کار رمز عبور را می‌پرسد.").title("حذف روزپاد")
+            .kind(MessageDialogKind::Warning).buttons(MessageDialogButtons::OkCancelCustom("حذف".into(), "انصراف".into())).blocking_show();
+        if !ok { return Ok(()); }
+        let data = app.dialog().message("تنظیمات، یادآورها، یادداشت‌ها و والپیپرهای دریافت‌شده هم پاک شوند؟").title("حذف روزپاد")
+            .buttons(MessageDialogButtons::OkCancelCustom("پاک شوند".into(), "بمانند".into())).blocking_show();
+        let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+        let bundle = exe.ancestors().find(|p| p.extension().is_some_and(|e| e == "app")).ok_or("not in an app bundle")?.to_path_buf();
+        let quote = |p: &std::path::Path| p.to_string_lossy().replace('\\', "\\\\").replace('"', "\\\"").replace('\'', "'\\\\''");
+        let script = format!("do shell script \"rm -rf '{}'; rmdir '/Applications/YoRHa Software' 2>/dev/null; pkgutil --forget io.github.da3m0nz.RoozPod.pkg 2>/dev/null; true\" with administrator privileges", quote(&bundle));
+        let done = std::process::Command::new("/usr/bin/osascript").arg("-e").arg(&script).status().map_err(|e| e.to_string())?;
+        if !done.success() { return Ok(()); }   // the password was not given
+        {
+            use tauri_plugin_autostart::ManagerExt;
+            let _ = app.autolaunch().disable();
+        }
+        if data {
+            for d in [app.path().app_data_dir(), app.path().app_config_dir(), app.path().app_cache_dir(), app.path().app_local_data_dir()].into_iter().flatten() {
+                let _ = std::fs::remove_dir_all(d);
+            }
+        }
+        app.exit(0);
+        return Ok(());
+    }
+    #[allow(unreachable_code)]
+    { let _ = app; Err("not on this system".into()) }
 }
 
 // ---------- the qibla ----------
