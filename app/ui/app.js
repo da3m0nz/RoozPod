@@ -400,3 +400,20 @@ async function refreshToday() {
   addEventListener('blur', hideTip);
   document.addEventListener('pointerleave', hideTip);
 })();
+
+// Empty text fields are right to left, so their Persian hints line up on the right. WebView2 on Windows can
+// turn an empty «dir="auto"» field left to right (for example by the keyboard's language); a field is only
+// «auto» once it has text, so English text still runs left to right.
+function settleDir(el) {
+  if (el?.dataset?.ad) el.dir = el.value ? 'auto' : 'rtl';
+}
+function settleDirs(root) {
+  for (const el of root.querySelectorAll?.('input[dir="auto"], textarea[dir="auto"], input[data-ad], textarea[data-ad]') || []) {
+    el.dataset.ad = '1';
+    settleDir(el);
+  }
+}
+for (const type of ['input', 'focusin', 'focusout']) document.addEventListener(type, e => settleDir(e.target), true);
+new MutationObserver(list => { for (const m of list) for (const n of m.addedNodes) if (n.nodeType === 1) { settleDirs(n); if (n.matches?.('input, textarea')) settleDirs(n.parentNode); } })
+  .observe(document.documentElement, { childList: true, subtree: true });
+settleDirs(document);

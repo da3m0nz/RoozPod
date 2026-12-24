@@ -203,7 +203,7 @@ textarea { height: auto; padding: 8px 10px; resize: vertical; }
 input:focus, select:focus, textarea:focus { outline: 2px solid var(--tint); border-color: var(--accent); }
 input::placeholder, textarea::placeholder { color: var(--faint); }
 /* an empty field that follows its text's direction starts on the right, as Persian does */
-input[dir="auto"]:placeholder-shown, textarea[dir="auto"]:placeholder-shown { direction: rtl; text-align: right; }
+input[dir="auto"]:placeholder-shown, textarea[dir="auto"]:placeholder-shown, input[data-ad]:placeholder-shown, textarea[data-ad]:placeholder-shown { direction: rtl; text-align: right; }
 /* our own arrow, with room around it, in place of the system one pressed into the corner */
 select { appearance: none; -webkit-appearance: none; cursor: default; padding: 0 12px 0 30px;
   background: var(--control) var(--chevron) no-repeat left 10px center / 14px 14px; }
