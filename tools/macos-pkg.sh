@@ -9,9 +9,9 @@
 #               installer-background-dark.png is used in dark mode
 #   OUT         the .pkg to write
 #
-# The app goes to /Applications/YoRHa Software/<App>.app. A copy that an earlier
-# version (or a drag-and-drop install) put straight in /Applications is removed,
-# so there is only ever one copy. Needs macOS (pkgbuild, productbuild).
+# The app goes to /Applications/YoRHa Software/<App>.app. An open copy is closed
+# first. A copy that an earlier version (or a drag-and-drop install) put straight
+# in /Applications is removed, so there is only ever one copy. Needs macOS (pkgbuild, productbuild).
 set -euo pipefail
 
 APP="${1:?app bundle}"
@@ -34,6 +34,19 @@ codesign --verify --deep "$APP" 2>/dev/null || codesign --force --deep --sign - 
 # Keep the app where we put it: without this, Installer "updates" a copy it finds elsewhere.
 pkgbuild --analyze --root "$WORK/root" "$WORK/component.plist"
 /usr/libexec/PlistBuddy -c 'Set :0:BundleIsRelocatable false' "$WORK/component.plist"
+
+cat > "$WORK/scripts/preinstall" <<EOF
+#!/bin/bash
+# Close an open copy so it can be replaced: ask it to quit, then make sure.
+user="\$(stat -f %Su /dev/console 2>/dev/null)"
+if pgrep -qf "/$NAME.app/Contents/MacOS/"; then
+  [ -n "\$user" ] && sudo -u "\$user" osascript -e 'tell application id "$BUNDLE_ID" to quit' >/dev/null 2>&1
+  for i in 1 2 3 4 5; do pgrep -qf "/$NAME.app/Contents/MacOS/" || break; sleep 1; done
+  pkill -f "/$NAME.app/Contents/MacOS/" 2>/dev/null
+fi
+exit 0
+EOF
+chmod +x "$WORK/scripts/preinstall"
 
 cat > "$WORK/scripts/postinstall" <<EOF
 #!/bin/bash

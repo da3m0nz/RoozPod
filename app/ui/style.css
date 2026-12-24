@@ -1,7 +1,7 @@
 /* RoozPod 2. Colours come from the chosen theme (app.js sets the base ones): a solid paper,
    solid cards with thin edges, no blur. Doran for headings and Vazirmatn for everything else. */
 @font-face { font-family: Vazirmatn; src: url(assets/fonts/Vazirmatn.ttf); font-weight: 100 900; }
-@font-face { font-family: Newsreader; src: url(assets/fonts/Newsreader.ttf); font-weight: 200 800; }
+@font-face { font-family: Against; src: url(assets/fonts/Against.otf); font-weight: 400; }
 @font-face { font-family: Inter; src: url(assets/fonts/Inter.ttf); font-weight: 100 900; }
 @font-face { font-family: Doran; src: url(assets/fonts/Doran-Bold.ttf); font-weight: 700; }
 
@@ -1130,7 +1130,7 @@ html[data-strong="1"] .lit::before, html[data-strong="1"] .lit::after { display:
 .wall-empty { display: flex; align-items: center; gap: 10px; color: var(--muted); }
 .wall-empty .icon { width: 24px; height: 24px; }
 #wall-note:empty { display: none; }
-.wall-stamp.latin b { font-family: Newsreader, serif; font-weight: 500; }
+.wall-stamp.latin b { font-family: Against, serif; font-weight: 400; }
 .wall-stamp.latin small { font-family: Inter, sans-serif; font-weight: 500; }
 .wall-about { display: flex; flex-direction: column; min-width: 0; }
 .wall-about b, .wall-about .caption { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -1138,3 +1138,8 @@ html[data-strong="1"] .lit::before, html[data-strong="1"] .lit::after { display:
 .wall-actions .wall-next { margin-inline-start: auto; }
 .wide-btn.subtle-danger { background: none; color: var(--red); font-size: var(--footnote); height: 32px; }
 .wide-btn.subtle-danger:hover { background: var(--hover-cell); }
+.wall-steps { display: flex; justify-content: space-between; gap: 8px; padding: 0 12px 12px; }
+.wall-steps .btn { display: inline-flex; align-items: center; gap: 6px; padding-inline: 14px; }
+.wall-steps .btn:disabled { opacity: .4; }
+.wall-about b { display: flex; gap: .3em; }
+.wall-about b bdi { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; unicode-bidi: isolate; }

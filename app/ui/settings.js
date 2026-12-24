@@ -62,6 +62,8 @@ const WALL_KINDS = [['nature', 'طبیعت', '#2F6B4A,#9CCB86'], ['city', 'شه�
   ['iran', 'ایران', '#0F5E7A,#E0A23B'], ['season', 'فصل جاری', '#5F7F9E,#DCE6EF'], ['minimal', 'مینیمال', '#D9D4C7,#F4F1EA'],
   ['abstract', 'انتزاعی و رنگی', '#B8326A,#F2A541'], ['neon', 'شب و نئون', '#120A2A,#E0359A'], ['games', 'بازی‌های ویدیویی', '#151A2C,#E2664C'],
   ['film', 'فیلم و سریال', '#1A1A1A,#B88A3B'], ['anime', 'انیمه و تصویرسازی', '#3B6FD2,#F3A6C8'], ['art', 'هنر کلاسیک', '#4A3520,#C9A66B']];
+// the stored numbers (1 and 2 came first), in the order shown
+const WALL_EVERY = [[0, 'هر روز'], [3, 'هر ۱۲ ساعت'], [1, 'هر ۶ ساعت'], [2, 'هر ساعت'], [4, 'هر ۳۰ دقیقه'], [5, 'هر ۱۵ دقیقه'], [6, 'هر ۵ دقیقه']];
 const WALL_SIZES = [['Full HD', 1920, 1080], ['2K', 2560, 1440], ['4K', 3840, 2160], ['5K', 5120, 2880]];
 const WALL_PICKS = { games: ['wall_games', 'بازی‌ها', () => WALL_GAMES], films: ['wall_films', 'فیلم‌ها و سریال‌ها', () => WALL_FILMS] };
 state.wallPick = { games: { open: false, query: '' }, films: { open: false, query: '' } };
@@ -98,7 +100,7 @@ function wallpaperPage(s, info) {
   const today = c ? `<div class="wall-today">
       <div class="wall-preview" style="background:${w.thumb ? `url(${w.thumb}) center / cover` : 'var(--sunk)'}">${stamp}
         ${w.locked ? `<span class="wall-locked">${icon('lock_closed', true)} قفل</span>` : ''}</div>
-      <div class="wall-bar"><span class="wall-about"><b>${w.locked ? '' : 'امروز: '}<bdi>${esc(c.title)}</bdi></b>
+      <div class="wall-bar"><span class="wall-about"><b title="${esc(c.title)}">${w.locked ? '' : 'امروز: '}<bdi dir="auto">${esc(c.title)}</bdi></b>
           <span class="caption">از ${esc(c.source)}${c.credit ? ` ـ <bdi>${esc(c.credit)}</bdi>` : ''} | ${sizeOf(c.w, c.h)}</span></span>
         <span class="wall-actions">
         <button class="btn round ${w.liked ? 'on' : ''}" data-s="wall-like" title="${w.liked ? 'دوست داشتم (این عکس پاک نمی‌شود)' : 'دوست دارم'}" aria-pressed="${!!w.liked}">${icon('heart', w.liked)}</button>
@@ -106,7 +108,9 @@ function wallpaperPage(s, info) {
         <button class="btn round" data-s="wall-save" title="ذخیره در پوشهٔ تصاویر">${icon('arrow_download')}</button>
         <button class="btn round" data-s="wall-reveal" title="نمایش فایل در پوشه">${icon('folder_open')}</button>
         <button class="btn round" data-s="wall-delete" title="حذف این عکس از رایانه">${icon('delete')}</button>
-        <button class="btn wall-next" data-s="wall-next" ${w.status === 1 ? 'disabled' : ''}>${icon('arrow_shuffle')} عکس بعدی</button></span></div>
+        </span></div>
+      <div class="wall-steps"><button class="btn" data-s="wall-back" ${w.back && w.status !== 1 ? '' : 'disabled'}>${icon('arrow_right')} قبلی</button>
+        <button class="btn" data-s="wall-next" ${w.status === 1 ? 'disabled' : ''}>${w.forward ? 'بعدی' : 'عکس تازه'} ${icon('arrow_left')}</button></div>
     </div>` : `<div class="card pad wall-empty">${icon('image')}<span>${s.wall ? (status || 'به‌زودی اولین عکس دریافت می‌شود.') : 'والپیپر روزانه را روشن کنید تا اولین عکس دریافت شود.'}</span></div>`;
   const note = state.wallNote || (w.locked ? 'قفل است: تا قفل را برندارید همین والپیپر می‌ماند.' : c ? status : '');
   const auto = w.screen?.[0] ? `اندازهٔ صفحهٔ من (${fa(String(w.screen[0]))} × ${fa(String(w.screen[1]))})` : 'اندازهٔ صفحهٔ من';
@@ -121,7 +125,8 @@ function wallpaperPage(s, info) {
     ${kinds.includes('film') ? `${wallPicker('films', 'فیلم‌ها و سریال‌های دلخواه', s)}<p class="caption">خالی بگذارید تا از همهٔ فیلم‌ها و سریال‌ها انتخاب شود.</p>` : ''}
     <h2 class="section">نمایش</h2>
     <div class="card rows"><div class="row"><span>سبک</span>${segmented('wall_tone', [[0, 'همراه سیستم'], [1, 'روشن'], [2, 'تیره']], s.wall_tone || 0)}</div>
-      <div class="row"><span>عوض شدن</span>${segmented('wall_every', [[0, 'هر روز'], [1, 'هر ۶ ساعت'], [2, 'هر ساعت']], s.wall_every || 0)}</div>
+      <div class="row"><span>عوض شدن</span><select data-s="wall_every" aria-label="عوض شدن">
+        ${WALL_EVERY.map(([v, n]) => `<option value="${v}" ${(s.wall_every || 0) === v ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
       ${sw('wall_date', 'تاریخ امروز روی والپیپر', s.wall_date)}
       ${s.wall_date ? `<div class="row"><span>شکل تاریخ</span><select data-s="wall_date_style" aria-label="شکل تاریخ" dir="${s.wall_date_cal === 1 ? 'ltr' : 'rtl'}">
           ${(state.wallStyles || []).map(([a, b], i) => `<option value="${i}" ${(s.wall_date_style || 0) === i ? 'selected' : ''}>${esc(b ? `${a} / ${b}` : a)}</option>`).join('')}</select></div>
@@ -138,7 +143,7 @@ function wallpaperPage(s, info) {
       <div class="row"><span>نگه داشتن عکس‌ها</span>${segmented('wall_keep', [[0, 'فقط امروز'], [1, '۳۰ روز اخیر'], [2, 'همه']], s.wall_keep ?? 1)}</div>
       <div class="row"><span class="grow-label stack">پاک کردن همهٔ عکس‌ها<span class="caption">والپیپر امروز و عکس‌های دوست‌داشتنی می‌مانند؛ ذخیره‌شده‌ها در پوشهٔ تصاویرند.</span></span>
         <button class="btn danger" data-s="wall-clear">پاک کردن</button></div></div>
-    <p class="caption">عکس‌ها از Wallhaven و موزهٔ هنر شیکاگو دریافت می‌شوند و منبع و نام هنرمند همین‌جا نوشته می‌شود. از رایانهٔ شما چیزی فرستاده نمی‌شود. تصویر بازی‌ها و فیلم‌ها مال سازندهٔ همان اثر است.</p>`;
+    <p class="caption">عکس‌ها از Wallhaven، عکس روز Bing، موزهٔ هنر شیکاگو و موزهٔ متروپولیتن دریافت می‌شوند و منبع و نام هنرمند همین‌جا نوشته می‌شود. از رایانهٔ شما چیزی فرستاده نمی‌شود. تصویر بازی‌ها و فیلم‌ها مال سازندهٔ همان اثر است.</p>`;
 }
 
 /** The small window's page draws today's date on the picture (it has RoozPod's fonts). */
@@ -151,9 +156,10 @@ async function drawWallDate(job) {
   const big = Math.round(h * 0.055 * k), small = Math.round(h * 0.026 * k);
   const scale = Math.max(w / img.naturalWidth, h / img.naturalHeight);
   const sw_ = w / scale, sh = h / scale, sx = (img.naturalWidth - sw_) / 2, sy = (img.naturalHeight - sh) / 2;
-  // Persian in Doran like the app's headings; English in Newsreader with the year in Inter
-  const head = job.latin ? `500 ${big}px Newsreader` : `700 ${big}px Doran`, foot = job.latin ? `500 ${small}px Inter` : `500 ${small}px Vazirmatn`;
-  await Promise.all([document.fonts.load(head), document.fonts.load(foot)]);
+  // Persian in Doran like the app's headings; English in Against with the year in Inter
+  const head = job.latin ? `400 ${big}px Against` : `700 ${big}px Doran`, foot = job.latin ? `500 ${small}px Inter` : `500 ${small}px Vazirmatn`;
+  // a font that fails to load falls back to another one rather than stopping the date
+  await Promise.all([document.fonts.load(head), document.fonts.load(foot)].map(p => p.catch(() => null)));
   const cv = document.createElement('canvas');
   cv.width = w; cv.height = h;
   const g = cv.getContext('2d');
@@ -306,6 +312,7 @@ async function wallClick(k, b, main) {
     return;
   }
   if (k === 'wall-next') await invoke('wall_next');
+  else if (k === 'wall-back') await invoke('wall_back');
   else if (k === 'wall-lock') note(await invoke('wall_lock') ? 'قفل شد: تا قفل را برندارید همین والپیپر می‌ماند.' : 'قفل برداشته شد. والپیپر دوباره سر وقتش عوض می‌شود.');
   else if (k === 'wall-like') note(await invoke('wall_like') ? 'این عکس هنگام پاک کردن می‌ماند.' : '');
   else if (k === 'wall-save') { try { const p = await invoke('wall_save'); note('در پوشهٔ تصاویر، زیر RoozPod، ذخیره شد.'); } catch (e) { note('ذخیره نشد.'); } }
@@ -322,7 +329,7 @@ const CREDITS = [
   ['Open-Meteo', 'CC BY 4.0', 'پیش‌بینی آب‌وهوا و کیفیت هوا'], ['WAQI (aqicn.org)', '', 'ایستگاه‌های سنجش هوا'],
   ['ویکی‌پدیای فارسی', 'CC BY-SA 4.0', 'امروز در تاریخ'], ['TMDB، IGDB، Wikidata', '', 'تاریخ انتشار آثار'],
   ['rrule، chrono-tz، ureq، serde', 'MIT / Apache-2.0', 'تقویم‌های شخصی و اینترنت'],
-  ['Wallhaven', '', 'والپیپرها (حق هر تصویر با صاحب آن است)'], ['Newsreader، Inter', 'OFL-1.1', 'قلم تاریخ انگلیسی روی والپیپر'], ['موزهٔ هنر شیکاگو', 'CC0', 'نقاشی‌های هنر کلاسیک'],
+  ['Wallhaven', '', 'والپیپرها (حق هر تصویر با صاحب آن است)'], ['Inter', 'OFL-1.1', 'سال در تاریخ انگلیسی روی والپیپر'], ['Against (177studio)', 'با اجازهٔ سازنده', 'قلم تاریخ انگلیسی روی والپیپر'], ['موزهٔ هنر شیکاگو، موزهٔ متروپولیتن', 'CC0', 'نقاشی‌های هنر کلاسیک'], ['Bing', '', 'عکس روز برای طبیعت و شهر'],
 ];
 
 /** The direction of the qibla from the prayer city: a dial with north at the top. */
@@ -400,7 +407,7 @@ pages.settings = async function (main) {
     else if (seg.dataset.seg === 'rial') saveSettings({ rial: e.detail === 1 });
     else if (seg.dataset.seg === 'fahrenheit') saveSettings({ fahrenheit: e.detail === 1 });
     else if (seg.dataset.seg === 'hour12') saveSettings({ hour12: e.detail === 1 });
-    else if (['wall_tone', 'wall_every', 'wall_keep', 'wall_date_cal', 'wall_date_pos', 'wall_date_size'].includes(seg.dataset.seg)) { state.keepScroll = true; saveSettings({ [seg.dataset.seg]: e.detail }); }
+    else if (['wall_tone', 'wall_keep', 'wall_date_cal', 'wall_date_pos', 'wall_date_size'].includes(seg.dataset.seg)) { state.keepScroll = true; saveSettings({ [seg.dataset.seg]: e.detail }); }
     else if (seg.dataset.seg === 'hanafi') saveSettings({ hanafi: e.detail === 1 });
     else if (seg.dataset.seg === 'english') saveSettings({ mask: e.detail ? s.mask | 1 << 12 : s.mask & ~(1 << 12) });
   });
@@ -424,7 +431,7 @@ pages.settings = async function (main) {
     const k = e.target.dataset.s;
     if (!k) return;
     if (k === 'hover_delay') { state.keepScroll = true; return saveSettings({ hover_delay: Number(e.target.value) }); }
-    if (k === 'wall_res' || k === 'wall_date_style') { state.keepScroll = true; return saveSettings({ [k]: Number(e.target.value) }); }
+    if (k === 'wall_res' || k === 'wall_date_style' || k === 'wall_every') { state.keepScroll = true; return saveSettings({ [k]: Number(e.target.value) }); }
     if (['wall', 'wall_date', 'wall_fit'].includes(k)) { state.keepScroll = true; return saveSettings({ [k]: e.target.checked }); }
     const on = e.target.checked;
     if (k === 'sync') { await invoke('set_sync', { on }); return; }

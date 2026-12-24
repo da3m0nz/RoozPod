@@ -776,7 +776,16 @@ fn main() {
             #[cfg(target_os = "macos")]
             app.set_activation_policy(tauri::ActivationPolicy::Accessory);
             let handle = app.handle().clone();
-            let settings = Settings::load(&handle);
+            let mut settings = Settings::load(&handle);
+            // After every install or update the welcome shows again (settings are kept): the
+            // program file's time changes with each one.
+            let stamp = std::env::current_exe().ok().and_then(|e| e.metadata().ok()).and_then(|m| m.modified().ok())
+                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_secs().to_string()).unwrap_or_default();
+            if !stamp.is_empty() && settings.installed != stamp {
+                settings.onboarded = false;
+                settings.installed = stamp;
+                settings.save(&handle);
+            }
             weather::FAHRENHEIT.store(settings.fahrenheit, std::sync::atomic::Ordering::Relaxed);
             roozpod_core::HOUR12.store(settings.hour12, std::sync::atomic::Ordering::Relaxed);
             let mut engine = roozpod_core::Engine::new();
@@ -838,7 +847,7 @@ fn main() {
             });
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![today, month, window_theme, settings::settings_info, settings::set_autostart, settings::refresh_fun, tools::convert_date, tools::distance, tools::age, tools::shift, tools::world_time, tools::loan, tools::fix_text, tools::check_number, tools::cities, tools::clocks, weather::weather, weather::weather_city, weather::prayers, day, upcoming, search, soon, get_settings, set_settings, switch_window, reveal, ymd, from_ymd, hide_window, fit_board, quit, show_hover, tray_menu, menu_ready, menu_wanted, menu_pick, date_text, notice::notice_ready, wallpaper::wall_info, wallpaper::wall_next, wallpaper::wall_lock, wallpaper::wall_like, wallpaper::wall_save, wallpaper::wall_reveal, wallpaper::wall_open_folder, wallpaper::wall_delete, wallpaper::wall_clear, wallpaper::wall_samples, wallpaper::wall_dated, wallpaper::wall_stamp_text, notice::notice_done, notice::notice_current, sync::sync_info, sync::set_sync, sync::choose_sync_folder, feeds::feeds_info, feeds::save_feeds, desk::desk_ready, extras::update_info, extras::check_update, extras::install_update, extras::uninstall_app, extras::qibla, desk::unpin_note, desk::open_note, desk::open_calendar,
+        .invoke_handler(tauri::generate_handler![today, month, window_theme, settings::settings_info, settings::set_autostart, settings::refresh_fun, tools::convert_date, tools::distance, tools::age, tools::shift, tools::world_time, tools::loan, tools::fix_text, tools::check_number, tools::cities, tools::clocks, weather::weather, weather::weather_city, weather::prayers, day, upcoming, search, soon, get_settings, set_settings, switch_window, reveal, ymd, from_ymd, hide_window, fit_board, quit, show_hover, tray_menu, menu_ready, menu_wanted, menu_pick, date_text, notice::notice_ready, wallpaper::wall_info, wallpaper::wall_next, wallpaper::wall_back, wallpaper::wall_lock, wallpaper::wall_like, wallpaper::wall_save, wallpaper::wall_reveal, wallpaper::wall_open_folder, wallpaper::wall_delete, wallpaper::wall_clear, wallpaper::wall_samples, wallpaper::wall_dated, wallpaper::wall_stamp_text, notice::notice_done, notice::notice_current, sync::sync_info, sync::set_sync, sync::choose_sync_folder, feeds::feeds_info, feeds::save_feeds, desk::desk_ready, extras::update_info, extras::check_update, extras::install_update, extras::uninstall_app, extras::qibla, desk::unpin_note, desk::open_note, desk::open_calendar,
             reminders::reminders, reminders::add_reminder, reminders::delete_reminder, reminders::toggle_countdown, reminders::quick_reminder, reminders::countdown_options, reminders::add_countdown,
             reminders::export_reminders, reminders::import_reminders, reminders::reminder_to_calendar,
             notes::notes, notes::save_note, notes::delete_note, notes::pin_note, notes::toggle_check])

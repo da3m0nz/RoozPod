@@ -222,7 +222,8 @@ jobs:
           Start-Sleep 12
           if ($p.HasExited) { throw "RoozPod 2 exited at start ($($p.ExitCode))" }
           $settings = Get-Content "$env:APPDATA\io.github.da3m0nz.RoozPod\settings.json" | ConvertFrom-Json
-          if ($settings.theme -ne 2) { throw "RoozPod 1's theme was not carried over: $($settings.theme)" }
+          # RoozPod 2 starts with its own settings (RoozPod 1's reminders and notes come over)
+          if ($settings.theme -eq 2) { throw "RoozPod 1's settings were carried over" }
           Stop-Process -Id $p.Id
           Start-Process "$dir\Uninstall.exe" -ArgumentList '/S' -Wait
           Start-Sleep 3
@@ -264,7 +265,8 @@ jobs:
           "$app/Contents/MacOS/$(ls "$app/Contents/MacOS" | head -1)" & pid=$!
           sleep 12
           kill -0 $pid || { echo "::error::RoozPod 2 exited at start"; exit 1; }
-          grep -q '"theme": 2' "$HOME/Library/Application Support/io.github.da3m0nz.RoozPod/settings.json" || { echo "::error::RoozPod 1's theme was not carried over"; exit 1; }
+          # RoozPod 2 starts with its own settings (RoozPod 1's reminders and notes come over)
+          ! grep -q '"theme": 2' "$HOME/Library/Application Support/io.github.da3m0nz.RoozPod/settings.json" || { echo "::error::RoozPod 1's settings were carried over"; exit 1; }
           kill $pid
           sudo rm -rf "/Applications/YoRHa Software"
       - name: Capture RoozPod 2's windows (Windows)

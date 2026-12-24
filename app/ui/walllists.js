@@ -7,7 +7,7 @@ const WALL_GAMES = [
   ['Final Fantasy', 'فاینال فانتزی (همهٔ نسخه‌ها)', 1987], ['Metal Gear Solid', 'متال گیر سالید', 1998], ['Halo', 'هیلو', 2001],
   ['God of War', 'خدای جنگ', 2005], ['The Last of Us', 'آخرین بازمانده از ما', 2013], ['Uncharted', 'آنچارتد', 2007],
   ['The Witcher 3: Wild Hunt', 'ویچر ۳', 2015], ['The Witcher', 'ویچر (همهٔ نسخه‌ها)', 2007], ['Red Dead Redemption 2', 'رد دد ریدمپشن ۲', 2018],
-  ['Red Dead Redemption', 'رد دد ریدمپشن', 2010], ['Grand Theft Auto V', 'جی‌تی‌اِی ۵', 2013], ['Grand Theft Auto', 'جی‌تی‌اِی (همهٔ نسخه‌ها)', 1997],
+  ['Red Dead Redemption', 'رد دد ریدمپشن', 2010], ['Grand Theft Auto VI', 'جی‌تی‌اِی ۶', 2026], ['Grand Theft Auto V', 'جی‌تی‌اِی ۵', 2013], ['Grand Theft Auto', 'جی‌تی‌اِی (همهٔ نسخه‌ها)', 1997],
   ['Elden Ring', 'الدن رینگ', 2022], ['Dark Souls', 'دارک سولز', 2011], ['Bloodborne', 'بلادبورن', 2015], ['Sekiro: Shadows Die Twice', 'سکیرو', 2019],
   ['Demon\'s Souls', 'دیمنز سولز', 2009], ['Armored Core VI', 'آرمورد کور ۶', 2023], ['NieR: Automata', 'نیر: آتوماتا', 2017], ['NieR Replicant', 'نیر رپلیکنت', 2010],
   ['Cyberpunk 2077', 'سایبرپانک ۲۰۷۷', 2020], ['Mass Effect', 'مس افکت', 2007], ['Dragon Age', 'دراگون ایج', 2009], ['Baldur\'s Gate 3', 'بالدرز گیت ۳', 2023],

@@ -81,7 +81,7 @@ Var AtSignIn ; "open at sign-in" as it was, put back after the old copy is remov
 !insertmacro MUI_UNPAGE_COMPONENTS
 !insertmacro MUI_UNPAGE_INSTFILES
 !define MUI_FINISHPAGE_TITLE "${PRODUCT} has been removed"
-!define MUI_FINISHPAGE_TEXT "${PRODUCT} is no longer on this computer. Thank you for using it."
+!define MUI_FINISHPAGE_TEXT "${PRODUCT} is no longer on this computer.$\r$\n$\r$\nThank you for using it."
 !insertmacro MUI_UNPAGE_FINISH
 !insertmacro MUI_LANGUAGE "English"
 

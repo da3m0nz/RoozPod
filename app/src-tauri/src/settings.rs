@@ -81,6 +81,8 @@ pub struct Settings {
     /// where (0 bottom right, 1 bottom left, 2 top right, 3 top left) and how big (0 100%, 1 75%, 2 50%, 3 25%)
     pub wall_date_pos: u8,
     pub wall_date_size: u8,
+    /// the installed program's time stamp: a new one (an install or an update) shows the welcome again
+    pub installed: String,
     pub wall_res: u8,
     pub wall_fit: bool,
     pub wall_keep: u8,
@@ -89,21 +91,21 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Settings { mask: roozpod_core::ALL_OPTIONS, appearance: 0, theme: 0, hotkeys: true, close_outside: false, full_size: (crate::FULL_WIDTH, crate::FULL_HEIGHT), page: "month".into(), city: 0, clocks: [0, 0], show_clocks: true, prayer_city: 0, method: 0, hanafi: false, prayers: true, adhan: false, weather: true, weather_alert: true, countdowns: crate::views::DEFAULT_COUNTDOWNS.iter().map(|k| k.to_string()).collect(), rial: false, fahrenheit: false, meeting_alert: false, sync: false, sync_path: String::new(), widgets: [false; 3], widget_places: [None; 3], update_check: true, bar_extra: 0, onboarded: false, opacity: [1; 3], hover_delay: 1.0, weather_cities: Vec::new(), hour12: false, messages: true,
-            wall: false, wall_kinds: vec!["nature".into(), "space".into(), "city".into()], wall_games: Vec::new(), wall_films: Vec::new(), wall_tone: 0, wall_every: 0, wall_date: true, wall_date_style: 0, wall_date_cal: 0, wall_date_pos: 0, wall_date_size: 0, wall_res: 0, wall_fit: true, wall_keep: 1 }
+            wall: false, wall_kinds: vec!["games".into()], wall_games: vec!["NieR: Automata".into()], wall_films: Vec::new(), wall_tone: 0, wall_every: 0, wall_date: true, wall_date_style: 0, wall_date_cal: 0, wall_date_pos: 0, wall_date_size: 0, installed: String::new(), wall_res: 0, wall_fit: true, wall_keep: 1 }
     }
 }
 
 impl Settings {
     fn path(app: &AppHandle) -> Option<std::path::PathBuf> { app.path().app_config_dir().ok().map(|d| d.join("settings.json")) }
 
-    /// The saved settings; on the first start, RoozPod 1's.
+    /// The saved settings. RoozPod 2 starts with its own defaults: RoozPod 1's settings are not
+    /// brought over (its reminders and notes are, in reminders.rs). Later updates keep everything.
     pub fn load(app: &AppHandle) -> Settings {
         let saved: Option<Settings> = Self::path(app).and_then(|p| std::fs::read(p).ok()).and_then(|b| serde_json::from_slice(&b).ok());
         let mut s = match saved {
             Some(s) => s,
             None => {
-                let mut s = Settings::default();
-                if let Some(old) = crate::v1::Old::open() { old.settings(&mut s); }
+                let s = Settings::default();
                 s.save(app);
                 s
             }

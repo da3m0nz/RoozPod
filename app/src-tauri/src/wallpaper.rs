@@ -1,6 +1,7 @@
-//! «والپیپر روزانه»: a new desktop picture from the kinds the person chose, every day (or every six
-//! hours, or every hour). Pictures come from Wallhaven (wallhaven.cc, safe-for-work only) and, for
-//! «هنر کلاسیک», from the Art Institute of Chicago's public-domain collection. Nothing about the
+//! «والپیپر روزانه»: a new desktop picture from the kinds the person chose, every day (or more
+//! often, down to every five minutes). Pictures come from Wallhaven (wallhaven.cc, safe-for-work
+//! only), Bing's photo of the day (nature and cities) and, for «هنر کلاسیک», the public-domain
+//! paintings of the Art Institute of Chicago and the Metropolitan Museum of Art. Nothing about the
 //! computer is sent: only the search (a kind or a title, a size).
 //!
 //! Files live in the app's data folder, `wallpapers/`: the picture, a small copy for the settings
@@ -66,6 +67,15 @@ static BUSY: AtomicBool = AtomicBool::new(false);
 static STATUS: Mutex<u8> = Mutex::new(0);
 static LAST_TRY: Mutex<Option<Instant>> = Mutex::new(None);
 static SCREEN: Mutex<(u32, u32)> = Mutex::new((0, 0));
+/// The kind (and a game or film) to show next: one the person has just added
+static PREFER: Mutex<Option<(String, Option<String>)>> = Mutex::new(None);
+/// a change asked for while another picture was being fetched
+static PENDING: AtomicBool = AtomicBool::new(false);
+
+/// «عوض شدن», in seconds (0 = once a day). The numbers are stored: 1 and 2 came first.
+fn every_secs(every: u8) -> i64 {
+    match every { 1 => 6 * 3600, 2 => 3600, 3 => 12 * 3600, 4 => 30 * 60, 5 => 15 * 60, 6 => 5 * 60, _ => 0 }
+}
 
 pub fn folder(app: &AppHandle) -> Option<PathBuf> { app.path().app_data_dir().ok().map(|d| d.join("wallpapers")) }
 
@@ -141,6 +151,7 @@ fn wallhaven_query(kind: &str, games: &[String], films: &[String]) -> (String, &
         "games" => (pick(games, "video games"), "110"),
         "film" => (pick(films, "movies"), "110"),
         "anime" => (String::new(), "010"),
+        "art" => (["classic art", "classical art"][random(2)].into(), "100"),
         _ => ("landscape".into(), "100"),
     }
 }
@@ -180,9 +191,10 @@ fn art(size: (u32, u32), fit: bool) -> Result<Vec<Found>, String> {
     Ok(v["data"].as_array().cloned().unwrap_or_default().iter().filter_map(|x| {
         let (w, h) = (x["thumbnail"]["width"].as_u64()? as u32, x["thumbnail"]["height"].as_u64()? as u32);
         // a wide painting, big enough
-        if (w as f32) < h as f32 * 1.25 || (fit && w < size.0.min(3000)) || w < 1600 { return None; }
+        if (w as f32) < h as f32 * 1.25 || (fit && w < size.0.min(3000)) || w < 1686 { return None; }
         let image = x["image_id"].as_str()?;
-        let width = w.min(size.0.max(1920)).min(4000);
+        // the museum serves only a few widths (843, 1686, 3000); any other is refused
+        let width = if w >= 3000 && size.0 > 1920 { 3000 } else { 1686 };
         Some(Found {
             item: Item { id: format!("aic-{}", x["id"]), source: "موزهٔ هنر شیکاگو".into(), title: x["title"].as_str().unwrap_or_default().into(),
                 credit: x["artist_title"].as_str().unwrap_or_default().into(), w: width, h: (h as u64 * width as u64 / w as u64) as u32,
@@ -193,14 +205,118 @@ fn art(size: (u32, u32), fit: bool) -> Result<Vec<Found>, String> {
     }).collect())
 }
 
-fn download(url: &str, to: &Path, least: usize) -> Result<(), String> {
+/// Paintings from the Metropolitan Museum of Art (public domain, CC0). The museum doesn't list
+/// sizes, so the shape is read from the smaller copy.
+fn met(size: (u32, u32), fit: bool) -> Result<Vec<Found>, String> {
+    let q = ["landscape", "sea", "garden", "mountain", "river", "harbor", "view"][random(7)];
+    let agent = crate::online::agent();
+    let get = |url: &str| -> Result<Value, String> {
+        let t = agent.get(url).call().map_err(|e| e.to_string())?.into_string().map_err(|e| e.to_string())?;
+        serde_json::from_str(&t).map_err(|e| e.to_string())
+    };
+    let base = "https://collectionapi.metmuseum.org/public/collection";
+    let first = get(&format!("{base}/v1.1/search?hasImages=true&isPublicDomain=true&medium=Paintings&q={q}&limit=1&offset=0"))?;
+    let total = first["total"].as_u64().unwrap_or(0).min(2000) as usize;
+    if total == 0 { return Ok(Vec::new()); }
+    let ids = get(&format!("{base}/v1.1/search?hasImages=true&isPublicDomain=true&medium=Paintings&q={q}&limit=40&offset={}", random(total.saturating_sub(40).max(1))))?;
+    let mut ids: Vec<u64> = ids["objectIDs"].as_array().map(|a| a.iter().filter_map(|x| x.as_u64()).collect()).unwrap_or_default();
+    let mut out = Vec::new();
+    // a few at a time: each one is a request
+    for _ in 0..8 {
+        if ids.is_empty() || !out.is_empty() { break; }
+        let id = ids.swap_remove(random(ids.len()));
+        let Ok(x) = get(&format!("{base}/v1/objects/{id}")) else { continue };
+        let (Some(full), Some(small)) = (x["primaryImage"].as_str().filter(|u| !u.is_empty()), x["primaryImageSmall"].as_str().filter(|u| !u.is_empty())) else { continue };
+        if x["isPublicDomain"].as_bool() != Some(true) { continue; }
+        let Ok(bytes) = get_bytes(small) else { continue };
+        let Some((w, h)) = image_size(&bytes) else { continue };
+        if (w as f32) < h as f32 * 1.25 { continue; }
+        // the full copy is usually several times the small one; its real size is read once downloaded
+        let (fw, fh) = (w * 4, h * 4);
+        if fit && fw < size.0.min(3000) { continue; }
+        out.push(Found {
+            item: Item { id: format!("met-{id}"), source: "موزهٔ متروپولیتن".into(), title: x["title"].as_str().unwrap_or_default().into(),
+                credit: x["artistDisplayName"].as_str().unwrap_or_default().into(), w: fw, h: fh,
+                link: x["objectURL"].as_str().unwrap_or_default().into(), ..Default::default() },
+            full: full.into(), small: small.into(), light: None,
+        });
+    }
+    Ok(out)
+}
+
+/// Bing's photo of the day, the last eight days, at 4K.
+fn bing(label: &str) -> Result<Vec<Found>, String> {
+    let t = crate::online::agent().get("https://www.bing.com/HPImageArchive.aspx").query("format", "js").query("idx", &random(8).to_string()).query("n", "8").query("mkt", "en-US")
+        .call().map_err(|e| e.to_string())?.into_string().map_err(|e| e.to_string())?;
+    let v: Value = serde_json::from_str(&t).map_err(|e| e.to_string())?;
+    Ok(v["images"].as_array().cloned().unwrap_or_default().iter().filter_map(|x| {
+        let base = x["urlbase"].as_str()?;
+        let id = base.split("OHR.").nth(1).unwrap_or(base).split('_').next().unwrap_or(base).to_string();
+        let about = x["copyright"].as_str().unwrap_or_default();
+        let (title, credit) = about.split_once(" (©").map(|(a, b)| (a.trim().to_string(), b.trim_end_matches(')').trim().to_string())).unwrap_or((label.to_string(), String::new()));
+        Some(Found {
+            item: Item { id: format!("bing-{id}"), source: "Bing".into(), title, credit, w: 3840, h: 2160,
+                link: x["copyrightlink"].as_str().unwrap_or_default().into(), ..Default::default() },
+            full: format!("https://www.bing.com{base}_UHD.jpg"), small: format!("https://www.bing.com{base}_800x480.jpg"), light: None,
+        })
+    }).collect())
+}
+
+/// Where a kind's pictures can come from, tried from a random one onward until one has something.
+fn search(kind: &str, label: &str, games: &[String], films: &[String], size: (u32, u32), fit: bool) -> Result<Vec<Found>, String> {
+    // the first ones in a random order; the last one only when they find nothing
+    let (first, last_resort): (&[&str], Option<&str>) = match kind { "art" => (&["aic", "met"], Some("wallhaven")), "nature" | "city" => (&["wallhaven", "wallhaven", "bing"], None), _ => (&["wallhaven"], None) };
+    let start = random(first.len());
+    let order: Vec<&str> = (0..first.len()).map(|i| first[(start + i) % first.len()]).chain(last_resort).collect();
+    let mut last = String::from("nothing found");
+    for source in order {
+        let got = match source {
+            "aic" => art(size, fit),
+            "met" => met(size, fit),
+            "bing" => bing(label),
+            _ => wallhaven(kind, label, games, films, size, fit),
+        };
+        match got { Ok(f) if !f.is_empty() => return Ok(f), Ok(_) => {}, Err(e) => last = e }
+    }
+    Err(last)
+}
+
+fn get_bytes(url: &str) -> Result<Vec<u8>, String> {
     let r = crate::online::agent().get(url).set("AIC-User-Agent", "RoozPod (https://github.com/da3m0nz/RoozPod)").call().map_err(|e| e.to_string())?;
     if !r.content_type().starts_with("image/") { return Err("not a picture".into()); }
     let mut bytes = Vec::new();
     use std::io::Read;
-    r.into_reader().take(60 << 20).read_to_end(&mut bytes).map_err(|e| e.to_string())?;
+    r.into_reader().take(80 << 20).read_to_end(&mut bytes).map_err(|e| e.to_string())?;
+    Ok(bytes)
+}
+
+fn download(url: &str, to: &Path, least: usize) -> Result<Option<(u32, u32)>, String> {
+    let bytes = get_bytes(url)?;
     if bytes.len() < least { return Err("too small".into()); }
-    std::fs::write(to, bytes).map_err(|e| e.to_string())
+    let size = image_size(&bytes);
+    std::fs::write(to, bytes).map_err(|e| e.to_string())?;
+    Ok(size)
+}
+
+/// The width and height written in a JPEG's or PNG's header.
+fn image_size(b: &[u8]) -> Option<(u32, u32)> {
+    let be16 = |i: usize| b.get(i..i + 2).map(|x| u16::from_be_bytes([x[0], x[1]]) as u32);
+    if b.starts_with(&[0x89, b'P', b'N', b'G']) {
+        let be32 = |i: usize| b.get(i..i + 4).map(|x| u32::from_be_bytes([x[0], x[1], x[2], x[3]]));
+        return Some((be32(16)?, be32(20)?));
+    }
+    if !b.starts_with(&[0xFF, 0xD8]) { return None; }
+    let mut i = 2;
+    while i + 9 < b.len() {
+        if b[i] != 0xFF { i += 1; continue; }
+        let m = b[i + 1];
+        if m == 0xFF { i += 1; continue; }
+        if m == 0xD8 || m == 0x01 || (0xD0..=0xD7).contains(&m) { i += 2; continue; }
+        // a frame header has the size; the others are skipped by their length
+        if matches!(m, 0xC0..=0xC3 | 0xC5..=0xC7 | 0xC9..=0xCB | 0xCD..=0xCF) { return Some((be16(i + 7)?, be16(i + 5)?)); }
+        i += 2 + be16(i + 2)? as usize;
+    }
+    None
 }
 
 fn ext(url: &str) -> &str { if url.ends_with(".png") { "png" } else { "jpg" } }
@@ -229,11 +345,15 @@ fn fetch(app: &AppHandle) -> Result<(), String> {
     let size = wanted(app, s.wall_res);
     let dark = match s.wall_tone { 1 => Some(false), 2 => Some(true), _ => Some(system_dark(app)) };
     let seen = with_store(app, |st| st.seen.clone());
+    let prefer = PREFER.lock().unwrap().take();
     let mut last = String::from("nothing found");
-    for _ in 0..3 {
-        let kind = kinds[random(kinds.len())];
+    for attempt in 0..4 {
+        // a kind just added comes first (twice, in case the first try finds nothing)
+        let (kind, only) = match &prefer { Some((k, q)) if attempt < 2 => (k.clone(), q.clone()), _ => (kinds[random(kinds.len())].to_string(), None) };
+        let kind = kind.as_str();
         let label = KINDS.iter().find(|k| k.0 == kind).map(|k| k.1).unwrap_or_default();
-        let found = if kind == "art" { art(size, s.wall_fit) } else { wallhaven(kind, label, &s.wall_games, &s.wall_films, size, s.wall_fit) };
+        let (games, films) = match (&only, kind) { (Some(q), "games") => (vec![q.clone()], s.wall_films.clone()), (Some(q), "film") => (s.wall_games.clone(), vec![q.clone()]), _ => (s.wall_games.clone(), s.wall_films.clone()) };
+        let found = search(kind, label, &games, &films, size, s.wall_fit);
         let mut found = match found { Ok(f) => f, Err(e) => { last = e; continue } };
         found.retain(|f| !seen.contains(&f.item.id));
         // the tone, from the colours Wallhaven lists (only a preference: never left with nothing)
@@ -254,7 +374,11 @@ fn fetch(app: &AppHandle) -> Result<(), String> {
         let mut item = f.item;
         item.file = format!("{}.{}", item.id, ext(&f.full));
         item.thumb = format!("{}-small.jpg", item.id);
-        if let Err(e) = download(&f.full, &dir.join(&item.file), 20_000) { last = e; continue; }
+        match download(&f.full, &dir.join(&item.file), 20_000) {
+            Ok(Some((w, h))) => { item.w = w; item.h = h; }
+            Ok(None) => {}
+            Err(e) => { last = e; continue }
+        }
         let _ = download(&f.small, &dir.join(&item.thumb), 500);
         item.at = now();
         set_desktop(app, &dir.join(&item.file));
@@ -302,14 +426,14 @@ pub fn date_lines(j: i32, style: u8, cal: u8) -> (String, String) {
     let wd = roozpod_core::weekday(j);
     let (week, day, year) = if cal == 1 {
         let d = roozpod_core::from_day(roozpod_core::GREGORIAN, j);
-        (EN_WEEK[wd].to_string(), format!("{} {}", EN_MONTHS[(d.m - 1).clamp(0, 11) as usize], d.d), d.y.to_string())
+        (EN_WEEK[wd].to_string(), format!("{} {}", d.d, EN_MONTHS[(d.m - 1).clamp(0, 11) as usize]), d.y.to_string())
     } else {
         let d = roozpod_core::from_day(roozpod_core::PERSIAN, j);
         let p = roozpod_core::persian_text;
         (roozpod_core::WEEK[wd].to_string(), format!("{} {}", p(&d.d.to_string()), roozpod_core::MONTHS[0][(d.m - 1).clamp(0, 11) as usize]), p(&d.y.to_string()))
     };
     let comma = if cal == 1 { ", " } else { "، " };
-    let year_after = |d: &str| if cal == 1 { format!("{d}, {year}") } else { format!("{d} {year}") };
+    let year_after = |d: &str| format!("{d} {year}");
     match style {
         1 => (week, String::new()),
         2 => (format!("{week}{comma}{day}"), String::new()),
@@ -350,7 +474,8 @@ fn ask_for_date(app: &AppHandle, item: &Item) {
 pub fn wall_dated(app: AppHandle, id: String, j: i32, data: String) -> Result<(), String> {
     let dir = folder(&app).ok_or("no folder")?;
     let bytes = unb64(data.split_once(',').map(|x| x.1).unwrap_or(&data)).ok_or("bad picture")?;
-    let name = format!("{id}-date-{j}.jpg");
+    // a new name each time: Windows keeps showing a picture it has seen under the same name
+    let name = format!("{id}-date-{j}-{}.jpg", now() % 100_000);
     std::fs::write(dir.join(&name), bytes).map_err(|e| e.to_string())?;
     let old = with_store(&app, |st| {
         let mut old = String::new();
@@ -415,10 +540,11 @@ pub fn tick(app: &AppHandle) {
     if *STATUS.lock().unwrap() == 2 && LAST_TRY.lock().unwrap().is_some_and(|t| t.elapsed() < Duration::from_secs(600)) { return; }
     let today = roozpod_core::today();
     let (due, redate) = with_store(app, |st| {
-        let due = !st.locked && (st.current.is_none() || match every { 1 => now() - st.changed >= 6 * 3600, 2 => now() - st.changed >= 3600, _ => st.day != today });
+        let secs = every_secs(every);
+        let due = !st.locked && (st.current.is_none() || if secs == 0 { st.day != today } else { now() - st.changed >= secs });
         (due, st.current.clone().filter(|c| date && c.dated_day != today))
     });
-    if due { change(app); }
+    if due || PENDING.swap(false, Ordering::SeqCst) { change(app); }
     else if let Some(c) = redate { ask_for_date(app, &c); with_store(app, |st| if let Some(c) = st.current.as_mut() { c.dated_day = today; }); }
 }
 
@@ -427,6 +553,18 @@ pub fn settings_changed(app: &AppHandle, before: &crate::settings::Settings, aft
     if !after.wall { return; }
     let Some(dir) = folder(app) else { return };
     let cur = with_store(app, |st| st.current.clone());
+    // kinds, games or films changed: a new picture now, from what was just added if anything was
+    let kinds_changed = before.wall_kinds != after.wall_kinds || before.wall_games != after.wall_games || before.wall_films != after.wall_films;
+    if before.wall && kinds_changed && cur.is_some() && !with_store(app, |st| st.locked) {
+        let added = |a: &[String], b: &[String]| a.iter().find(|x| !b.contains(x)).cloned();
+        let has = |k: &str| after.wall_kinds.iter().any(|x| x == k);
+        let prefer = if let Some(g) = added(&after.wall_games, &before.wall_games).filter(|_| has("games")) { Some(("games".to_string(), Some(g))) }
+            else if let Some(f) = added(&after.wall_films, &before.wall_films).filter(|_| has("film")) { Some(("film".to_string(), Some(f))) }
+            else { added(&after.wall_kinds, &before.wall_kinds).map(|k| (k, None)) };
+        *PREFER.lock().unwrap() = prefer;
+        if BUSY.load(Ordering::SeqCst) { PENDING.store(true, Ordering::SeqCst); } else { change(app); }
+        return;
+    }
     match cur {
         None => change(app),
         Some(c) if !before.wall || before.wall_date != after.wall_date || before.wall_date_style != after.wall_date_style || before.wall_date_cal != after.wall_date_cal
@@ -450,6 +588,9 @@ pub struct Info {
     count: usize,
     bytes: u64,
     screen: (u32, u32),
+    /// an earlier picture to go back to, or a later one to go forward to
+    back: bool,
+    forward: bool,
 }
 
 #[tauri::command]
@@ -466,11 +607,42 @@ pub fn wall_info(app: AppHandle) -> Info {
     } }
     let res = app.state::<State>().settings.lock().unwrap().wall_res;
     let _ = wanted(&app, res);
-    Info { status: *STATUS.lock().unwrap(), current, liked, locked, thumb, count, bytes, screen: *SCREEN.lock().unwrap() }
+    let (back, forward) = with_store(&app, |st| { let (i, n) = (place(st), st.history.len()); (i.is_some_and(|i| i > 0), i.is_some_and(|i| i + 1 < n)) });
+    Info { status: *STATUS.lock().unwrap(), current, liked, locked, thumb, count, bytes, screen: *SCREEN.lock().unwrap(), back, forward }
 }
 
+/// Where the current picture is in the history (oldest first).
+fn place(st: &Store) -> Option<usize> {
+    let id = &st.current.as_ref()?.id;
+    st.history.iter().position(|h| h.id == *id)
+}
+
+/// Puts a picture from the history back on the desktop, with today's date if it is on.
+fn show(app: &AppHandle, item: Item) {
+    let Some(dir) = folder(app) else { return };
+    if !dir.join(&item.file).exists() { return; }
+    with_store(app, |st| { st.current = Some(item.clone()); st.changed = now(); st.day = roozpod_core::today(); });
+    let date = app.state::<State>().settings.lock().unwrap().wall_date;
+    if date { ask_for_date(app, &item); } else { set_desktop(app, &dir.join(&item.file)); }
+    let _ = app.emit("wall", ());
+}
+
+/// «قبلی»: the picture before this one.
 #[tauri::command]
-pub fn wall_next(app: AppHandle) { with_store(&app, |st| st.locked = false); change(&app); }
+pub fn wall_back(app: AppHandle) -> bool {
+    let item = with_store(&app, |st| place(st).filter(|&i| i > 0).map(|i| st.history[i - 1].clone()));
+    match item { Some(it) => { show(&app, it); true } None => false }
+}
+
+/// «بعدی»: forward again through the pictures seen before, then a new one.
+#[tauri::command]
+pub fn wall_next(app: AppHandle) {
+    let item = with_store(&app, |st| place(st).filter(|&i| i + 1 < st.history.len()).map(|i| st.history[i + 1].clone()));
+    match item {
+        Some(it) => show(&app, it),
+        None => { with_store(&app, |st| st.locked = false); change(&app); }
+    }
+}
 
 #[tauri::command]
 pub fn wall_lock(app: AppHandle) -> bool {
@@ -641,8 +813,20 @@ mod tests {
         assert_eq!(date_lines(j, 1, 0).0, "پنجشنبه");
         assert_eq!(date_lines(j, 3, 0).0, "۳ دی ۱۴۰۵");
         assert_eq!(date_lines(j, 4, 0).0, "پنجشنبه، ۳ دی ۱۴۰۵");
-        assert_eq!(date_lines(j, 0, 1), ("Thursday, December 24".to_string(), "2026".to_string()));
-        assert_eq!(date_lines(j, 4, 1).0, "Thursday, December 24, 2026");
+        assert_eq!(date_lines(j, 0, 1), ("Thursday, 24 December".to_string(), "2026".to_string()));
+        assert_eq!(date_lines(j, 3, 1).0, "24 December 2026");
+        assert_eq!(date_lines(j, 4, 1).0, "Thursday, 24 December 2026");
+    }
+
+    #[test]
+    fn picture_sizes() {
+        // a PNG header and a JPEG with a frame header after another segment
+        let mut png = vec![0x89, b'P', b'N', b'G', 13, 10, 26, 10, 0, 0, 0, 13, b'I', b'H', b'D', b'R'];
+        png.extend(1920u32.to_be_bytes()); png.extend(1080u32.to_be_bytes());
+        assert_eq!(image_size(&png), Some((1920, 1080)));
+        let jpg = [0xFF, 0xD8, 0xFF, 0xE0, 0, 4, 0, 0, 0xFF, 0xC0, 0, 17, 8, 0x08, 0x70, 0x0F, 0x00, 3, 0, 0, 0, 0];
+        assert_eq!(image_size(&jpg), Some((3840, 2160)));
+        assert_eq!(every_secs(6), 300);
     }
 
     #[test]
