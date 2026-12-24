@@ -117,6 +117,10 @@ async function startMenu() {
   own('leaving', () => document.body.classList.add('leaving'));
   own('hidden', async () => { state.refit = true; if (wide && state.page !== 'month') { state.page = 'month'; render.shown = null; } document.body.classList.remove('leaving'); document.body.classList.add('pre');
     await render(); state.drawnFor = state.today; });
+  const wallOpen = () => state.page === 'settings' && state.pref?.section === 'wallpaper';
+  tauri.event.listen('wall', () => { if (wallOpen()) refresh(); });
+  tauri.event.listen('wall-samples', () => { if (wallOpen()) refresh(); });
+  if (!wide) tauri.event.listen('wall-date', e => drawWallDate(e.payload).catch(err => console.error('wallpaper date', err)));
   tauri.event.listen('sync', () => { if (state.page === 'settings') refresh(); });
   tauri.event.listen('update', () => { if (state.page === 'settings' && state.pref?.section === 'about') refresh(); });
   own('closing', () => flushNote().catch(() => {}));

@@ -32,3 +32,6 @@ windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Securit
 [target.'cfg(target_os = "macos")'.dependencies]
 plist = "1"
 security-framework = "3"
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", features = ["NSWorkspace", "NSScreen", "NSResponder"] }
+objc2-foundation = { version = "0.3", features = ["NSURL", "NSString", "NSDictionary", "NSArray", "NSError"] }

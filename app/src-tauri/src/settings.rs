@@ -64,11 +64,29 @@ pub struct Settings {
     pub hour12: bool,
     /// Short messages from RoozPod's maker (messages.rs), shown with the notice card.
     pub messages: bool,
+    /// «والپیپر روزانه» (wallpaper.rs): on, the kinds, favourite games and films, tone (0 system,
+    /// 1 light, 2 dark), how often (0 daily, 1 six hours, 2 hourly), the date on it, size (0 the
+    /// screen's, then wallpaper::SIZES), only pictures at least that big, and which files to keep
+    /// (0 today's, 1 thirty days, 2 all).
+    pub wall: bool,
+    pub wall_kinds: Vec<String>,
+    pub wall_games: Vec<String>,
+    pub wall_films: Vec<String>,
+    pub wall_tone: u8,
+    pub wall_every: u8,
+    pub wall_date: bool,
+    /// how the date reads (wallpaper::date_lines) and in which calendar (0 Solar Hijri, 1 Gregorian)
+    pub wall_date_style: u8,
+    pub wall_date_cal: u8,
+    pub wall_res: u8,
+    pub wall_fit: bool,
+    pub wall_keep: u8,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { mask: roozpod_core::ALL_OPTIONS, appearance: 0, theme: 0, hotkeys: true, close_outside: false, full_size: (crate::FULL_WIDTH, crate::FULL_HEIGHT), page: "month".into(), city: 0, clocks: [0, 0], show_clocks: true, prayer_city: 0, method: 0, hanafi: false, prayers: true, adhan: false, weather: true, weather_alert: true, countdowns: crate::views::DEFAULT_COUNTDOWNS.iter().map(|k| k.to_string()).collect(), rial: false, fahrenheit: false, meeting_alert: false, sync: false, sync_path: String::new(), widgets: [false; 3], widget_places: [None; 3], update_check: true, bar_extra: 0, onboarded: false, opacity: [1; 3], hover_delay: 1.0, weather_cities: Vec::new(), hour12: false, messages: true }
+        Settings { mask: roozpod_core::ALL_OPTIONS, appearance: 0, theme: 0, hotkeys: true, close_outside: false, full_size: (crate::FULL_WIDTH, crate::FULL_HEIGHT), page: "month".into(), city: 0, clocks: [0, 0], show_clocks: true, prayer_city: 0, method: 0, hanafi: false, prayers: true, adhan: false, weather: true, weather_alert: true, countdowns: crate::views::DEFAULT_COUNTDOWNS.iter().map(|k| k.to_string()).collect(), rial: false, fahrenheit: false, meeting_alert: false, sync: false, sync_path: String::new(), widgets: [false; 3], widget_places: [None; 3], update_check: true, bar_extra: 0, onboarded: false, opacity: [1; 3], hover_delay: 1.0, weather_cities: Vec::new(), hour12: false, messages: true,
+            wall: false, wall_kinds: vec!["nature".into(), "space".into(), "city".into()], wall_games: Vec::new(), wall_films: Vec::new(), wall_tone: 0, wall_every: 0, wall_date: true, wall_date_style: 0, wall_date_cal: 0, wall_res: 0, wall_fit: true, wall_keep: 1 }
     }
 }
 

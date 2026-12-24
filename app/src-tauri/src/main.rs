@@ -21,6 +21,7 @@ mod sync;
 mod tools;
 mod v1;
 mod views;
+mod wallpaper;
 mod weather;
 mod widgetkit;
 
@@ -152,7 +153,7 @@ fn set_settings(app: AppHandle, state: tauri::State<State>, mut value: Settings)
     weather::FAHRENHEIT.store(value.fahrenheit, std::sync::atomic::Ordering::Relaxed);
     roozpod_core::HOUR12.store(value.hour12, std::sync::atomic::Ordering::Relaxed);
     value.save(&app);
-    *state.settings.lock().unwrap() = value;
+    let before = std::mem::replace(&mut *state.settings.lock().unwrap(), value.clone());
     if hotkeys_changed { register_hotkeys(&app); }
     state.engine.lock().unwrap().display_mask = state.settings.lock().unwrap().mask;
     online::maybe_fetch_fun(&app, false);
@@ -161,6 +162,7 @@ fn set_settings(app: AppHandle, state: tauri::State<State>, mut value: Settings)
     let _ = app.emit("settings", ());
     refresh_tray(&app);
     desk::sync_widgets(&app);
+    wallpaper::settings_changed(&app, &before, &value);
 }
 
 /// Opens the full window from the small one (or the small one from the full one).
@@ -814,6 +816,7 @@ fn main() {
                     extras::maybe_check(&handle);
                     widgetkit::write(&handle);
                     messages::tick(&handle);
+                    wallpaper::tick(&handle);
                     let minute = now_minute();
                     if minute != last_minute {
                         last_minute = minute;
@@ -835,7 +838,7 @@ fn main() {
             });
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![today, month, window_theme, settings::settings_info, settings::set_autostart, settings::refresh_fun, tools::convert_date, tools::distance, tools::age, tools::shift, tools::world_time, tools::loan, tools::fix_text, tools::check_number, tools::cities, tools::clocks, weather::weather, weather::weather_city, weather::prayers, day, upcoming, search, soon, get_settings, set_settings, switch_window, reveal, ymd, from_ymd, hide_window, fit_board, quit, show_hover, tray_menu, menu_ready, menu_wanted, menu_pick, date_text, notice::notice_ready, notice::notice_done, notice::notice_current, sync::sync_info, sync::set_sync, sync::choose_sync_folder, feeds::feeds_info, feeds::save_feeds, desk::desk_ready, extras::update_info, extras::check_update, extras::install_update, extras::qibla, desk::unpin_note, desk::open_note, desk::open_calendar,
+        .invoke_handler(tauri::generate_handler![today, month, window_theme, settings::settings_info, settings::set_autostart, settings::refresh_fun, tools::convert_date, tools::distance, tools::age, tools::shift, tools::world_time, tools::loan, tools::fix_text, tools::check_number, tools::cities, tools::clocks, weather::weather, weather::weather_city, weather::prayers, day, upcoming, search, soon, get_settings, set_settings, switch_window, reveal, ymd, from_ymd, hide_window, fit_board, quit, show_hover, tray_menu, menu_ready, menu_wanted, menu_pick, date_text, notice::notice_ready, wallpaper::wall_info, wallpaper::wall_next, wallpaper::wall_lock, wallpaper::wall_like, wallpaper::wall_save, wallpaper::wall_reveal, wallpaper::wall_open_folder, wallpaper::wall_delete, wallpaper::wall_clear, wallpaper::wall_samples, wallpaper::wall_dated, wallpaper::wall_stamp_text, notice::notice_done, notice::notice_current, sync::sync_info, sync::set_sync, sync::choose_sync_folder, feeds::feeds_info, feeds::save_feeds, desk::desk_ready, extras::update_info, extras::check_update, extras::install_update, extras::qibla, desk::unpin_note, desk::open_note, desk::open_calendar,
             reminders::reminders, reminders::add_reminder, reminders::delete_reminder, reminders::toggle_countdown, reminders::quick_reminder, reminders::countdown_options, reminders::add_countdown,
             reminders::export_reminders, reminders::import_reminders, reminders::reminder_to_calendar,
             notes::notes, notes::save_note, notes::delete_note, notes::pin_note, notes::toggle_check])

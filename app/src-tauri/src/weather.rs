@@ -447,7 +447,7 @@ mod tests {
         assert!(!w.is_day);
         assert_eq!(w.days[1], (6.0, -1.5, 71));
         assert_eq!(w.hours[1], (20, 11.0, 3, false));
-        assert_eq!(degrees(-1.5), "−۲°");
+        assert_eq!(degrees(-1.5), "\u{2066}−۲°\u{2069}");   // kept left to right inside Persian text
         assert_eq!(icon(61, false), "rain");
         let waqi: Value = serde_json::from_str(r#"{"status":"ok","data":{"aqi":157}}"#).unwrap();
         assert_eq!(parse_air(&waqi), Some(157));

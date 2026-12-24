@@ -1072,3 +1072,60 @@ html[data-strong="1"] .lit::before, html[data-strong="1"] .lit::after { display:
 }
 /* the keyboard's place in the calendar */
 .grid .day:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* ---------- wallpaper ---------- */
+.wall-today { border-radius: var(--radius); overflow: hidden; background: var(--surface); border: 1px solid var(--edge); margin-bottom: 4px; }
+.wall-preview { aspect-ratio: 16 / 9; position: relative; }
+.wall-stamp { position: absolute; inset-inline-start: 18px; bottom: 16px; display: flex; flex-direction: column; color: #fff; text-shadow: 0 1px 8px rgb(0 0 0 / .45); }
+.wall-stamp b { font-family: Doran, Vazirmatn; font-size: 26px; line-height: 1.2; }
+.wall-stamp small { font-size: 13px; opacity: .85; }
+.wall-bar { display: flex; flex-direction: column; gap: 10px; padding: 12px; }
+.wall-bar .grow-label { display: flex; flex-direction: column; }
+.wall-kinds { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+.board .wall-kinds { grid-template-columns: repeat(3, 1fr); }
+.wall-kind { display: flex; flex-direction: column; gap: 6px; padding: 6px; border-radius: var(--radius-small); border: 1px solid transparent; font-size: var(--footnote); text-align: start; }
+.wall-kind:hover { background: var(--hover-cell); }
+.wall-kind.on { border-color: var(--accent); background: var(--tint-soft); font-weight: 700; }
+.wall-thumb { aspect-ratio: 16 / 10; border-radius: 8px; display: grid; place-items: start end; padding: 6px; }
+.wall-thumb .icon { background: #fff; width: 16px; height: 16px; }
+.wall-pick { padding: 10px; display: flex; flex-direction: column; gap: 8px; }
+.wall-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.wall-chips:empty { display: none; }
+/* the name sits in the middle: 12px before it, and the remove button's 20px plus 4px after it, so it looks even */
+.wall-chip { display: inline-flex; align-items: center; gap: 2px; height: 28px; padding-inline: 12px 4px; border-radius: 14px; background: var(--tint); color: var(--accent); font-weight: 600; font-size: var(--footnote); }
+.wall-chip button { display: grid; place-items: center; width: 20px; height: 20px; border-radius: 10px; color: inherit; }
+.wall-chip button:hover { background: var(--tint); }
+.wall-chip .icon { width: 12px; height: 12px; }
+.wall-search { margin: 0; background: var(--sunk); }
+.wall-search .icon { color: var(--muted); }
+.wall-menu { display: flex; flex-direction: column; border-top: 1px solid var(--edge); padding-top: 6px; }
+.wall-opt { display: flex; align-items: center; gap: 10px; padding: 7px 8px; border-radius: var(--radius-small); text-align: start; }
+.wall-opt:hover { background: var(--hover-cell); }
+.wall-opt .grow-label { display: flex; flex-direction: column; align-items: flex-start; }
+.wall-check { display: grid; place-items: center; width: 20px; height: 20px; border-radius: 6px; border: 1.5px solid var(--faint); }
+.wall-opt.on .wall-check { background: var(--accent); border-color: var(--accent); }
+.wall-opt.on .wall-check .icon { background: var(--on); width: 14px; height: 14px; }
+.wall-more { text-align: center; padding: 8px 0 2px; }
+.wall-opt .caption, .wall-bar .caption, .wall-more.caption { margin: 0; line-height: 1.5; }
+.wall-opt b { font-size: var(--body); line-height: 1.4; }
+.wall-kind > span:last-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.grow-label.stack { display: flex; flex-direction: column; gap: 2px; }
+.grow-label.stack .caption { margin: 0; line-height: 1.5; }
+.wall-toggle { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 8px; color: var(--muted); }
+.wall-toggle:hover { background: var(--hover-cell); }
+.wall-pick.open .wall-toggle .icon { transform: rotate(180deg); }
+.wall-menu { max-height: 320px; overflow-y: auto; overscroll-behavior: contain; }
+.wall-bar .btn.round.on { color: var(--accent); background: var(--tint); }
+.wall-bar .btn.round.on .icon { background: var(--accent); }
+.wall-preview { position: relative; }
+.wall-locked { position: absolute; top: 12px; inset-inline-end: 12px; display: inline-flex; align-items: center; gap: 4px; height: 26px; padding-inline: 8px 10px; border-radius: 13px; background: rgb(0 0 0 / .45); color: #fff; font-size: var(--caption); font-weight: 700; }
+.wall-locked .icon { background: #fff; width: 14px; height: 14px; }
+.wall-empty { display: flex; align-items: center; gap: 10px; color: var(--muted); }
+.wall-empty .icon { width: 24px; height: 24px; }
+#wall-note:empty { display: none; }
+.wall-stamp.latin { inset-inline-start: auto; right: 18px; align-items: flex-end; }
+.wall-stamp.latin b { font-family: Vazirmatn; font-weight: 700; font-size: 23px; }
+.wall-about { display: flex; flex-direction: column; min-width: 0; }
+.wall-about b, .wall-about .caption { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wall-actions { display: flex; align-items: center; gap: 8px; }
+.wall-actions .wall-next { margin-inline-start: auto; }

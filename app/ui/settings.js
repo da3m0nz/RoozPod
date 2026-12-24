@@ -11,6 +11,7 @@ const SECTIONS = [
   ['calendars', 'تقویم و رویداد', 'calendar_rtl'],
   ['fun', 'دنیای سرگرمی', 'sparkle'],
   ['place', 'شهر و اوقات شرعی', 'globe_clock'],
+  ['wallpaper', 'والپیپر', 'image'],
   ['about', 'درباره', 'note'],
 ];
 const IS_MAC = navigator.userAgent.includes('Mac');
@@ -56,7 +57,119 @@ function themePicker(s) {
   <p class="caption">${esc(THEMES[s.theme || 0].note)}</p>`;
 }
 
+// ---------- «والپیپر» (the app's wallpaper.rs does the work) ----------
+const WALL_KINDS = [['nature', 'طبیعت', '#2F6B4A,#9CCB86'], ['city', 'شهر و معماری', '#3A3550,#C9875A'], ['space', 'فضا و نجوم', '#0B0F2E,#5B3C9E'],
+  ['iran', 'ایران', '#0F5E7A,#E0A23B'], ['season', 'فصل جاری', '#5F7F9E,#DCE6EF'], ['minimal', 'مینیمال', '#D9D4C7,#F4F1EA'],
+  ['abstract', 'انتزاعی و رنگی', '#B8326A,#F2A541'], ['neon', 'شب و نئون', '#120A2A,#E0359A'], ['games', 'بازی‌های ویدیویی', '#151A2C,#E2664C'],
+  ['film', 'فیلم و سریال', '#1A1A1A,#B88A3B'], ['anime', 'انیمه و تصویرسازی', '#3B6FD2,#F3A6C8'], ['art', 'هنر کلاسیک', '#4A3520,#C9A66B']];
+const WALL_SIZES = [['Full HD', 1920, 1080], ['2K', 2560, 1440], ['4K', 3840, 2160], ['5K', 5120, 2880]];
+const WALL_PICKS = { games: ['wall_games', 'بازی‌ها', () => WALL_GAMES], films: ['wall_films', 'فیلم‌ها و سریال‌ها', () => WALL_FILMS] };
+state.wallPick = { games: { open: false, query: '' }, films: { open: false, query: '' } };
+/** For matching: lower case, Arabic letters as Persian, no zero-width joiners or marks. */
+const fold = t => String(t).toLowerCase().replace(/ي/g, 'ی').replace(/ك/g, 'ک').replace(/[\u200c\u064b-\u0652':.,!&\-]/g, '').replace(/\s+/g, ' ').trim();
+
+function wallMenu(key, s) {
+  const [field, , list] = WALL_PICKS[key], st = state.wallPick[key], chosen = s[field] || [];
+  const q = fold(st.query);
+  const hits = list().filter(([en, f]) => !q || fold(en).includes(q) || fold(f).includes(q));
+  const free = st.query.trim() && (!hits.length || q.length >= 4) && !list().some(([en]) => fold(en) === q) ? `<button class="wall-opt" data-s="wall-add" data-k="${key}">
+      <span class="wall-check">${icon('add')}</span><span class="grow-label"><b dir="auto">${esc(st.query.trim())}</b><span class="caption">افزودن همین نام</span></span></button>` : '';
+  return free + hits.map(([en, f, y]) => { const on = chosen.includes(en);
+    return `<button class="wall-opt ${on ? 'on' : ''}" role="option" aria-selected="${on}" data-s="wall-opt" data-k="${key}" data-v="${esc(en)}">
+      <span class="wall-check">${on ? icon('checkmark') : ''}</span><span class="grow-label"><b dir="ltr">${esc(en)}</b><span class="caption">${esc(f)}</span></span><span class="caption">${fa(String(y))}</span></button>`; }).join('')
+    || (free ? '' : '<div class="wall-more caption">چیزی پیدا نشد.</div>');
+}
+function wallPicker(key, title, s) {
+  const [field, items] = WALL_PICKS[key], st = state.wallPick[key], chosen = s[field] || [];
+  return `<h2 class="section">${title}</h2>
+    <div class="card wall-pick ${st.open ? 'open' : ''}" data-pick="${key}"><div class="wall-chips">${chosen.map(g => `<span class="wall-chip" dir="ltr"><span>${esc(g)}</span><button data-s="wall-remove" data-k="${key}" data-v="${esc(g)}" aria-label="حذف ${esc(g)}">${icon('dismiss')}</button></span>`).join('')}</div>
+      <label class="search-well slim wall-search">${icon('search')}<input dir="auto" data-pick-q="${key}" value="${esc(st.query)}" placeholder="جست‌وجو در ${items} یا باز کردن فهرست" aria-label="افزودن به ${title}" aria-expanded="${st.open}">
+        <button class="wall-toggle" data-s="wall-toggle" data-k="${key}" aria-label="${st.open ? 'بستن فهرست' : 'باز کردن فهرست'}">${icon('chevron_down')}</button></label>
+      ${st.open ? `<div class="wall-menu" role="listbox" aria-label="${items}">${wallMenu(key, s)}</div>` : ''}</div>`;
+}
+function wallpaperPage(s, info) {
+  const w = info.wall || {}, c = w.current, kinds = s.wall_kinds || [], samples = info.samples || {};
+  const tile = ([id, name, g]) => { const on = kinds.includes(id), img = samples[id];
+    return `<button class="wall-kind ${on ? 'on' : ''}" data-s="wall-kind" data-i="${id}" role="checkbox" aria-checked="${on}">
+      <span class="wall-thumb" style="background:${img ? `url(${img}) center / cover` : `linear-gradient(135deg,${g})`}">${on ? icon('checkmark') : ''}</span><span>${name}</span></button>`; };
+  const stamp = s.wall_date ? `<span class="wall-stamp ${s.wall_date_cal === 1 ? 'latin' : ''}" dir="${s.wall_date_cal === 1 ? 'ltr' : 'rtl'}"><b>${esc(state.wallDay || '')}</b><small>${esc(state.wallYear || '')}</small></span>` : '';
+  const status = w.status === 1 ? 'در حال دریافت عکس تازه…' : w.status === 2 ? 'دریافت انجام نشد. اتصال اینترنت را بررسی کنید.' : '';
+  const sizeOf = (a, b) => `<span dir="ltr">${fa(String(a))} × ${fa(String(b))}</span>`;
+  const today = c ? `<div class="wall-today">
+      <div class="wall-preview" style="background:${w.thumb ? `url(${w.thumb}) center / cover` : 'var(--sunk)'}">${stamp}
+        ${w.locked ? `<span class="wall-locked">${icon('lock_closed', true)} قفل</span>` : ''}</div>
+      <div class="wall-bar"><span class="wall-about"><b>${w.locked ? '' : 'امروز: '}<bdi>${esc(c.title)}</bdi></b>
+          <span class="caption">از ${esc(c.source)}${c.credit ? ` ـ <bdi>${esc(c.credit)}</bdi>` : ''} | ${sizeOf(c.w, c.h)}</span></span>
+        <span class="wall-actions">
+        <button class="btn round ${w.liked ? 'on' : ''}" data-s="wall-like" title="${w.liked ? 'دوست داشتم (این عکس پاک نمی‌شود)' : 'دوست دارم'}" aria-pressed="${!!w.liked}">${icon('heart', w.liked)}</button>
+        <button class="btn round ${w.locked ? 'on' : ''}" data-s="wall-lock" title="${w.locked ? 'برداشتن قفل' : 'قفل کردن این والپیپر'}" aria-pressed="${!!w.locked}">${icon(w.locked ? 'lock_closed' : 'lock_open', w.locked)}</button>
+        <button class="btn round" data-s="wall-save" title="ذخیره در پوشهٔ تصاویر">${icon('arrow_download')}</button>
+        <button class="btn round" data-s="wall-reveal" title="نمایش فایل در پوشه">${icon('folder_open')}</button>
+        <button class="btn round" data-s="wall-delete" title="حذف این عکس از رایانه">${icon('delete')}</button>
+        <button class="btn wall-next" data-s="wall-next" ${w.status === 1 ? 'disabled' : ''}>${icon('arrow_shuffle')} عکس بعدی</button></span></div>
+    </div>` : `<div class="card pad wall-empty">${icon('image')}<span>${s.wall ? (status || 'به‌زودی اولین عکس دریافت می‌شود.') : 'والپیپر روزانه را روشن کنید تا اولین عکس دریافت شود.'}</span></div>`;
+  const note = state.wallNote || (w.locked ? 'قفل است: تا قفل را برندارید همین والپیپر می‌ماند.' : c ? status : '');
+  const auto = w.screen?.[0] ? `اندازهٔ صفحهٔ من (${fa(String(w.screen[0]))} × ${fa(String(w.screen[1]))})` : 'اندازهٔ صفحهٔ من';
+  const mb = (w.bytes || 0) / 1048576;
+  return `<div class="card rows">${sw('wall', 'والپیپر روزانه', s.wall)}</div>
+    <p class="caption">هر روز یک عکس تازه از دسته‌هایی که انتخاب می‌کنید روی دسکتاپ گذاشته می‌شود.</p>
+    ${today}
+    <p class="caption ${w.status === 2 && !state.wallNote ? 'red' : ''}" id="wall-note" role="status">${esc(note)}</p>
+    <h2 class="section">دسته‌ها</h2>
+    <div class="wall-kinds">${WALL_KINDS.map(tile).join('')}</div>
+    ${kinds.includes('games') ? `${wallPicker('games', 'بازی‌های دلخواه', s)}<p class="caption">خالی بگذارید تا از همهٔ بازی‌ها انتخاب شود.</p>` : ''}
+    ${kinds.includes('film') ? `${wallPicker('films', 'فیلم‌ها و سریال‌های دلخواه', s)}<p class="caption">خالی بگذارید تا از همهٔ فیلم‌ها و سریال‌ها انتخاب شود.</p>` : ''}
+    <h2 class="section">نمایش</h2>
+    <div class="card rows"><div class="row"><span>سبک</span>${segmented('wall_tone', [[0, 'همراه سیستم'], [1, 'روشن'], [2, 'تیره']], s.wall_tone || 0)}</div>
+      <div class="row"><span>عوض شدن</span>${segmented('wall_every', [[0, 'هر روز'], [1, 'هر ۶ ساعت'], [2, 'هر ساعت']], s.wall_every || 0)}</div>
+      ${sw('wall_date', 'تاریخ امروز روی والپیپر', s.wall_date)}
+      ${s.wall_date ? `<div class="row"><span>شکل تاریخ</span><select data-s="wall_date_style" aria-label="شکل تاریخ" dir="${s.wall_date_cal === 1 ? 'ltr' : 'rtl'}">
+          ${(state.wallStyles || []).map(([a, b], i) => `<option value="${i}" ${(s.wall_date_style || 0) === i ? 'selected' : ''}>${esc(b ? `${a} / ${b}` : a)}</option>`).join('')}</select></div>
+        <div class="row"><span>تقویم</span>${segmented('wall_date_cal', [[0, 'شمسی'], [1, 'میلادی (انگلیسی)']], s.wall_date_cal || 0)}</div>` : ''}
+      <div class="row"><span>رزولوشن</span><select data-s="wall_res" aria-label="رزولوشن">
+        <option value="0" ${!s.wall_res ? 'selected' : ''}>${auto}</option>
+        ${WALL_SIZES.map(([n, a, b], i) => `<option value="${i + 1}" ${s.wall_res === i + 1 ? 'selected' : ''}>${n} ـ ${fa(String(a))} × ${fa(String(b))}</option>`).join('')}</select></div>
+      ${sw('wall_fit', 'فقط عکس‌هایی که دست‌کم این رزولوشن را دارند', s.wall_fit)}</div>
+    <h2 class="section">فایل‌ها</h2>
+    <div class="card rows"><div class="row"><span class="grow-label stack">پوشهٔ والپیپرها<span class="caption">${fa(String(w.count || 0))} عکس | ${fa(mb < 10 ? mb.toFixed(1).replace('.', '٫') : String(Math.round(mb)))} مگابایت</span></span>
+        <button class="link" data-s="wall-folder">باز کردن پوشه</button></div>
+      <div class="row"><span>نگه داشتن عکس‌ها</span>${segmented('wall_keep', [[0, 'فقط امروز'], [1, '۳۰ روز اخیر'], [2, 'همه']], s.wall_keep ?? 1)}</div>
+      <div class="row"><span class="grow-label stack">پاک کردن همهٔ عکس‌ها<span class="caption">والپیپر امروز و عکس‌های دوست‌داشتنی می‌مانند؛ ذخیره‌شده‌ها در پوشهٔ تصاویرند.</span></span>
+        <button class="btn danger" data-s="wall-clear">پاک کردن</button></div></div>
+    <p class="caption">عکس‌ها از Wallhaven و موزهٔ هنر شیکاگو دریافت می‌شوند و منبع و نام هنرمند همین‌جا نوشته می‌شود. از رایانهٔ شما چیزی فرستاده نمی‌شود. تصویر بازی‌ها و فیلم‌ها مال سازندهٔ همان اثر است.</p>`;
+}
+
+/** The small window's page draws today's date on the picture (it has RoozPod's fonts). */
+async function drawWallDate(job) {
+  const img = new Image();
+  img.src = job.data;
+  await img.decode();
+  // the picture filling the screen, as the desktop shows it: cropped to the screen's shape, then sized
+  const w = job.w || img.naturalWidth, h = job.h || img.naturalHeight, big = Math.round(h * 0.055), small = Math.round(h * 0.026);
+  const scale = Math.max(w / img.naturalWidth, h / img.naturalHeight);
+  const sw_ = w / scale, sh = h / scale, sx = (img.naturalWidth - sw_) / 2, sy = (img.naturalHeight - sh) / 2;
+  // Persian in Doran like the app's headings; English in Vazirmatn's Latin letters
+  const head = job.latin ? `700 ${big * 0.9}px Vazirmatn` : `700 ${big}px Doran`;
+  await Promise.all([document.fonts.load(head), document.fonts.load(`500 ${small}px Vazirmatn`)]);
+  const cv = document.createElement('canvas');
+  cv.width = w; cv.height = h;
+  const g = cv.getContext('2d');
+  g.imageSmoothingQuality = 'high';
+  g.drawImage(img, sx, sy, sw_, sh, 0, 0, w, h);
+  // above the taskbar and the Dock, at the right (where Persian starts)
+  const x = w - Math.round(w * 0.035), y = h - Math.round(h * 0.11);
+  g.direction = job.latin ? 'ltr' : 'rtl'; g.textAlign = 'right'; g.fillStyle = '#fff';
+  g.shadowColor = 'rgba(0,0,0,.45)'; g.shadowBlur = Math.round(h * 0.012); g.shadowOffsetY = Math.round(h * 0.002);
+  // one line sits where the two would end
+  g.font = head; g.fillText(job.day, x, job.year ? y - small * 1.5 : y);
+  if (job.year) { g.globalAlpha = 0.85; g.font = `500 ${small}px Vazirmatn`; g.fillText(job.year, x, y); }
+  const blob = await new Promise(r => cv.toBlob(r, 'image/jpeg', 0.92));
+  const data = await new Promise(r => { const f = new FileReader(); f.onload = () => r(f.result); f.readAsDataURL(blob); });
+  await invoke('wall_dated', { id: job.id, j: job.j, data });
+}
+
 const prefs = {
+  wallpaper: (s, info) => wallpaperPage(s, info),
   general(s, info) {
     const key = IS_MAC ? '⌃⌥R' : 'Ctrl + Alt + R';
     return `<h2 class="section">ظاهر</h2>
@@ -157,12 +270,49 @@ const prefs = {
   },
 };
 
+async function wallClick(k, b, main) {
+  const s = state.settings, key = b.dataset.k, field = key && WALL_PICKS[key][0];
+  const note = t => { state.wallNote = t; clearTimeout(state.wallNoteTimer); state.wallNoteTimer = setTimeout(() => { state.wallNote = ''; }, 6000); };
+  if (k === 'wall-kind') {
+    const id = b.dataset.i, kinds = [...(s.wall_kinds || [])];
+    const at = kinds.indexOf(id);
+    if (at >= 0) { if (kinds.length === 1) return note('دست‌کم یک دسته انتخاب کنید.') || refresh(); kinds.splice(at, 1); } else kinds.push(id);
+    return saveSettings({ wall_kinds: kinds });
+  }
+  if (k === 'wall-toggle') { const st = state.wallPick[key]; st.open = !st.open; if (!st.open) st.query = ''; return refresh(); }
+  if (k === 'wall-opt' || k === 'wall-remove' || k === 'wall-add') {
+    const v = k === 'wall-add' ? state.wallPick[key].query.trim() : b.dataset.v, list = [...(s[field] || [])];
+    const at = list.indexOf(v);
+    if (at >= 0) list.splice(at, 1); else list.push(v);
+    if (k === 'wall-add') state.wallPick[key].query = '';
+    Object.assign(state.settings, { [field]: list });
+    await invoke('set_settings', { value: state.settings });
+    // keep the list open where it is: only the chips and the rows change
+    const card = main.querySelector(`.wall-pick[data-pick="${key}"]`);
+    const menu = card?.querySelector('.wall-menu'), top = menu?.scrollTop;
+    const fresh = document.createElement('div'); fresh.innerHTML = wallPicker(key, '', state.settings);
+    card?.replaceWith(fresh.querySelector('.wall-pick'));
+    const m2 = main.querySelector(`.wall-pick[data-pick="${key}"] .wall-menu`); if (m2 && top) m2.scrollTop = top;
+    return;
+  }
+  if (k === 'wall-next') await invoke('wall_next');
+  else if (k === 'wall-lock') note(await invoke('wall_lock') ? 'قفل شد: تا قفل را برندارید همین والپیپر می‌ماند.' : 'قفل برداشته شد. والپیپر دوباره سر وقتش عوض می‌شود.');
+  else if (k === 'wall-like') note(await invoke('wall_like') ? 'این عکس هنگام پاک کردن می‌ماند.' : '');
+  else if (k === 'wall-save') { try { const p = await invoke('wall_save'); note('در پوشهٔ تصاویر، زیر RoozPod، ذخیره شد.'); } catch (e) { note('ذخیره نشد.'); } }
+  else if (k === 'wall-reveal') invoke('wall_reveal');
+  else if (k === 'wall-folder') invoke('wall_open_folder');
+  else if (k === 'wall-delete') await invoke('wall_delete');
+  else if (k === 'wall-clear') { await invoke('wall_clear'); note('پاک شد.'); }
+  refresh();
+}
+
 const CREDITS = [
   ['Tauri', 'MIT / Apache-2.0', 'پنجره‌ها و برنامه'], ['Tiptap', 'MIT', 'ویرایشگر یادداشت'], ['Fluent UI System Icons', 'MIT', 'نمادها'],
   ['Meteocons', 'MIT', 'نمادهای آب‌وهوا'], ['Vazirmatn', 'OFL-1.1', 'قلم متن'], ['Doran', '', 'قلم عنوان‌ها'],
   ['Open-Meteo', 'CC BY 4.0', 'پیش‌بینی آب‌وهوا و کیفیت هوا'], ['WAQI (aqicn.org)', '', 'ایستگاه‌های سنجش هوا'],
   ['ویکی‌پدیای فارسی', 'CC BY-SA 4.0', 'امروز در تاریخ'], ['TMDB، IGDB، Wikidata', '', 'تاریخ انتشار آثار'],
   ['rrule، chrono-tz، ureq، serde', 'MIT / Apache-2.0', 'تقویم‌های شخصی و اینترنت'],
+  ['Wallhaven', '', 'والپیپرها (حق هر تصویر با صاحب آن است)'], ['موزهٔ هنر شیکاگو', 'CC0', 'نقاشی‌های هنر کلاسیک'],
 ];
 
 /** The direction of the qibla from the prayer city: a dial with north at the top. */
@@ -208,6 +358,12 @@ pages.settings = async function (main) {
   const info = await invoke('settings_info');
   info.sync = await invoke('sync_info');
   [info.qibla, info.update] = await Promise.all([invoke('qibla'), invoke('update_info')]);
+  if (p.section === 'wallpaper') {
+    let dates;
+    [info.wall, info.samples, dates] = await Promise.all([invoke('wall_info'), invoke('wall_samples'), invoke('wall_stamp_text', { style: s.wall_date_style || 0, cal: s.wall_date_cal || 0 })]);
+    [state.wallDay, state.wallYear] = dates[0];
+    state.wallStyles = dates.slice(1);
+  }
   if (wide && !p.section) p.section = 'general';
   state.feedCount = (await invoke('feeds_info')).count;
   const title = p.pick === 'feeds' ? 'تقویم‌های شخصی' : p.pick ? 'انتخاب شهر' : p.section ? SECTIONS.find(x => x[0] === p.section)[1] : 'تنظیمات';
@@ -234,10 +390,21 @@ pages.settings = async function (main) {
     else if (seg.dataset.seg === 'rial') saveSettings({ rial: e.detail === 1 });
     else if (seg.dataset.seg === 'fahrenheit') saveSettings({ fahrenheit: e.detail === 1 });
     else if (seg.dataset.seg === 'hour12') saveSettings({ hour12: e.detail === 1 });
+    else if (['wall_tone', 'wall_every', 'wall_keep', 'wall_date_cal'].includes(seg.dataset.seg)) { state.keepScroll = true; saveSettings({ [seg.dataset.seg]: e.detail }); }
     else if (seg.dataset.seg === 'hanafi') saveSettings({ hanafi: e.detail === 1 });
     else if (seg.dataset.seg === 'english') saveSettings({ mask: e.detail ? s.mask | 1 << 12 : s.mask & ~(1 << 12) });
   });
   main.oninput = e => {
+    const pk = e.target.dataset.pickQ;
+    if (pk) {
+      // the list follows what is typed, without drawing the page again (the caret stays)
+      const st = state.wallPick[pk]; st.query = e.target.value; st.open = true;
+      const card = e.target.closest('.wall-pick');
+      let menu = card.querySelector('.wall-menu');
+      if (!menu) { menu = document.createElement('div'); menu.className = 'wall-menu'; menu.setAttribute('role', 'listbox'); card.append(menu); card.classList.add('open'); }
+      menu.innerHTML = wallMenu(pk, state.settings);
+      return;
+    }
     if (e.target.dataset.s !== 'hover_delay') return;
     const v = Number(e.target.value);
     e.target.style.setProperty('--at', (v - 0.5) / 9.5 * 100 + '%');
@@ -247,6 +414,8 @@ pages.settings = async function (main) {
     const k = e.target.dataset.s;
     if (!k) return;
     if (k === 'hover_delay') { state.keepScroll = true; return saveSettings({ hover_delay: Number(e.target.value) }); }
+    if (k === 'wall_res' || k === 'wall_date_style') { state.keepScroll = true; return saveSettings({ [k]: Number(e.target.value) }); }
+    if (['wall', 'wall_date', 'wall_fit'].includes(k)) { state.keepScroll = true; return saveSettings({ [k]: e.target.checked }); }
     const on = e.target.checked;
     if (k === 'sync') { await invoke('set_sync', { on }); return; }
     if (k === 'autostart') { e.target.checked = await invoke('set_autostart', { on }); return; }
@@ -276,6 +445,7 @@ pages.settings = async function (main) {
       try { await invoke('save_feeds', { text: box.value }); status.textContent = box.value.trim() ? 'ذخیره شد. در حال دریافت رویدادها…' : 'تقویمی متصل نیست'; status.classList.remove('red'); }
       catch (err) { status.textContent = String(err); status.classList.add('red'); }
     }
+    else if (k.startsWith('wall')) { state.keepScroll = true; await wallClick(k, b, main); }
     else if (k === 'sync-folder') invoke('choose_sync_folder');
     else if (k === 'check') invoke('check_update');
     else if (k === 'install') invoke('install_update');
