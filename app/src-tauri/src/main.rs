@@ -391,12 +391,14 @@ fn place_board(app: &AppHandle, w: &WebviewWindow) { place_near_tray(app, w, Non
 
 /// The same, for a window about to take a new size (a hidden window may not report it yet).
 fn place_near_tray(app: &AppHandle, w: &WebviewWindow, logical: Option<(f64, f64)>) {
-    let rect = *app.state::<State>().tray_rect.lock().unwrap();
+    // where the icon is: from its last click or hover, or else asked of the tray (at the first start no one has
+    // touched it yet)
+    let rect = app.state::<State>().tray_rect.lock().unwrap().or_else(|| app.tray_by_id("main").and_then(|t| t.rect().ok().flatten()));
     let monitor = w.current_monitor().ok().flatten().or_else(|| w.primary_monitor().ok().flatten());
     let Some(m) = monitor else { return };
     let size = match logical {
         Some((lw, lh)) => tauri::PhysicalSize::new((lw * m.scale_factor()) as u32, (lh * m.scale_factor()) as u32),
-        None => match w.outer_size() { Ok(s) => s, Err(_) => return },
+        None => match w.outer_size() { Ok(s) if s.width > 0 && s.height > 0 => s, _ => tauri::PhysicalSize::new((BOARD_WIDTH * m.scale_factor()) as u32, (BOARD_HEIGHT * m.scale_factor()) as u32) },
     };
     let (mp, ms) = (m.position(), m.size());
     let gap = (8.0 * m.scale_factor()) as i32;
@@ -410,7 +412,12 @@ fn place_near_tray(app: &AppHandle, w: &WebviewWindow, logical: Option<(f64, f64
             let y = if p.y > mp.y + ms.height as i32 / 2 { p.y - size.height as i32 - gap } else { p.y + s.height + gap };
             (cx, y)
         }
-        None => (mp.x + ms.width as i32 - size.width as i32 - gap * 2, mp.y + gap * 6),
+        // the icon's place unknown: the corner by the clock, above the taskbar (Windows) or below the menu bar (macOS)
+        None => {
+            let wa = m.work_area();
+            let x = wa.position.x + wa.size.width as i32 - size.width as i32 - gap;
+            if cfg!(target_os = "macos") { (x, wa.position.y + gap) } else { (x, wa.position.y + wa.size.height as i32 - size.height as i32 - gap) }
+        }
     };
     let x = x.clamp(mp.x + gap, mp.x + ms.width as i32 - size.width as i32 - gap);
     let y = y.clamp(mp.y + gap, (mp.y + ms.height as i32 - size.height as i32 - gap).max(mp.y + gap));

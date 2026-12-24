@@ -356,3 +356,26 @@ mod tests {
         assert!(m.cells.iter().any(|c| c.chips.iter().any(|x| x.role == 1 && x.text.starts_with("ولادت حضرت امام علی"))));
     }
 }
+
+#[cfg(test)]
+mod bench {
+    use super::*;
+    #[test]
+    #[ignore]
+    fn timings() {
+        let e = Engine::new();
+        let t = std::time::Instant::now();
+        let picked: Vec<String> = COUNTDOWN_EVENTS.iter().map(|c| c.0.to_string()).collect();
+        for _ in 0..5 { let _ = countdowns(&e, ALL_OPTIONS, &picked); }
+        println!("countdowns: {:?}", t.elapsed() / 5);
+        let t = std::time::Instant::now();
+        for _ in 0..5 { let _ = month(&e, today(), ALL_OPTIONS, true); }
+        println!("month: {:?}", t.elapsed() / 5);
+        let t = std::time::Instant::now();
+        for _ in 0..5 { let _ = day(&e, today(), ALL_OPTIONS); }
+        println!("day: {:?}", t.elapsed() / 5);
+        let t = std::time::Instant::now();
+        let _ = e.event_search("روز", today(), ALL_OPTIONS);
+        println!("search: {:?}", t.elapsed());
+    }
+}

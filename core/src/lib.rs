@@ -104,7 +104,25 @@ fn boundary(cal: usize, y: i32, m: i32) -> i32 {
     result
 }
 /// The date of day `j` in a calendar; y is 0 outside the supported range.
+/// A day number as a date in a calendar. The Persian and lunar ones are slow to work out and the same few
+/// days are asked for again and again (every event is checked against the day), so the last answers are kept.
 pub fn from_day(cal: usize, j: i32) -> Date {
+    if cal == GREGORIAN { return from_day_uncached(cal, j); }
+    thread_local! {
+        static LAST: std::cell::Cell<([(usize, i32, Date); 8], usize)> = const { std::cell::Cell::new(([(usize::MAX, 0, Date { y: 0, m: 0, d: 0 }); 8], 0)) };
+    }
+    LAST.with(|c| {
+        let (mut list, mut next) = c.get();
+        if let Some(&(_, _, d)) = list.iter().find(|x| x.0 == cal && x.1 == j) { return d; }
+        let d = from_day_uncached(cal, j);
+        list[next] = (cal, j, d);
+        next = (next + 1) % 8;
+        c.set((list, next));
+        d
+    })
+}
+
+fn from_day_uncached(cal: usize, j: i32) -> Date {
     if cal == GREGORIAN {
         let a = j + 32044; let b = (4 * a + 3) / 146097; let c = a - (146097 * b) / 4;
         let d = (4 * c + 3) / 1461; let e = c - (1461 * d) / 4; let m = (5 * e + 2) / 153;
@@ -298,6 +316,8 @@ impl Engine {
         let holiday = day_holiday(j);
         if holiday != 0 && mask & 128 != 0 { append(&mut out, if holiday == 2 { "● تعطیلی قمری پیش‌بینی‌شده\n" } else { "● تعطیل رسمی\n" }); }
         {
+            // the day's events, found once (not once for each group)
+            let hits: Vec<&Event> = if mask & (8 | 128) != 0 { EVENTS.iter().filter(|e| matches(e, j)).collect() } else { Vec::new() };
             for g in 0..6 {
                 // a group that is off (or all events off) still names the official holidays in it
                 let on = mask & 8 != 0 && mask & (1 << GROUP_BITS[g]) != 0;
@@ -310,8 +330,8 @@ impl Engine {
                 };
                 if g == 0 && on { for r in &self.reminders { if r.matches(j) { line(&mut out, &r.title); } } }
                 if g == 0 && on && j == self.personal_day { for p in self.private_titles.split('\n') { if !p.is_empty() { line(&mut out, p); } } }
-                for e in EVENTS.iter() {
-                    if e.group != g || !matches(e, j) || self.shadowed(e, j, mask) { continue; }
+                for &e in hits.iter() {
+                    if e.group != g || self.shadowed(e, j, mask) { continue; }
                     if if on { e.holiday != 0 || !self.is_muted(e.title) } else { e.holiday != 0 } { line(&mut out, e.title); }
                 }
             }
