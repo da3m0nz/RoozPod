@@ -102,6 +102,7 @@ async function startMenu() {
   await refreshToday();
   state.day = state.today;
   if (wide) state.page = 'month';   // the large window always opens on the calendar
+  if (wide) await skyRefresh();
   if (!wide && !state.settings.onboarded) state.page = 'welcome';
   await render();
   // shown before this page was listening (started with the window open): settle now
@@ -136,7 +137,7 @@ async function startMenu() {
     finally { requestAnimationFrame(() => invoke('reveal', { label: wide ? 'full' : 'board' }).then(settle)); }
   });
   tauri.event.listen('new-day', async () => { const was = state.day === state.today; await refreshToday(); if (was) state.day = state.today; render(); });
-  tauri.event.listen('settings', async () => { state.refit = true; state.settings = await invoke('get_settings'); await refreshClocks(); state.wx = (await invoke('weather', { day: state.today }))?.today; render(); });
+  tauri.event.listen('settings', async () => { state.refit = true; skyRefresh(); state.settings = await invoke('get_settings'); await refreshClocks(); state.wx = (await invoke('weather', { day: state.today }))?.today; render(); });
   setInterval(refreshClocks, 15000);
-  tauri.event.listen('weather', async () => { state.refit = true; state.wx = (await invoke('weather', { day: state.today }))?.today; if (!document.activeElement?.closest('input,textarea,[contenteditable]')) refresh(); });
+  tauri.event.listen('weather', async () => { state.refit = true; skyRefresh(); state.wx = (await invoke('weather', { day: state.today }))?.today; if (!document.activeElement?.closest('input,textarea,[contenteditable]')) refresh(); });
 })();

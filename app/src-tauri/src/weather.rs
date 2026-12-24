@@ -350,6 +350,33 @@ pub fn weather(state: tauri::State<State>, day: i32) -> Option<WeatherView> {
     Some(view(&w, day))
 }
 
+#[derive(Serialize)]
+pub struct Sky { sun: f64, hour: f64, moon: f64, cover: f64, rain: f64, snow: f64, storm: f64, fog: f64 }
+
+/// What the today card's sky shows now: the Sun's altitude and hour angle in your city
+/// (degrees), the Moon's elongation (0 new, 180 full) and how cloudy, rainy or snowy it is.
+#[tauri::command]
+pub fn sky(state: tauri::State<State>) -> Sky {
+    let s = state.settings.lock().unwrap().clone();
+    let c = &CITIES[s.city.min(CITIES.len() - 1)];
+    let now = chrono::Utc::now().timestamp();
+    let (sun, hour) = roozpod_core::geo::sun_position(now, c.lat, c.lon);
+    let moon = roozpod_core::sky::elongation(now);
+    let w = state.weather.lock().unwrap();
+    let code = if s.weather && w.ok && w.city == s.city { w.code } else { 1 };
+    let heavy = matches!(code, 65 | 67 | 75 | 82 | 86 | 96 | 99);
+    let (cover, rain, snow, storm, fog) = match kind(code) {
+        0 => (if code == 0 { 0.06 } else { 0.22 }, 0.0, 0.0, 0.0, 0.0),
+        1 => (0.5, 0.0, 0.0, 0.0, 0.0),
+        2 => (0.82, 0.0, 0.0, 0.0, 0.0),
+        3 => (0.7, 0.0, 0.0, 0.0, 1.0),
+        4 => (0.95, if heavy { 1.0 } else if code < 61 { 0.45 } else { 0.75 }, 0.0, 0.0, 0.0),
+        5 => (0.9, 0.0, if heavy { 1.0 } else { 0.7 }, 0.0, 0.0),
+        _ => (0.97, 0.9, 0.0, 1.0, 0.0),
+    };
+    Sky { sun, hour, moon, cover, rain, snow, storm, fog }
+}
+
 /// A city's weather for the weather page: your city's, or another's (asked for when needed).
 #[tauri::command]
 pub fn weather_city(app: AppHandle, state: tauri::State<State>, city: usize) -> Option<WeatherView> {
@@ -393,7 +420,9 @@ fn view(w: &Weather, day: i32) -> WeatherView {
     }
 }
 #[derive(Serialize)]
-pub struct Prayers { city: String, rows: Vec<(String, String, bool)> }
+pub struct Prayers { city: String, rows: Vec<(String, String, bool)>,
+    /// How long until the next one: «۴۰ دقیقه دیگر», «۲ ساعت دیگر».
+    left: Option<String> }
 
 /// A day's six prayer times in the prayer city (the next one marked, today).
 #[tauri::command]
@@ -424,7 +453,12 @@ fn prayer_rows(state: &State, day: i32) -> Prayers {
     };
     let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
     let next = if day == roozpod_core::today() { ids.iter().position(|&k| t[k] > now) } else { None };
+    let left = next.map(|i| {
+        let mins = ((t[ids[i]] - now) / 60).max(1);
+        if mins < 60 { persian_text(&format!("{mins} دقیقه دیگر")) } else { persian_text(&format!("{} ساعت دیگر", (mins + 30) / 60)) }
+    });
     Prayers {
+        left,
         city: c.fa.into(),
         rows: ids.iter().zip(names).enumerate().map(|(i, (&k, n))| {
             let local = t[k] + geo::city_offset(c, t[k]) as i64 * 60;

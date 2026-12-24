@@ -103,6 +103,16 @@ fn sun(jd: f64) -> (f64, f64) {
     let decl = deg((rad(e).sin() * rad(l).sin()).asin());
     (decl, eqt)
 }
+/// Where the Sun stands at Unix time `t` seen from (lat, lon): its altitude above the horizon
+/// and its hour angle (negative in the morning), both in degrees.
+pub fn sun_position(t: i64, lat: f64, lon: f64) -> (f64, f64) {
+    let jd = t as f64 / 86400.0 + 2440587.5;
+    let (decl, eqt) = sun(jd);
+    let utc = (t.rem_euclid(86400)) as f64 / 3600.0;
+    let ha = fix(utc + lon / 15.0 + eqt - 12.0 + 12.0, 24.0) * 15.0 - 180.0;
+    let alt = deg((rad(lat).sin() * rad(decl).sin() + rad(lat).cos() * rad(decl).cos() * rad(ha).cos()).asin());
+    (alt, ha)
+}
 struct Day { jd: f64, lat: f64 }
 fn noon(d: &Day, t: f64) -> f64 { let (_, eqt) = sun(d.jd + t); fix(12.0 - eqt, 24.0) }
 fn angle_time(d: &Day, angle: f64, t: f64, before_noon: bool) -> f64 {
@@ -155,4 +165,16 @@ pub fn prayer_times(y: i32, m: i32, dd: i32, lat: f64, lon: f64, method: usize, 
         out[i] = if h.is_nan() { 0 } else { days * 86400 + (h * 3600.0).round() as i64 };
     }
     out
+}
+
+#[cfg(test)]
+mod sun_tests {
+    #[test]
+    fn the_sun_is_high_at_noon_and_down_at_midnight() {
+        // Tehran, 2026-06-21: about 12:00 local (08:30 UTC) and 00:00 local (20:30 UTC)
+        let (noon, ha) = super::sun_position(1782030600, 35.69, 51.39);
+        assert!(noon > 70.0 && ha.abs() < 15.0, "{noon} {ha}");
+        let (night, _) = super::sun_position(1782073800, 35.69, 51.39);
+        assert!(night < -20.0, "{night}");
+    }
 }

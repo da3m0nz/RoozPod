@@ -247,6 +247,15 @@ function addMuted(word) {
   return saveSettings({ muted: [...list, w] });
 }
 
+/** The keyboard shortcuts, one row each: what it does, then its keys in small boxes. */
+function shortcutList() {
+  const cmd = IS_MAC ? '⌘' : 'Ctrl', ctl = IS_MAC ? '⌃' : 'Ctrl', alt = IS_MAC ? '⌥' : 'Alt', shift = IS_MAC ? '⇧' : 'Shift';
+  const keys = list => `<span class="keys" dir="ltr">${list.map(k => k === 'to' ? '<span class="key-to">تا</span>' : `<kbd>${k}</kbd>`).join('<span class="key-plus">+</span>').replace(/<span class="key-plus">\+<\/span>(<span class="key-to">)/, '$1').replace(/(تا<\/span>)<span class="key-plus">\+<\/span>/, '$1')}</span>`;
+  const rows = [['باز کردن تقویم', [ctl, alt, 'R']], ['پنجرهٔ کامل', [ctl, alt, shift, 'R']], ['رفتن به بخش‌ها', [cmd, '1', 'to', '6']],
+    ['جست‌وجو', [cmd, 'F']], ['رفتن به امروز', [cmd, 'T']], ['یادداشت تازه', [cmd, 'N']], ['تنظیمات', [cmd, ',']]];
+  return `<div class="card rows shortcut-list">${rows.map(([n, k]) => `<div class="row"><span>${n}</span>${keys(k)}</div>`).join('')}</div>`;
+}
+
 const prefs = {
   wallpaper: (s, info) => wallpaperPage(s, info),
   general(s, info) {
@@ -278,10 +287,7 @@ const prefs = {
       <div class="card rows">${sw('autostart', 'اجرا هنگام ورود به سیستم', info.autostart)}
         ${sw('hotkeys', `باز کردن تقویم با <span dir="ltr">${key}</span>`, s.hotkeys)}
         ${sw('close_outside', 'بستن تقویم با کلیک بیرون از آن', s.close_outside)}</div>
-      <p class="caption">پنجرهٔ کامل با <span dir="ltr">${IS_MAC ? '⌃⌥⇧R' : 'Ctrl + Alt + Shift + R'}</span> باز می‌شود.
-        میانبرها: <span dir="ltr">${IS_MAC ? '⌘ 1' : 'Ctrl + 1'}</span> تا <span dir="ltr">${IS_MAC ? '⌘ 6' : 'Ctrl + 6'}</span> بخش‌ها،
-        <span dir="ltr">${IS_MAC ? '⌘ ,' : 'Ctrl + ,'}</span> تنظیمات، <span dir="ltr">${IS_MAC ? '⌘ F' : 'Ctrl + F'}</span> جست‌وجو،
-        <span dir="ltr">${IS_MAC ? '⌘ T' : 'Ctrl + T'}</span> امروز، و <span dir="ltr">${IS_MAC ? '⌘ N' : 'Ctrl + N'}</span> یادداشت تازه.</p>`;
+      <h2 class="section">میانبرها</h2>${shortcutList()}`;
   },
   calendars(s) {
     const m = s.mask, events = bit(m, 3);

@@ -170,6 +170,7 @@ async function render() {
     const pillFrom = document.querySelector('.side-pill')?.style.transform;
     app.innerHTML = sidebar() + `<div class="titlebar" data-tauri-drag-region>${windowControls()}</div><div class="main page-${state.page}" id="main"></div>`;
     glidePill(pillFrom);
+    skyMount();
     const main = document.getElementById('main');
     await page(main);
     if (state.keepScroll && !fresh) main.scrollTop = scroll;
@@ -266,7 +267,7 @@ function sidebar() {
   return `<aside class="sidebar" aria-label="بخش‌ها"><div class="brand" data-tauri-drag-region><img src="assets/app-icon.svg" width="26" height="26" alt="" data-tauri-drag-region><span class="heading" data-tauri-drag-region>روزپاد</span></div>
     ${rows.map(([id, name, ic]) => `<button class="side-row ${state.page === id ? 'on' : pages[id] ? '' : 'soon'}" data-page="${id}" ${state.page === id ? 'aria-current="page"' : ''}>${icon(ic, state.page === id)}${name}</button>`).join('')}
     <div class="grow" data-tauri-drag-region></div>
-    <div class="card today-card"><div class="k">امروز</div><div class="v">${esc(state.todayLabel || '')}</div><div class="clock-rows">${clockRows()}</div>${state.wx ? `<div class="today-wx">${weatherIcon(state.wx.icon, 24)}<b>${state.wx.temp}</b><span class="muted">${esc(state.wx.words)}</span></div>` : ''}</div>
+    <div class="card today-card live-sky"><div class="sky-top"><div><div class="k">امروز</div><div class="v">${esc(state.todayLabel || '')}</div></div>${state.wx ? `<div class="sky-temp"><b>${state.wx.temp}</b><span>${esc(state.wx.words)}</span></div>` : ''}</div>${(state.clocks || []).length ? `<div class="clock-rows sky-clocks" style="--n:${Math.min(state.clocks.length, 3)}">${clockRows()}</div>` : ''}</div>
     <button class="side-row ${state.page === 'settings' ? 'on' : pages.settings ? '' : 'soon'}" data-page="settings">${icon('settings')}تنظیمات</button></aside>`;
 }
 

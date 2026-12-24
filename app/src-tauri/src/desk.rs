@@ -9,7 +9,7 @@ use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, WebviewUrl, WebviewWi
 
 pub const STICKY_WIDTH: f64 = 230.0;
 /// The widgets, by their window labels, and their widths.
-pub const WIDGETS: [(&str, f64); 3] = [("widget-month", 272.0), ("widget-today", 220.0), ("widget-prayer", 236.0)];
+pub const WIDGETS: [(&str, f64); 3] = [("widget-month", 272.0), ("widget-today", 232.0), ("widget-prayer", 262.0)];
 
 /// The number of notes when the sticky notes were last laid out: when it changes, the
 /// notes moved up or down the list and every sticky window is made again for its new note.

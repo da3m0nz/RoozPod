@@ -51,31 +51,33 @@ async function stickyHtml() {
 
 // ---------- the widgets ----------
 async function monthWidget() {
-  const [m, d] = await Promise.all([invoke('month', { day: state.today, wide: false }), invoke('day', { day: state.today })]);
+  const m = await invoke('month', { day: state.today, wide: false });
   const clock = (state.clocks || [])[0];
   let grid = SHORT.map((w, i) => `<span class="wd ${i === 6 ? 'red' : ''}">${w}</span>`).join('');
   for (let i = 0; i < m.cells[0].column; i++) grid += '<span></span>';
-  for (const c of m.cells) grid += `<span class="${[c.today && 'today', (c.holiday || c.column === 6) && 'red'].filter(Boolean).join(' ')}">${c.number}</span>`;
-  const w = state.wx;
+  for (const c of m.cells) {
+    const cls = ['tile', c.today && 'today', (c.holiday || c.column === 6) && 'red'].filter(Boolean).join(' ');
+    const dot = c.holiday ? '<i class="dot red"></i>' : c.reminder ? '<i class="dot"></i>' : '';
+    grid += `<span class="${cls}">${c.number}${dot}</span>`;
+  }
   return `<div class="widget w-month"><div class="w-head"><b class="heading">${esc(m.title)}</b>${clock ? `<span class="muted">${esc(clock[0])} <b class="accent">${clock[1]}</b></span>` : ''}</div>
-    <div class="w-grid">${grid}</div>
-    <div class="w-foot"><span class="${d.holiday ? 'red' : ''}">${esc(d.weekday)}، ${esc(d.date)}</span>${w ? `<span class="w-wx">${weatherIcon(w.icon, 22)}<b>${w.temp}</b></span>` : ''}</div></div>`;
+    <div class="w-grid">${grid}</div></div>`;
 }
 
+/** Today with the same live sky as the today card in the large window. */
 async function todayWidget() {
-  const [d, y] = await Promise.all([invoke('day', { day: state.today }), invoke('ymd', { day: state.today, cal: 0 })]);
-  const w = state.wx;
-  const red = d.holiday || (state.today + 2) % 7 === 6;
-  return `<div class="widget w-today"><div class="w-weekday heading ${red ? 'red' : 'accent'}">${esc(d.weekday)}</div>
-    <div class="w-num">${fa(String(y.d).padStart(2, '0'))}</div>
-    <div class="w-month muted">${esc(y.months[y.m - 1])} ${fa(y.y)}</div>
-    ${w ? `<hr class="rule"><div class="w-wx">${weatherIcon(w.icon, 30)}<b>${w.temp}</b><span class="muted">${esc(w.words)}</span></div>` : ''}</div>`;
+  const d = await invoke('day', { day: state.today });
+  const w = state.wx, clocks = (state.clocks || []).slice(0, 3);
+  return `<div class="widget w-today today-card live-sky"><div class="sky-top"><div><div class="k">امروز</div><div class="v">${esc(state.todayLabel || d.date)}</div></div>
+    ${w ? `<div class="sky-temp"><b>${w.temp}</b><span>${esc(w.words)}</span></div>` : ''}</div>
+    ${clocks.length ? `<div class="clock-rows sky-clocks" style="--n:${clocks.length}">${clocks.map(([c, t]) => `<div><span>${esc(c)}</span><b>${t}</b></div>`).join('')}</div>` : ''}</div>`;
 }
 
+/** The six times as tiles, like the day card's; the next one is lit with how long is left. */
 async function prayerWidget() {
   const p = await invoke('prayers', { day: state.today });
-  return `<div class="widget w-prayer"><div class="w-head"><b>اوقات شرعی ـ ${esc(p.city)}</b></div>
-    ${p.rows.map(([n, t, next]) => `<div class="w-row ${next ? 'next' : ''}"><span>${esc(n)}</span><b>${t}</b></div>`).join('')}</div>`;
+  return `<div class="widget w-prayer"><div class="w-head"><b class="heading">اوقات شرعی</b><span class="muted">${esc(p.city)}</span></div>
+    <div class="w-tiles">${p.rows.map(([n, t, next]) => `<div class="w-tile ${next ? 'next' : ''}"><span>${esc(n.replace(/ (خورشید|شرعی)$/, ''))}</span><b>${t}</b>${next && p.left ? `<small>${esc(p.left)}</small>` : ''}</div>`).join('')}</div></div>`;
 }
 
 // ---------- drawing, moving, clicking ----------
@@ -93,6 +95,7 @@ async function drawDesk() {
     const html = deskKind === 'sticky' ? await stickyHtml() : deskKind === 'month' ? await monthWidget() : deskKind === 'today' ? await todayWidget() : await prayerWidget();
     if (!html) return;
     app.innerHTML = html;
+    if (deskKind === 'today') skyMount();
     // a hidden window gets no animation frames: measure now (the width is fixed), and again once shown
     const height = () => Math.ceil(app.firstElementChild.getBoundingClientRect().height);
     await invoke('desk_ready', { height: height() });
@@ -104,8 +107,9 @@ async function drawDesk() {
 }
 
 function startDesk() {
+  if (deskKind === 'today') skyRefresh().then(() => skyMount());
   drawDesk();
-  for (const e of ['desk', 'data', 'settings', 'weather', 'new-day', 'sync']) tauri.event.listen(e, () => drawDesk());
+  for (const e of ['desk', 'data', 'settings', 'weather', 'new-day', 'sync']) tauri.event.listen(e, () => { if (deskKind === 'today' && (e === 'weather' || e === 'settings')) skyRefresh(); drawDesk(); });
   // the clocks, and which prayer comes next
   if (deskKind !== 'sticky') setInterval(drawDesk, 30000);
   const win = tauri.window.getCurrentWindow();
