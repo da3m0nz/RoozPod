@@ -31,8 +31,8 @@ const bit = (mask, i) => (mask >> i & 1) === 1;
 function glassRows(s) {
   if (document.documentElement.dataset.os === 'win') return '';
   return `<h2 class="section">شفافیت</h2>
-      <div class="card rows">${[['پنجرهٔ کوچک', 0], ['کارت شناور', 1], ['پنجرهٔ بزرگ', 2]].map(([n, k]) =>
-        `<div class="row"><span class="nowrap">${n}</span>${segmented('opacity' + k, [[0, '۱۰۰٪'], [1, '۸۵٪'], [2, '۷۰٪'], [3, '۵۵٪']], s.opacity?.[k] || 0)}</div>`).join('')}</div>
+      <div class="card rows">${[['پنجرهٔ کوچک', 0], ['کارت شناور', 1], ['کارت اعلان', 3], ['پنجرهٔ بزرگ', 2]].map(([n, k]) =>
+        `<div class="row"><span class="nowrap">${n}</span>${segmented('opacity' + k, [[0, '۱۰۰٪'], [1, '۸۵٪'], [2, '۷۰٪'], [3, '۵۵٪']], k === 3 ? s.notice_opacity ?? 1 : s.opacity?.[k] || 0)}</div>`).join('')}</div>
       <p class="caption">با درصد کمتر، پنجره شیشه‌ای می‌شود و دسکتاپ محو از پشت آن دیده می‌شود.</p>`;
 }
 
@@ -436,8 +436,12 @@ async function feedsPage() {
 const cityPicker = (s, info) => `<label class="search-well">${icon('search')}<input id="city-q" dir="auto" placeholder="نام شهر به فارسی یا انگلیسی" value="${esc(state.pref.query)}" aria-label="جست‌وجوی شهر"></label>
   <div class="card rows" id="city-list">${cityRows(s, info)}</div>`;
 
-pages.settings = async function (main) {
+// The large window has the wallpaper as a page of its own in the sidebar; the small window keeps it in the settings.
+pages.wallpaper = main => { state.pref.section = 'wallpaper'; state.pref.pick = ''; return pages.settings(main, true); };
+
+pages.settings = async function (main, alone = false) {
   const s = state.settings, p = state.pref;
+  if (wide && !alone && p.section === 'wallpaper') p.section = 'general';
   const info = await invoke('settings_info');
   info.sync = await invoke('sync_info');
   [info.qibla, info.update] = await Promise.all([invoke('qibla'), invoke('update_info')]);
@@ -452,11 +456,13 @@ pages.settings = async function (main) {
   const title = p.pick === 'feeds' ? 'تقویم‌های شخصی' : p.pick ? 'انتخاب شهر' : p.section ? SECTIONS.find(x => x[0] === p.section)[1] : 'تنظیمات';
   const body = p.pick === 'feeds' ? await feedsPage() : p.pick ? cityPicker(s, info) : p.section ? prefs[p.section](s, info)
     : `<div class="card rows">${SECTIONS.map(([id, name, ic]) => `<button class="row nav" data-s="section" data-i="${id}">${icon(ic)}<span class="grow-label">${name}</span>${icon('chevron_left')}</button>`).join('')}</div>`;
-  const back = p.pick || (!wide && p.section) || !wide
+  const back = alone ? '' : p.pick || (!wide && p.section) || !wide
     ? `<button class="btn round" data-s="back" title="بازگشت" aria-label="بازگشت">${icon('chevron_right')}</button>` : '';
   const head = `<div class="page-head">${back}<h1 class="heading">${title}</h1></div>`;
-  main.innerHTML = wide
-    ? `<div class="tools"><nav class="card tool-list" aria-label="بخش‌های تنظیمات">${SECTIONS.map(([id, name, ic]) =>
+  main.innerHTML = alone
+    ? `<section class="prefs wall-page">${head}${body}</section>`
+    : wide
+    ? `<div class="tools"><nav class="card tool-list" aria-label="بخش‌های تنظیمات">${SECTIONS.filter(x => x[0] !== 'wallpaper').map(([id, name, ic]) =>
         `<button class="side-row ${p.section === id ? 'on' : ''}" data-s="section" data-i="${id}">${icon(ic, p.section === id)}${name}</button>`).join('')}</nav>
        <section class="tool prefs">${head}${body}</section></div>`
     : `<div class="prefs board-prefs">${head}${body}</div>`;
@@ -468,6 +474,7 @@ pages.settings = async function (main) {
   }
   for (const seg of main.querySelectorAll('[data-seg]')) seg.addEventListener('pick', e => {
     if (seg.dataset.seg === 'appearance') saveSettings({ appearance: e.detail });
+    else if (seg.dataset.seg === 'opacity3') saveSettings({ notice_opacity: e.detail });
     else if (seg.dataset.seg.startsWith('opacity')) { const o = [...(s.opacity || [0, 0, 0])]; o[Number(seg.dataset.seg.slice(7))] = e.detail; saveSettings({ opacity: o }); }
     else if (seg.dataset.seg === 'bar_extra') saveSettings({ bar_extra: e.detail });
     else if (seg.dataset.seg === 'rial') saveSettings({ rial: e.detail === 1 });

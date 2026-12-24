@@ -31,8 +31,9 @@ async function startNotice() {
   let timer = 0, current = null;
   const done = action => {
     clearTimeout(timer);
-    app.classList.remove('in');
-    setTimeout(() => invoke('notice_done', { action }), action === 'close' ? 300 : 0);
+    // the card's box is the system's glass, which a page can't fade: the window goes as a whole, with its
+    // words still in it, and the words are cleared once it is hidden (ready for the next card)
+    invoke('notice_done', { action }).finally(() => setTimeout(() => app.classList.remove('in'), 50));
   };
   const wait = () => { clearTimeout(timer); timer = setTimeout(() => done('close'), 8000); };
   const show = async n => {

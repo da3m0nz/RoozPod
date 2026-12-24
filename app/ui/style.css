@@ -1025,18 +1025,14 @@ html[data-os="win"] body, html[data-os="win"] body.full, html[data-os="win"] bod
 .full .grid { container-type: inline-size; }
 
 /* the window's paper, in every window (small, large, hover card, notices): a gradient toward the
-   theme's second colour, a light of the accent in the top corner and a softer one across, and a
-   halftone of fine dots fading out from that corner. All of it is painted once; nothing moves. */
-html body:not(.menu):not(.desk) { isolation: isolate; background:
-  radial-gradient(85% 65% at 100% 0%, color-mix(in srgb, var(--accent) 26%, transparent), transparent 72%),
-  radial-gradient(75% 60% at 0% 100%, color-mix(in srgb, var(--accent) 12%, transparent), transparent 72%),
+   theme's second colour, a strong light of the accent in the top corner and a softer one across.
+   Painted once; nothing moves. Light themes take less accent, so the text keeps its contrast. */
+html body:not(.menu):not(.desk) { isolation: isolate; --glow: 42%; --glow2: 22%; background:
+  radial-gradient(95% 75% at 100% 0%, color-mix(in srgb, var(--accent) var(--glow), transparent), transparent 74%),
+  radial-gradient(85% 70% at 0% 100%, color-mix(in srgb, var(--accent) var(--glow2), transparent), transparent 74%),
   linear-gradient(160deg, var(--bg, var(--paper)) 0%, var(--bg2, var(--bg, var(--paper))) 100%); }
-html body:not(.menu):not(.desk)::before { content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none;
-  background: radial-gradient(circle, color-mix(in srgb, var(--accent) 34%, transparent) 0.9px, transparent 1.5px) 0 0 / 6px 6px;
-  -webkit-mask-image: radial-gradient(70% 55% at 100% 0%, #000 0%, transparent 78%); mask-image: radial-gradient(70% 55% at 100% 0%, #000 0%, transparent 78%);
-  clip-path: inset(0 round var(--win-radius, 0px)); }
+html:not([data-dark="1"]) body:not(.menu):not(.desk) { --glow: 30%; --glow2: 16%; }
 html[data-strong="1"] body:not(.menu):not(.desk) { background: var(--bg, var(--paper)); }
-html[data-strong="1"] body:not(.menu):not(.desk)::before { display: none; }
 
 /* the light under the pointer (halo.js): a soft glow and a brighter rim near the pointer */
 :root { --spot: color-mix(in srgb, var(--accent) 14%, transparent); --spot-rim: color-mix(in srgb, var(--accent) 55%, #fff); }
@@ -1177,3 +1173,4 @@ html[data-strong="1"] .lit::before, html[data-strong="1"] .lit::after { display:
 .mute-pill.on { background: var(--accent); border-color: transparent; color: var(--on-accent, #fff); }
 .mute-box > .btn { align-self: flex-start; display: inline-flex; align-items: center; gap: 6px; }
 .mute-box > .btn .icon { width: 16px; height: 16px; }
+.wall-page { max-width: 640px; }

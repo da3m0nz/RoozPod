@@ -104,7 +104,8 @@ function applyTheme(month) {
   // see-through windows (settings): the paper, the sidebar and the cards let the desktop show a little
   const which = wide ? 2 : label === 'hover' || label === 'notice' ? 1 : label === 'board' ? 0 : -1;
   // Windows has no clear glass to show (only a grey frost), so its windows stay solid
-  const alpha = root.dataset.os === 'win' ? 100 : [100, 85, 70, 55][which < 0 ? 0 : (state.settings?.opacity?.[which] || 0)];
+  const step = label === 'notice' ? state.settings?.notice_opacity ?? 1 : which < 0 ? 0 : (state.settings?.opacity?.[which] || 0);
+  const alpha = root.dataset.os === 'win' ? 100 : [100, 85, 70, 55][step] ?? 100;
   // the system's glass under the page follows the app's light or dark
   if (!desk && applyTheme.dark !== dark) { applyTheme.dark = dark; invoke('window_theme', { dark }).catch(() => {}); }
   const see = (c, a) => a >= 100 ? c : `color-mix(in srgb, ${c} ${a}%, transparent)`;
@@ -151,7 +152,7 @@ async function refreshClocks() {
 // ---------- pages ----------
 // Each page file adds a function here that fills the page's element.
 const pages = {};
-const PAGE_TITLES = { month: 'تقویم', upcoming: 'پیش رو', weather: 'آب‌وهوا', search: 'جست‌وجو', reminders: 'یادآور', notes: 'یادداشت', tools: 'ابزار', settings: 'تنظیمات' };
+const PAGE_TITLES = { month: 'تقویم', upcoming: 'پیش رو', weather: 'آب‌وهوا', search: 'جست‌وجو', reminders: 'یادآور', notes: 'یادداشت', wallpaper: 'والپیپر', tools: 'ابزار', settings: 'تنظیمات' };
 pages.soon = async main => { main.innerHTML = `<div class="page-head"><h1 class="heading">${PAGE_TITLES[state.page] || ''}</h1></div><p class="muted">این بخش هنوز به روزپاد ۲ منتقل نشده است.</p>`; };
 
 async function render() {
@@ -261,7 +262,7 @@ async function toggleTheme(button) {
 
 function sidebar() {
   const rows = [['search', 'جست‌وجو', 'search'], ['month', 'تقویم', 'calendar_rtl'], ['upcoming', 'پیش رو', 'calendar_week_start'], ['weather', 'آب‌وهوا', 'weather_sunny'],
-    ['reminders', 'یادآور', 'alert'], ['notes', 'یادداشت', 'note'], ['tools', 'ابزار', 'toolbox']];
+    ['reminders', 'یادآور', 'alert'], ['notes', 'یادداشت', 'note'], ['wallpaper', 'والپیپر', 'image'], ['tools', 'ابزار', 'toolbox']];
   return `<aside class="sidebar" aria-label="بخش‌ها"><div class="brand" data-tauri-drag-region><img src="assets/app-icon.svg" width="26" height="26" alt="" data-tauri-drag-region><span class="heading" data-tauri-drag-region>روزپاد</span></div>
     ${rows.map(([id, name, ic]) => `<button class="side-row ${state.page === id ? 'on' : pages[id] ? '' : 'soon'}" data-page="${id}" ${state.page === id ? 'aria-current="page"' : ''}>${icon(ic, state.page === id)}${name}</button>`).join('')}
     <div class="grow" data-tauri-drag-region></div>
