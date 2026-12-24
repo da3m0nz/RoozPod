@@ -138,7 +138,7 @@ function hourLabel(h) {
   return state.settings?.hour12 ? `${fa(String(h % 12 || 12))} ${h < 12 ? 'ق.ظ' : 'ب.ظ'}` : fa(String(h).padStart(2, '0'));
 }
 /** The small window's height (logical pixels; shorter screens get what they have). */
-const BOARD_HEIGHT = 860;
+const BOARD_HEIGHT = 886;
 function clockText() { return (state.clocks || []).map(([c, t]) => `${c} ${t}`).join(' ـ '); }
 /** The same clocks one under another, for the sidebar's narrow card. */
 function clockRows() { return (state.clocks || []).map(([c, t]) => `<div><span>${esc(c)}</span><b>${t}</b></div>`).join(''); }

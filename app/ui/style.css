@@ -108,9 +108,9 @@ body.hover #app { padding: 0; width: 472px; }
 .board-title { font-size: 30px; margin: 6px 0 8px; line-height: 1.3; }
 .nav3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
 .nav3 .btn { height: 34px; }
-.board .views { display: flex; justify-content: center; margin: 12px 0 10px; }
+.board .views { display: flex; justify-content: center; margin: 12px 0 28px; }
 .board .grid .day { height: 40px; }
-.board .daycard { margin-top: 10px; }
+.board .daycard { margin-top: 18px; }   /* with the last row's own space, as much as above the grid */
 
 /* ---------- the full window ---------- */
 body.full #app { display: grid; grid-template-columns: 208px 1fr; grid-template-rows: 48px minmax(0, 1fr); height: 100%; }

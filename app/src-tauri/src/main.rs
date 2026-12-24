@@ -647,7 +647,7 @@ fn pointer_on_icon(app: &AppHandle) -> bool {
 }
 
 /// The pointer rests on the tray icon: after a moment the card with today's summary shows,
-/// unless the small window or the menu is open. Every movement on the icon starts the wait again.
+/// unless the menu is open (the small and large windows may be: the card shows over them). Every movement on the icon starts the wait again.
 fn rest_on_icon(app: &AppHandle) {
     if app.get_webview_window("hover").is_some_and(|w| w.is_visible().unwrap_or(false)) { return; }
     let gen = {
@@ -665,8 +665,7 @@ fn rest_on_icon(app: &AppHandle) {
         let h = *app.state::<State>().hover.lock().unwrap();
         if !h.0 || h.1 != gen { return; }
         if !pointer_on_icon(&app) { app.state::<State>().hover.lock().unwrap().0 = false; return; }
-        // the large window may be open: the card still shows over it
-        let open = ["board", "menu"].iter().any(|l| app.get_webview_window(l).is_some_and(|w| w.is_visible().unwrap_or(false)));
+        let open = app.get_webview_window("menu").is_some_and(|w| w.is_visible().unwrap_or(false));
         if !open { let _ = app.emit_to("hover", "hover-show", ()); }
     });
 }
