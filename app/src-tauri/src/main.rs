@@ -87,7 +87,9 @@ fn day(app: AppHandle, state: tauri::State<State>, day: i32) -> views::Day {
     }
     // this day in past years, from Wikipedia (when RoozPod may go online for the weather)
     if online {
-        let items: Vec<views::Item> = extras::history(&app, day).into_iter().map(|text| views::Item { text, phase: None }).collect();
+        let engine = state.engine.lock().unwrap();
+        let items: Vec<views::Item> = extras::history(&app, day).into_iter().filter(|t| !engine.is_muted(t)).map(|text| views::Item { text, phase: None }).collect();
+        drop(engine);
         if !items.is_empty() {
             let at = v.groups.iter().position(|g| g.title == "آسمان").unwrap_or(v.groups.len());
             v.groups.insert(at, views::Group { title: "امروز در تاریخ".into(), items });
@@ -155,7 +157,7 @@ fn set_settings(app: AppHandle, state: tauri::State<State>, mut value: Settings)
     value.save(&app);
     let before = std::mem::replace(&mut *state.settings.lock().unwrap(), value.clone());
     if hotkeys_changed { register_hotkeys(&app); }
-    state.engine.lock().unwrap().display_mask = state.settings.lock().unwrap().mask;
+    { let mut e = state.engine.lock().unwrap(); e.display_mask = value.mask; e.muted = value.muted.clone(); }
     online::maybe_fetch_fun(&app, false);
     weather::maybe_fetch(&app);
     feeds::maybe_fetch(&app, false);
@@ -790,6 +792,7 @@ fn main() {
             roozpod_core::HOUR12.store(settings.hour12, std::sync::atomic::Ordering::Relaxed);
             let mut engine = roozpod_core::Engine::new();
             engine.display_mask = settings.mask;
+            engine.muted = settings.muted.clone();
             let (data, migrated) = reminders::load(&handle);
             engine.reminders = data.engine_reminders();
             app.manage(State { settings: Mutex::new(settings), engine: Mutex::new(engine), data: Mutex::new(data), fun: Mutex::new(Default::default()), weather: Mutex::new(Default::default()), others: Mutex::new(Default::default()), tray_rect: Mutex::new(None), menu_at: Mutex::new(None), hover: Mutex::new((false, 0)), closed_outside: Mutex::new(None) });

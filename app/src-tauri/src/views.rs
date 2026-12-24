@@ -71,12 +71,12 @@ pub fn month(e: &Engine, day: i32, mask: u32, wide: bool) -> Month {
         let lines = event_lines(&summary);
         let holiday = mask & 128 != 0 && day_holiday(j) != 0;
         let chips = if wide {
-            let mut shown = 0;
+            // the holiday's own event is marked (not the day's first one)
+            let holidays = if mask & 128 != 0 && day_holiday(j) == 1 && weekday(j) != 6 { roozpod_core::holiday_titles(j) } else { Vec::new() };
             lines.iter().map(|t| {
                 let mut role = 0;
                 if e.reminders.iter().any(|r| r.title == *t && r.matches(j)) { role = 2; }
-                if role == 0 && mask & 128 != 0 && day_holiday(j) == 1 && weekday(j) != 6 && shown == 0 { role = 1; }
-                shown += 1;
+                if role == 0 && holidays.iter().any(|h| t.starts_with(h)) { role = 1; }
                 Chip { text: t.to_string(), role }
             }).collect()
         } else { Vec::new() };
@@ -194,7 +194,7 @@ pub const COUNTDOWN_EVENTS: [(&str, &str, &str, &str); 15] = [
 pub const DEFAULT_COUNTDOWNS: [&str; 3] = ["nowruz", "yalda", "holiday"];
 
 /// The countdowns picked in the settings, and the reminders marked for a countdown, nearest first.
-pub fn countdowns(e: &Engine, mask: u32, picked: &[String]) -> Vec<Countdown> {
+pub fn countdowns(e: &Engine, _mask: u32, picked: &[String]) -> Vec<Countdown> {
     let now = today();
     let d = from_day(PERSIAN, now);
     let on = |k: &str| picked.iter().any(|p| p == k);
@@ -204,8 +204,8 @@ pub fn countdowns(e: &Engine, mask: u32, picked: &[String]) -> Vec<Countdown> {
     if on("yalda") { out.push((next(9, 30), "شب یلدا".into())); }
     if on("holiday") {
         if let Some(j) = (now + 1..now + 200).find(|&j| day_holiday(j) == 1 && weekday(j) != 6) {
-            let s = e.summary(j, (mask & !FUN_ALL) | NO_SKY);
-            let first = event_lines(&s).first().map(|t| format!(": {t}")).unwrap_or_default();
+            // the holiday's own name, not the day's first event
+            let first = roozpod_core::holiday_titles(j).first().map(|t| format!(": {t}")).unwrap_or_default();
             out.push((j, format!("تعطیلی بعدی{first}")));
         }
     }
@@ -333,7 +333,7 @@ pub fn soon(e: &Engine, mask: u32, count: usize) -> Vec<Found> {
         // each reminder once, on the next day it comes
         for r in e.reminders.iter().filter(|r| r.matches(j)) { if !out.iter().any(|f: &Found| f.title == r.title) { out.push(label(&r.title, true)); } }
         if mask & 128 != 0 && day_holiday(j) == 1 && weekday(j) != 6 {
-            if let Some(t) = event_lines(&e.summary(j, (mask & !FUN_ALL) | NO_SKY)).first() { out.push(label(t, false)); }
+            if let Some(t) = roozpod_core::holiday_titles(j).first() { out.push(label(t, false)); }
         }
     }
     out.truncate(count);

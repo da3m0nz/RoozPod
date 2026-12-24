@@ -169,6 +169,11 @@ fn matches(e: &Event, j: i32) -> bool {
     }
 }
 
+/// The events that make a day a holiday (not the other events of that day).
+pub fn holiday_titles(j: i32) -> Vec<&'static str> {
+    EVENTS.iter().filter(|e| e.holiday != 0 && matches(e, j)).map(|e| e.title).collect()
+}
+
 /// 0 a working day, 1 an official holiday (or Friday), 2 a lunar holiday that is only predicted.
 pub fn day_holiday(j: i32) -> i32 {
     let mut holiday = (weekday(j) == 6) as i32;
@@ -203,12 +208,22 @@ pub struct Engine {
     pub display_mask: u32,
     pub reminders: Vec<Reminder>,
     pub releases: Vec<Release>,
+    /// words the person doesn't want to see: events and releases with one of them are left out,
+    /// except an official holiday's own event (the calendar still says why a day is off)
+    pub muted: Vec<String>,
     personal_day: i32,
     private_titles: String,
 }
 
 impl Engine {
     pub fn new() -> Self { Engine { display_mask: ALL_OPTIONS, ..Default::default() } }
+    /// Whether a title has one of the muted words (spaces and half-spaces aside, Arabic ي and ك as Persian).
+    pub fn is_muted(&self, title: &str) -> bool {
+        if self.muted.is_empty() { return false; }
+        let fold = |t: &str| t.chars().filter(|c| !matches!(c, ' ' | '\u{200c}')).map(|c| match c { 'ي' => 'ی', 'ك' => 'ک', c => c }).collect::<String>();
+        let t = fold(title);
+        self.muted.iter().map(|m| fold(m)).any(|m| !m.is_empty() && t.contains(&m))
+    }
     pub fn personal_events(&mut self, j: i32, titles: &str) { self.personal_day = j; self.private_titles = titles.to_string(); }
 
     fn month_name(&self, cal: usize, m: i32) -> &'static str {
@@ -260,7 +275,7 @@ impl Engine {
     }
     /// The next releases from day `start` in the kinds of `mask`.
     pub fn entertainment_upcoming(&self, mask: u32, start: i32, limit: usize) -> Vec<(i32, usize, i32, String)> {
-        self.releases.iter().filter(|r| r.day >= start && mask & (FUN_GAMES << r.cat) != 0).take(limit)
+        self.releases.iter().filter(|r| r.day >= start && mask & (FUN_GAMES << r.cat) != 0 && !self.is_muted(&r.title)).take(limit)
             .map(|r| (r.day, r.cat, r.postponed, release_title(r))).collect()
     }
     /// A day's releases in short, e.g. "۳ فیلم، ۱ بازی"; empty when there are none.
@@ -292,13 +307,13 @@ impl Engine {
                 };
                 if g == 0 { for r in &self.reminders { if r.matches(j) { line(&mut out, &r.title); } } }
                 if g == 0 && j == self.personal_day { for p in self.private_titles.split('\n') { if !p.is_empty() { line(&mut out, p); } } }
-                for e in EVENTS.iter() { if e.group == g && matches(e, j) && !self.shadowed(e, j, mask) { line(&mut out, e.title); } }
+                for e in EVENTS.iter() { if e.group == g && matches(e, j) && !self.shadowed(e, j, mask) && (e.holiday != 0 || !self.is_muted(e.title)) { line(&mut out, e.title); } }
             }
         }
         for c in 0..FUN_KINDS {
             if mask & (FUN_GAMES << c) == 0 { continue; }
             let mut heading = false;
-            for r in self.releases.iter().filter(|r| r.day == j && r.cat == c) {
+            for r in self.releases.iter().filter(|r| r.day == j && r.cat == c && !self.is_muted(&r.title)) {
                 if !heading { append(&mut out, "# "); append(&mut out, FUN_NAMES[c]); append(&mut out, "\n"); heading = true; }
                 append(&mut out, "• "); append(&mut out, &format!("{}{}", release_title(r), entertainment_status(r.postponed))); append(&mut out, "\n");
             }
@@ -320,7 +335,7 @@ impl Engine {
                 let line = format!("{}، {}{} ـ {} روز دیگر — ", WEEK[weekday(j)], self.date_label(PERSIAN, j, false), status, delta);
                 append(out, &persian_text(&line)); append(out, title); append(out, "\n");
             };
-            for e in EVENTS.iter() { if mask & (1 << GROUP_BITS[e.group]) != 0 && e.title.contains(query) && matches(e, j) && !self.shadowed(e, j, mask) { add(&mut out, e.title, ""); } }
+            for e in EVENTS.iter() { if mask & (1 << GROUP_BITS[e.group]) != 0 && e.title.contains(query) && matches(e, j) && !self.shadowed(e, j, mask) && (e.holiday != 0 || !self.is_muted(e.title)) { add(&mut out, e.title, ""); } }
             if mask & 256 != 0 { for r in &self.reminders { if r.matches(j) && r.title.contains(query) { add(&mut out, &r.title, ""); } } }
             for r in &self.releases {
                 if r.day == j && mask & (FUN_GAMES << r.cat) != 0 && contains_text(&r.title, query) { add(&mut out, &release_title(r), &entertainment_status(r.postponed)); }
@@ -463,6 +478,27 @@ pub fn sky_summary(j: i32, out: &mut String) {
 
 #[cfg(test)]
 mod month_names {
+    #[test]
+    fn muted_words_leave_holidays_alone() {
+        let mut e = Engine::new();
+        e.muted = vec!["شهادت".into(), "مبعث".into()];
+        let j = to_day(PERSIAN, Date { y: 1405, m: 10, d: 16 });
+        let s = e.summary(j, ALL_OPTIONS | NO_SKY);
+        assert!(s.contains("مبعث"), "a holiday keeps its name");
+        assert!(!s.contains("هویزه"), "a muted event is left out");
+        e.muted = vec!["آیت‌الله".into()];
+        assert!(e.is_muted("آیت الله فلانی"));
+    }
+
+    #[test]
+    fn a_holiday_is_named_by_its_own_event() {
+        // 16 Dey 1405: the Prophet's mission (a holiday) and the Hoveyzeh martyrs (not one)
+        let j = to_day(PERSIAN, Date { y: 1405, m: 10, d: 16 });
+        let t = holiday_titles(j);
+        assert!(t.iter().any(|x| x.starts_with("مبعث")), "{t:?}");
+        assert!(!t.iter().any(|x| x.contains("هویزه")));
+    }
+
     use super::*;
     #[test]
     fn gregorian_spellings() {

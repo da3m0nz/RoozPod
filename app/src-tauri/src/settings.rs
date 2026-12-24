@@ -89,6 +89,8 @@ pub struct Settings {
     pub wall_date_grad: u8,
     /// the installed program's time stamp: a new one (an install or an update) shows the welcome again
     pub installed: String,
+    /// words to hide from events, releases and «امروز در تاریخ» (official holidays still show)
+    pub muted: Vec<String>,
     pub wall_res: u8,
     pub wall_fit: bool,
     pub wall_keep: u8,
@@ -97,7 +99,7 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Settings { mask: roozpod_core::ALL_OPTIONS, appearance: 0, theme: 0, hotkeys: true, close_outside: false, full_size: (crate::FULL_WIDTH, crate::FULL_HEIGHT), page: "month".into(), city: 0, clocks: [0, 0], show_clocks: true, prayer_city: 0, method: 0, hanafi: false, prayers: true, adhan: false, weather: true, weather_alert: true, countdowns: crate::views::DEFAULT_COUNTDOWNS.iter().map(|k| k.to_string()).collect(), rial: false, fahrenheit: false, meeting_alert: false, sync: false, sync_path: String::new(), widgets: [false; 3], widget_places: [None; 3], update_check: true, bar_extra: 0, onboarded: false, opacity: [1; 3], hover_delay: 1.0, weather_cities: Vec::new(), hour12: false, messages: true,
-            wall: false, wall_kinds: vec!["games".into()], wall_games: vec!["NieR: Automata".into()], wall_films: Vec::new(), wall_tone: 0, wall_every: 0, wall_date: true, wall_date_style: 0, wall_date_cal: 0, wall_date_pos: 0, wall_date_size: 0, wall_date_fx: 0, wall_date_color: 0, wall_date_hex: "#FFFFFF".into(), wall_date_grad: 0, installed: String::new(), wall_res: 0, wall_fit: true, wall_keep: 1 }
+            wall: false, wall_kinds: vec!["games".into()], wall_games: vec!["NieR: Automata".into()], wall_films: Vec::new(), wall_tone: 0, wall_every: 0, wall_date: true, wall_date_style: 0, wall_date_cal: 0, wall_date_pos: 0, wall_date_size: 0, wall_date_fx: 0, wall_date_color: 0, wall_date_hex: "#FFFFFF".into(), wall_date_grad: 0, installed: String::new(), muted: Vec::new(), wall_res: 0, wall_fit: true, wall_keep: 1 }
     }
 }
 
@@ -116,6 +118,9 @@ impl Settings {
                 s
             }
         };
+        // the wallpaper takes one kind at a time (earlier test builds allowed several)
+        s.wall_kinds.truncate(1);
+        if s.wall_kinds.is_empty() { s.wall_kinds.push("games".into()); }
         s.mask &= roozpod_core::PREF_MASK;
         let n = roozpod_core::CITIES.len();
         if s.city >= n { s.city = 0; }
@@ -159,6 +164,8 @@ pub struct Info {
     methods: Vec<(&'static str, bool)>,
     fun: String,
     mac: bool,
+    /// the countdowns «پیش رو» can show: (key, name)
+    countdowns: Vec<(&'static str, &'static str)>,
 }
 
 #[tauri::command]
@@ -184,7 +191,7 @@ pub fn settings_info(app: AppHandle, state: tauri::State<crate::State>) -> Info 
         methods: roozpod_core::geo::METHODS.iter().map(|m| (m.name, m.shia)).collect(),
         fun,
         mac: cfg!(target_os = "macos"),
-    }
+     countdowns: crate::views::COUNTDOWN_EVENTS.iter().map(|c| (c.0, c.1)).collect() }
 }
 
 /// Opens RoozPod at sign-in, or stops doing so.

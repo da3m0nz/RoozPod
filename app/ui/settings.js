@@ -104,7 +104,7 @@ function wallPicker(key, title, s) {
 function wallpaperPage(s, info) {
   const w = info.wall || {}, c = w.current, kinds = s.wall_kinds || [], samples = info.samples || {};
   const tile = ([id, name, g]) => { const on = kinds.includes(id), img = samples[id];
-    return `<button class="wall-kind ${on ? 'on' : ''}" data-s="wall-kind" data-i="${id}" role="checkbox" aria-checked="${on}">
+    return `<button class="wall-kind ${on ? 'on' : ''}" data-s="wall-kind" data-i="${id}" role="radio" aria-checked="${on}">
       <span class="wall-thumb" style="background:${img ? `url(${img}) center / cover` : `linear-gradient(135deg,${g})`}">${on ? icon('checkmark') : ''}</span><span>${name}</span></button>`; };
   const ink = wallInk({ color: s.wall_date_color, hex: s.wall_date_hex, grad: s.wall_date_grad }, matchMedia('(prefers-color-scheme: dark)').matches);
   const fill = ink.colors.length === 2 ? `--fill:linear-gradient(${s.wall_date_cal === 1 ? 90 : 270}deg,${ink.colors[0]},${ink.colors[1]})` : `--fill:${ink.colors[0]}`;
@@ -130,11 +130,11 @@ function wallpaperPage(s, info) {
   const auto = w.screen?.[0] ? `اندازهٔ صفحهٔ من (${fa(String(w.screen[0]))} × ${fa(String(w.screen[1]))})` : 'اندازهٔ صفحهٔ من';
   const mb = (w.bytes || 0) / 1048576;
   return `<div class="card rows">${sw('wall', 'والپیپر روزانه', s.wall)}</div>
-    <p class="caption">هر روز یک عکس تازه از دسته‌هایی که انتخاب می‌کنید روی دسکتاپ گذاشته می‌شود.</p>
+    <p class="caption">هر روز یک عکس تازه از دسته‌ای که انتخاب می‌کنید روی دسکتاپ گذاشته می‌شود.</p>
     ${today}
     <p class="caption ${w.status === 2 && !state.wallNote ? 'red' : ''}" id="wall-note" role="status">${esc(note)}</p>
-    <h2 class="section">دسته‌ها</h2>
-    <div class="wall-kinds">${WALL_KINDS.map(tile).join('')}</div>
+    <h2 class="section">دسته</h2>
+    <div class="wall-kinds" role="radiogroup" aria-label="دستهٔ والپیپر">${WALL_KINDS.map(tile).join('')}</div>
     ${kinds.includes('games') ? `${wallPicker('games', 'بازی‌های دلخواه', s)}<p class="caption">خالی بگذارید تا از همهٔ بازی‌ها انتخاب شود.</p>` : ''}
     ${kinds.includes('film') ? `${wallPicker('films', 'فیلم‌ها و سریال‌های دلخواه', s)}<p class="caption">خالی بگذارید تا از همهٔ فیلم‌ها و سریال‌ها انتخاب شود.</p>` : ''}
     <h2 class="section">نمایش</h2>
@@ -227,6 +227,26 @@ async function drawWallDate(job) {
   await invoke('wall_dated', { id: job.id, j: job.j, data });
 }
 
+// «پنهان کردن با کلیدواژه»: words that hide events, releases and «امروز در تاریخ» (holidays stay)
+const MUTE_SUGGEST = ['اسلام', 'جمهوری اسلامی', 'ولادت', 'شهادت', 'حضرت', 'آیت‌الله'];
+function mutedCard(s) {
+  const list = s.muted || [], left = MUTE_SUGGEST.filter(w => !list.includes(w));
+  return `<h2 class="section">پنهان کردن با کلیدواژه</h2>
+    <div class="card pad mute-box">
+      ${list.length ? `<div class="wall-chips">${list.map(w => `<span class="wall-chip"><span dir="auto">${esc(w)}</span><button data-s="mute-remove" data-v="${esc(w)}" aria-label="حذف ${esc(w)}">${icon('dismiss')}</button></span>`).join('')}</div>` : ''}
+      <div class="mute-add"><label class="search-well slim">${icon('add')}<input id="mute-q" dir="auto" placeholder="یک کلیدواژه بنویسید" aria-label="کلیدواژهٔ تازه"></label>
+        <button class="btn" data-s="mute-type">افزودن</button></div>
+      ${left.length ? `<div class="mute-suggest"><span class="caption">پیشنهاد:</span>${left.map(w => `<button class="mute-pill" data-s="mute-add" data-v="${esc(w)}">${icon('add')}${esc(w)}</button>`).join('')}</div>` : ''}
+    </div>
+    <p class="caption">رویدادها، تاریخ انتشارها و «امروز در تاریخ» که یکی از این کلمه‌ها را دارند نمایش داده نمی‌شوند. تعطیلات رسمی همیشه با نام خودشان می‌مانند.</p>`;
+}
+function addMuted(word) {
+  const w = String(word || '').trim(), list = [...(state.settings.muted || [])];
+  if (!w || list.includes(w)) return;
+  state.keepScroll = true;
+  return saveSettings({ muted: [...list, w] });
+}
+
 const prefs = {
   wallpaper: (s, info) => wallpaperPage(s, info),
   general(s, info) {
@@ -271,6 +291,7 @@ const prefs = {
         `<div class="row"><span>ماه‌های میلادی</span>${segmented('english', [[0, 'ژوئیه، اوت'], [1, 'جولای، آگوست']], bit(m, 12) ? 1 : 0)}</div>`])
       + group('تعطیلات و آسمان', [sw('bit7', OPTION_NAMES[7], bit(m, 7)), sw('sky', OPTION_NAMES[13], !bit(m, 13))])
       + group('رویدادها', [sw('bit3', OPTION_NAMES[3], events), ...[8, 4, 5, 6, 9, 10].map(i => sw('bit' + i, OPTION_NAMES[i], bit(m, i), events))])
+      + mutedCard(s)
       + group('تقویم‌های شخصی', [navRow('pick-feeds', 'اتصال Google Calendar یا iCal', state.feedCount ? `${fa(state.feedCount)} تقویم` : 'هیچ'),
         sw('meeting_alert', 'اعلان ۱۰ دقیقه پیش از قرار', s.meeting_alert)]);
   },
@@ -334,10 +355,9 @@ async function wallClick(k, b, main) {
   const s = state.settings, key = b.dataset.k, field = key && WALL_PICKS[key][0];
   const note = t => { state.wallNote = t; clearTimeout(state.wallNoteTimer); state.wallNoteTimer = setTimeout(() => { state.wallNote = ''; }, 6000); };
   if (k === 'wall-kind') {
-    const id = b.dataset.i, kinds = [...(s.wall_kinds || [])];
-    const at = kinds.indexOf(id);
-    if (at >= 0) { if (kinds.length === 1) return note('دست‌کم یک دسته انتخاب کنید.') || refresh(); kinds.splice(at, 1); } else kinds.push(id);
-    return saveSettings({ wall_kinds: kinds });
+    // one kind at a time
+    if ((s.wall_kinds || []).length === 1 && s.wall_kinds[0] === b.dataset.i) return;
+    return saveSettings({ wall_kinds: [b.dataset.i] });
   }
   if (k === 'wall-toggle') { const st = state.wallPick[key]; st.open = !st.open; if (!st.open) st.query = ''; return refresh(); }
   if (k === 'wall-opt' || k === 'wall-remove' || k === 'wall-add') {
@@ -457,6 +477,7 @@ pages.settings = async function (main) {
     else if (seg.dataset.seg === 'hanafi') saveSettings({ hanafi: e.detail === 1 });
     else if (seg.dataset.seg === 'english') saveSettings({ mask: e.detail ? s.mask | 1 << 12 : s.mask & ~(1 << 12) });
   });
+  main.onkeydown = e => { if (e.target.id === 'mute-q' && e.key === 'Enter') { e.preventDefault(); addMuted(e.target.value); } };
   main.oninput = e => {
     const pk = e.target.dataset.pickQ;
     if (pk) {
@@ -510,6 +531,9 @@ pages.settings = async function (main) {
       catch (err) { status.textContent = String(err); status.classList.add('red'); }
     }
     else if (k.startsWith('wall')) { state.keepScroll = true; await wallClick(k, b, main); }
+    else if (k === 'mute-add') await addMuted(b.dataset.v);
+    else if (k === 'mute-type') await addMuted(main.querySelector('#mute-q')?.value);
+    else if (k === 'mute-remove') { state.keepScroll = true; await saveSettings({ muted: (s.muted || []).filter(w => w !== b.dataset.v) }); }
     else if (k === 'sync-folder') invoke('choose_sync_folder');
     else if (k === 'check') invoke('check_update');
     else if (k === 'install') invoke('install_update');
