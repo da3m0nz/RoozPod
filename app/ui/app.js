@@ -75,13 +75,15 @@ const THEMES = [
 ];
 // «فصل»: spring green, summer gold, autumn coral, winter blue.
 const SEASON_ACCENT = { light: ['#3D7F55', '#886000', '#B04F2E', '#3F6EA6'], dark: ['#86CF9F', '#E7BB5A', '#E0896A', '#93B9EC'] };
+// and the far end of the window's gradient follows the season too
+const SEASON_GLOW = { light: ['#D5E7CC', '#EEDFB4', '#EED3C3', '#CFDDEE'], dark: ['#15301F', '#2E2610', '#33201A', '#132339'] };
 const NOTE_COLOURS = { light: ['#FBE9A6', '#F8CDD6', '#CFE0F6', '#D3ECC9'], dark: ['#584A1F', '#5A2F3B', '#263B57', '#2E4A2C'] };
 
 /** The colours of a theme for a season (0 spring … 3 winter), light or dark. */
 function palette(theme, season, dark) {
   const t = THEMES[theme] || THEMES[0], mode = dark ? 'dark' : 'light';
   const p = { ...t[mode] };
-  if (!p.accent) { p.accent = SEASON_ACCENT[mode][season]; p.on = dark ? t.dark.paper : '#FFFFFF'; }
+  if (!p.accent) { p.accent = SEASON_ACCENT[mode][season]; p.g = SEASON_GLOW[mode][season]; p.on = dark ? t.dark.paper : '#FFFFFF'; }
   // the chosen part of a segmented control stands out from the well it sits in
   p.raised = dark && !t.strong ? `color-mix(in srgb, ${p.ink} 16%, ${p.surface})` : p.surface;
   p.link = t.strong ? (dark ? '#9EC1FF' : '#0037B3') : (dark ? '#8AB4F8' : '#2F6FD6');
