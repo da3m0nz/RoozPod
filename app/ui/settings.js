@@ -92,7 +92,7 @@ function wallpaperPage(s, info) {
   const tile = ([id, name, g]) => { const on = kinds.includes(id), img = samples[id];
     return `<button class="wall-kind ${on ? 'on' : ''}" data-s="wall-kind" data-i="${id}" role="checkbox" aria-checked="${on}">
       <span class="wall-thumb" style="background:${img ? `url(${img}) center / cover` : `linear-gradient(135deg,${g})`}">${on ? icon('checkmark') : ''}</span><span>${name}</span></button>`; };
-  const stamp = s.wall_date ? `<span class="wall-stamp ${s.wall_date_cal === 1 ? 'latin' : ''}" dir="${s.wall_date_cal === 1 ? 'ltr' : 'rtl'}"><b>${esc(state.wallDay || '')}</b><small>${esc(state.wallYear || '')}</small></span>` : '';
+  const stamp = s.wall_date ? `<span class="wall-stamp at${s.wall_date_pos || 0} ${s.wall_date_cal === 1 ? 'latin' : ''}" dir="${s.wall_date_cal === 1 ? 'ltr' : 'rtl'}" style="--k:${[1, 0.75, 0.5, 0.25][s.wall_date_size || 0]}"><b>${esc(state.wallDay || '')}</b><small>${esc(state.wallYear || '')}</small></span>` : '';
   const status = w.status === 1 ? 'در حال دریافت عکس تازه…' : w.status === 2 ? 'دریافت انجام نشد. اتصال اینترنت را بررسی کنید.' : '';
   const sizeOf = (a, b) => `<span dir="ltr">${fa(String(a))} × ${fa(String(b))}</span>`;
   const today = c ? `<div class="wall-today">
@@ -125,7 +125,9 @@ function wallpaperPage(s, info) {
       ${sw('wall_date', 'تاریخ امروز روی والپیپر', s.wall_date)}
       ${s.wall_date ? `<div class="row"><span>شکل تاریخ</span><select data-s="wall_date_style" aria-label="شکل تاریخ" dir="${s.wall_date_cal === 1 ? 'ltr' : 'rtl'}">
           ${(state.wallStyles || []).map(([a, b], i) => `<option value="${i}" ${(s.wall_date_style || 0) === i ? 'selected' : ''}>${esc(b ? `${a} / ${b}` : a)}</option>`).join('')}</select></div>
-        <div class="row"><span>تقویم</span>${segmented('wall_date_cal', [[0, 'شمسی'], [1, 'میلادی (انگلیسی)']], s.wall_date_cal || 0)}</div>` : ''}
+        <div class="row"><span>تقویم</span>${segmented('wall_date_cal', [[0, 'شمسی'], [1, 'میلادی (انگلیسی)']], s.wall_date_cal || 0)}</div>
+        <div class="row"><span>جای تاریخ</span>${segmented('wall_date_pos', [[0, 'پایین راست'], [1, 'پایین چپ'], [2, 'بالا راست'], [3, 'بالا چپ']], s.wall_date_pos || 0)}</div>
+        <div class="row"><span>اندازهٔ تاریخ</span>${segmented('wall_date_size', [[0, '۱۰۰٪'], [1, '۷۵٪'], [2, '۵۰٪'], [3, '۲۵٪']], s.wall_date_size || 0)}</div>` : ''}
       <div class="row"><span>رزولوشن</span><select data-s="wall_res" aria-label="رزولوشن">
         <option value="0" ${!s.wall_res ? 'selected' : ''}>${auto}</option>
         ${WALL_SIZES.map(([n, a, b], i) => `<option value="${i + 1}" ${s.wall_res === i + 1 ? 'selected' : ''}>${n} ـ ${fa(String(a))} × ${fa(String(b))}</option>`).join('')}</select></div>
@@ -145,24 +147,31 @@ async function drawWallDate(job) {
   img.src = job.data;
   await img.decode();
   // the picture filling the screen, as the desktop shows it: cropped to the screen's shape, then sized
-  const w = job.w || img.naturalWidth, h = job.h || img.naturalHeight, big = Math.round(h * 0.055), small = Math.round(h * 0.026);
+  const w = job.w || img.naturalWidth, h = job.h || img.naturalHeight, k = [1, 0.75, 0.5, 0.25][job.size || 0];
+  const big = Math.round(h * 0.055 * k), small = Math.round(h * 0.026 * k);
   const scale = Math.max(w / img.naturalWidth, h / img.naturalHeight);
   const sw_ = w / scale, sh = h / scale, sx = (img.naturalWidth - sw_) / 2, sy = (img.naturalHeight - sh) / 2;
-  // Persian in Doran like the app's headings; English in Vazirmatn's Latin letters
-  const head = job.latin ? `700 ${big * 0.9}px Vazirmatn` : `700 ${big}px Doran`;
-  await Promise.all([document.fonts.load(head), document.fonts.load(`500 ${small}px Vazirmatn`)]);
+  // Persian in Doran like the app's headings; English in Newsreader with the year in Inter
+  const head = job.latin ? `500 ${big}px Newsreader` : `700 ${big}px Doran`, foot = job.latin ? `500 ${small}px Inter` : `500 ${small}px Vazirmatn`;
+  await Promise.all([document.fonts.load(head), document.fonts.load(foot)]);
   const cv = document.createElement('canvas');
   cv.width = w; cv.height = h;
   const g = cv.getContext('2d');
   g.imageSmoothingQuality = 'high';
   g.drawImage(img, sx, sy, sw_, sh, 0, 0, w, h);
-  // above the taskbar and the Dock, at the right (where Persian starts)
-  const x = w - Math.round(w * 0.035), y = h - Math.round(h * 0.11);
-  g.direction = job.latin ? 'ltr' : 'rtl'; g.textAlign = 'right'; g.fillStyle = '#fff';
-  g.shadowColor = 'rgba(0,0,0,.45)'; g.shadowBlur = Math.round(h * 0.012); g.shadowOffsetY = Math.round(h * 0.002);
-  // one line sits where the two would end
-  g.font = head; g.fillText(job.day, x, job.year ? y - small * 1.5 : y);
-  if (job.year) { g.globalAlpha = 0.85; g.font = `500 ${small}px Vazirmatn`; g.fillText(job.year, x, y); }
+  // the corner chosen; at the bottom above the taskbar and the Dock, at the top below the menu bar.
+  // English lines start at the left, Persian ones at the right, wherever the block sits.
+  g.font = head; const w1 = g.measureText(job.day).width;
+  g.font = foot; const w2 = job.year ? g.measureText(job.year).width : 0;
+  const block = Math.max(w1, w2), right = (job.pos || 0) % 2 === 0, bottom = (job.pos || 0) < 2;
+  const mx = Math.round(w * 0.035), left = right ? w - mx - block : mx;
+  const gap = small * 1.5;
+  const y1 = bottom ? h - Math.round(h * 0.11) - (job.year ? gap : 0) : Math.round(h * 0.07) + big * 0.8;
+  const x = job.latin ? left : left + block;
+  g.direction = job.latin ? 'ltr' : 'rtl'; g.textAlign = job.latin ? 'left' : 'right'; g.fillStyle = '#fff';
+  g.shadowColor = 'rgba(0,0,0,.45)'; g.shadowBlur = Math.round(h * 0.012 * Math.max(k, 0.5)); g.shadowOffsetY = Math.round(h * 0.002);
+  g.font = head; g.fillText(job.day, x, y1);
+  if (job.year) { g.globalAlpha = 0.85; g.font = foot; g.fillText(job.year, x, y1 + gap); }
   const blob = await new Promise(r => cv.toBlob(r, 'image/jpeg', 0.92));
   const data = await new Promise(r => { const f = new FileReader(); f.onload = () => r(f.result); f.readAsDataURL(blob); });
   await invoke('wall_dated', { id: job.id, j: job.j, data });
@@ -312,7 +321,7 @@ const CREDITS = [
   ['Open-Meteo', 'CC BY 4.0', 'پیش‌بینی آب‌وهوا و کیفیت هوا'], ['WAQI (aqicn.org)', '', 'ایستگاه‌های سنجش هوا'],
   ['ویکی‌پدیای فارسی', 'CC BY-SA 4.0', 'امروز در تاریخ'], ['TMDB، IGDB، Wikidata', '', 'تاریخ انتشار آثار'],
   ['rrule، chrono-tz، ureq، serde', 'MIT / Apache-2.0', 'تقویم‌های شخصی و اینترنت'],
-  ['Wallhaven', '', 'والپیپرها (حق هر تصویر با صاحب آن است)'], ['موزهٔ هنر شیکاگو', 'CC0', 'نقاشی‌های هنر کلاسیک'],
+  ['Wallhaven', '', 'والپیپرها (حق هر تصویر با صاحب آن است)'], ['Newsreader، Inter', 'OFL-1.1', 'قلم تاریخ انگلیسی روی والپیپر'], ['موزهٔ هنر شیکاگو', 'CC0', 'نقاشی‌های هنر کلاسیک'],
 ];
 
 /** The direction of the qibla from the prayer city: a dial with north at the top. */
@@ -390,7 +399,7 @@ pages.settings = async function (main) {
     else if (seg.dataset.seg === 'rial') saveSettings({ rial: e.detail === 1 });
     else if (seg.dataset.seg === 'fahrenheit') saveSettings({ fahrenheit: e.detail === 1 });
     else if (seg.dataset.seg === 'hour12') saveSettings({ hour12: e.detail === 1 });
-    else if (['wall_tone', 'wall_every', 'wall_keep', 'wall_date_cal'].includes(seg.dataset.seg)) { state.keepScroll = true; saveSettings({ [seg.dataset.seg]: e.detail }); }
+    else if (['wall_tone', 'wall_every', 'wall_keep', 'wall_date_cal', 'wall_date_pos', 'wall_date_size'].includes(seg.dataset.seg)) { state.keepScroll = true; saveSettings({ [seg.dataset.seg]: e.detail }); }
     else if (seg.dataset.seg === 'hanafi') saveSettings({ hanafi: e.detail === 1 });
     else if (seg.dataset.seg === 'english') saveSettings({ mask: e.detail ? s.mask | 1 << 12 : s.mask & ~(1 << 12) });
   });

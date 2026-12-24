@@ -1,6 +1,8 @@
 /* RoozPod 2. Colours come from the chosen theme (app.js sets the base ones): a solid paper,
    solid cards with thin edges, no blur. Doran for headings and Vazirmatn for everything else. */
 @font-face { font-family: Vazirmatn; src: url(assets/fonts/Vazirmatn.ttf); font-weight: 100 900; }
+@font-face { font-family: Newsreader; src: url(assets/fonts/Newsreader.ttf); font-weight: 200 800; }
+@font-face { font-family: Inter; src: url(assets/fonts/Inter.ttf); font-weight: 100 900; }
 @font-face { font-family: Doran; src: url(assets/fonts/Doran-Bold.ttf); font-weight: 700; }
 
 :root {
@@ -1075,10 +1077,15 @@ html[data-strong="1"] .lit::before, html[data-strong="1"] .lit::after { display:
 
 /* ---------- wallpaper ---------- */
 .wall-today { border-radius: var(--radius); overflow: hidden; background: var(--surface); border: 1px solid var(--edge); margin-bottom: 4px; }
-.wall-preview { aspect-ratio: 16 / 9; position: relative; }
-.wall-stamp { position: absolute; inset-inline-start: 18px; bottom: 16px; display: flex; flex-direction: column; color: #fff; text-shadow: 0 1px 8px rgb(0 0 0 / .45); }
-.wall-stamp b { font-family: Doran, Vazirmatn; font-size: 26px; line-height: 1.2; }
-.wall-stamp small { font-size: 13px; opacity: .85; }
+.wall-preview { aspect-ratio: 16 / 9; position: relative; container-type: inline-size; }
+/* the same place and size as on the desktop: a 16:9 picture's height is 56.25cqw */
+.wall-stamp { position: absolute; display: flex; flex-direction: column; align-items: flex-start; gap: calc(0.3cqw * var(--k)); color: #fff; text-shadow: 0 1px 8px rgb(0 0 0 / .45); }
+.wall-stamp.at0, .wall-stamp.at2 { right: 3.5cqw; }
+.wall-stamp.at1, .wall-stamp.at3 { left: 3.5cqw; }
+.wall-stamp.at0, .wall-stamp.at1 { bottom: 6.2cqw; }
+.wall-stamp.at2, .wall-stamp.at3 { top: 3.9cqw; }
+.wall-stamp b { font-family: Doran, Vazirmatn; font-size: calc(3.1cqw * var(--k)); line-height: 1.15; }
+.wall-stamp small { font-size: calc(1.46cqw * var(--k)); opacity: .85; line-height: 1.2; }
 .wall-bar { display: flex; flex-direction: column; gap: 10px; padding: 12px; }
 .wall-bar .grow-label { display: flex; flex-direction: column; }
 .wall-kinds { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
@@ -1123,8 +1130,8 @@ html[data-strong="1"] .lit::before, html[data-strong="1"] .lit::after { display:
 .wall-empty { display: flex; align-items: center; gap: 10px; color: var(--muted); }
 .wall-empty .icon { width: 24px; height: 24px; }
 #wall-note:empty { display: none; }
-.wall-stamp.latin { inset-inline-start: auto; right: 18px; align-items: flex-end; }
-.wall-stamp.latin b { font-family: Vazirmatn; font-weight: 700; font-size: 23px; }
+.wall-stamp.latin b { font-family: Newsreader, serif; font-weight: 500; }
+.wall-stamp.latin small { font-family: Inter, sans-serif; font-weight: 500; }
 .wall-about { display: flex; flex-direction: column; min-width: 0; }
 .wall-about b, .wall-about .caption { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .wall-actions { display: flex; align-items: center; gap: 8px; }

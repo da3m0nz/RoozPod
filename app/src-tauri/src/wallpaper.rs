@@ -328,7 +328,7 @@ pub fn wall_stamp_text(style: u8, cal: u8) -> Vec<(String, String)> {
 }
 
 #[derive(Serialize, Clone)]
-struct DateJob { file: String, data: String, day: String, year: String, id: String, j: i32, w: u32, h: u32, latin: bool }
+struct DateJob { file: String, data: String, day: String, year: String, id: String, j: i32, w: u32, h: u32, latin: bool, pos: u8, size: u8 }
 
 /// Asks the small window's page to draw today's date on the picture (it has the fonts); it sends
 /// the result back to `wall_dated`.
@@ -336,13 +336,13 @@ fn ask_for_date(app: &AppHandle, item: &Item) {
     let Some(dir) = folder(app) else { return };
     let Ok(bytes) = std::fs::read(dir.join(&item.file)) else { return };
     let j = roozpod_core::today();
-    let (style, cal) = { let st = app.state::<State>(); let s = st.settings.lock().unwrap(); (s.wall_date_style, s.wall_date_cal) };
+    let (style, cal, pos, size) = { let st = app.state::<State>(); let s = st.settings.lock().unwrap(); (s.wall_date_style, s.wall_date_cal, s.wall_date_pos, s.wall_date_size) };
     let (day, year) = date_lines(j, style, cal);
     let mime = if item.file.ends_with(".png") { "image/png" } else { "image/jpeg" };
     // drawn at the screen's size (or the chosen one), so the date is never cropped away
     let res = app.state::<State>().settings.lock().unwrap().wall_res;
     let (w, h) = wanted(app, res);
-    let job = DateJob { file: item.file.clone(), data: format!("data:{mime};base64,{}", b64(&bytes)), day, year, id: item.id.clone(), j, w, h, latin: cal == 1 };
+    let job = DateJob { file: item.file.clone(), data: format!("data:{mime};base64,{}", b64(&bytes)), day, year, id: item.id.clone(), j, w, h, latin: cal == 1, pos, size };
     let _ = app.emit_to("board", "wall-date", job);
 }
 
@@ -429,7 +429,8 @@ pub fn settings_changed(app: &AppHandle, before: &crate::settings::Settings, aft
     let cur = with_store(app, |st| st.current.clone());
     match cur {
         None => change(app),
-        Some(c) if !before.wall || before.wall_date != after.wall_date || before.wall_date_style != after.wall_date_style || before.wall_date_cal != after.wall_date_cal => {
+        Some(c) if !before.wall || before.wall_date != after.wall_date || before.wall_date_style != after.wall_date_style || before.wall_date_cal != after.wall_date_cal
+            || before.wall_date_pos != after.wall_date_pos || before.wall_date_size != after.wall_date_size => {
             if after.wall_date { ask_for_date(app, &c); } else { set_desktop(app, &dir.join(&c.file)); }
         }
         _ => {}
