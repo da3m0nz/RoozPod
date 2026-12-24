@@ -64,6 +64,18 @@ const WALL_KINDS = [['nature', 'طبیعت', '#2F6B4A,#9CCB86'], ['city', 'شه�
   ['film', 'فیلم و سریال', '#1A1A1A,#B88A3B'], ['anime', 'انیمه و تصویرسازی', '#3B6FD2,#F3A6C8'], ['art', 'هنر کلاسیک', '#4A3520,#C9A66B']];
 // the stored numbers (1 and 2 came first), in the order shown
 const WALL_EVERY = [[0, 'هر روز'], [3, 'هر ۱۲ ساعت'], [1, 'هر ۶ ساعت'], [2, 'هر ساعت'], [4, 'هر ۳۰ دقیقه'], [5, 'هر ۱۵ دقیقه'], [6, 'هر ۵ دقیقه']];
+// the date's colours: a few swatches and gradients made for text on photos
+const WALL_SWATCHES = ['#FFFFFF', '#111111', '#E0A23B', '#E2664C', '#7FD3F7', '#9BE15D', '#F3A6C8', '#B9A6FF'];
+const WALL_GRADS = [['غروب', '#FF7E5F', '#FEB47B'], ['شفق', '#43E97B', '#38F9D7'], ['اقیانوس', '#4FACFE', '#00F2FE'], ['یاسی', '#A18CD1', '#FBC2EB'],
+  ['طلایی', '#F6D365', '#FDA085'], ['آتش', '#F83600', '#F9D423'], ['نئون', '#FF0080', '#7928CA'], ['یخ', '#E0EAFC', '#9CC8F5']];
+const luma = hex => { const n = parseInt(String(hex).slice(1), 16) || 0; return ((n >> 16 & 255) * 0.299 + (n >> 8 & 255) * 0.587 + (n & 255) * 0.114) / 255; };
+/** The date's ink: colours (one, or two for a gradient) and whether it is light, for the effect's opposite colour. */
+function wallInk(o, dark) {
+  const c = o.color || 0;
+  if (c === 2) { const g = WALL_GRADS[o.grad || 0] || WALL_GRADS[0]; return { colors: [g[1], g[2]], light: (luma(g[1]) + luma(g[2])) / 2 > 0.5 }; }
+  const one = c === 1 && /^#[0-9a-f]{6}$/i.test(o.hex || '') ? o.hex : dark ? '#FFFFFF' : '#111111';
+  return { colors: [one], light: luma(one) > 0.5 };
+}
 const WALL_SIZES = [['Full HD', 1920, 1080], ['2K', 2560, 1440], ['4K', 3840, 2160], ['5K', 5120, 2880]];
 const WALL_PICKS = { games: ['wall_games', 'بازی‌ها', () => WALL_GAMES], films: ['wall_films', 'فیلم‌ها و سریال‌ها', () => WALL_FILMS] };
 state.wallPick = { games: { open: false, query: '' }, films: { open: false, query: '' } };
@@ -94,11 +106,13 @@ function wallpaperPage(s, info) {
   const tile = ([id, name, g]) => { const on = kinds.includes(id), img = samples[id];
     return `<button class="wall-kind ${on ? 'on' : ''}" data-s="wall-kind" data-i="${id}" role="checkbox" aria-checked="${on}">
       <span class="wall-thumb" style="background:${img ? `url(${img}) center / cover` : `linear-gradient(135deg,${g})`}">${on ? icon('checkmark') : ''}</span><span>${name}</span></button>`; };
-  const stamp = s.wall_date ? `<span class="wall-stamp at${s.wall_date_pos || 0} ${s.wall_date_cal === 1 ? 'latin' : ''}" dir="${s.wall_date_cal === 1 ? 'ltr' : 'rtl'}" style="--k:${[1, 0.75, 0.5, 0.25][s.wall_date_size || 0]}"><b>${esc(state.wallDay || '')}</b><small>${esc(state.wallYear || '')}</small></span>` : '';
+  const ink = wallInk({ color: s.wall_date_color, hex: s.wall_date_hex, grad: s.wall_date_grad }, matchMedia('(prefers-color-scheme: dark)').matches);
+  const fill = ink.colors.length === 2 ? `--fill:linear-gradient(${s.wall_date_cal === 1 ? 90 : 270}deg,${ink.colors[0]},${ink.colors[1]})` : `--fill:${ink.colors[0]}`;
+  const stamp = s.wall_date ? `<span class="wall-stamp fx${s.wall_date_fx || 0} at${s.wall_date_pos || 0} ${s.wall_date_cal === 1 ? 'latin' : ''} ${ink.colors.length === 2 ? 'grad' : ''}" dir="${s.wall_date_cal === 1 ? 'ltr' : 'rtl'}" style="--k:${[1, 0.75, 0.5, 0.25][s.wall_date_size || 0]};${fill};--opp:${ink.light ? '0 0 0' : '255 255 255'}"><b>${esc(state.wallDay || '')}</b><small>${esc(state.wallYear || '')}</small></span>` : '';
   const status = w.status === 1 ? 'در حال دریافت عکس تازه…' : w.status === 2 ? 'دریافت انجام نشد. اتصال اینترنت را بررسی کنید.' : '';
   const sizeOf = (a, b) => `<span dir="ltr">${fa(String(a))} × ${fa(String(b))}</span>`;
   const today = c ? `<div class="wall-today">
-      <div class="wall-preview" style="background:${w.thumb ? `url(${w.thumb}) center / cover` : 'var(--sunk)'}">${stamp}
+      <div class="wall-preview" style="background:${w.thumb ? `url(${w.thumb}) center / cover` : 'var(--sunk)'}">${s.wall_date && s.wall_date_fx === 1 ? `<span class="wall-band ${(s.wall_date_pos || 0) < 2 ? 'low' : 'high'}" style="--k:${[1, 0.75, 0.5, 0.25][s.wall_date_size || 0]};--opp:${ink.light ? '0 0 0' : '255 255 255'}"></span>` : ''}${stamp}
         ${w.locked ? `<span class="wall-locked">${icon('lock_closed', true)} قفل</span>` : ''}</div>
       <div class="wall-bar"><span class="wall-about"><b class="t" dir="auto" title="${esc(c.title)}">${esc(c.title)}</b>
           <span class="caption">${w.locked ? 'قفل شده' : 'امروز'} | از ${esc(c.source)}${c.credit ? ` ـ <bdi>${esc(c.credit)}</bdi>` : ''} | ${sizeOf(c.w, c.h)}</span></span>
@@ -132,7 +146,14 @@ function wallpaperPage(s, info) {
           ${(state.wallStyles || []).map(([a, b], i) => `<option value="${i}" ${(s.wall_date_style || 0) === i ? 'selected' : ''}>${esc(b ? `${a} / ${b}` : a)}</option>`).join('')}</select></div>
         <div class="row"><span>تقویم</span>${segmented('wall_date_cal', [[0, 'شمسی'], [1, 'میلادی (انگلیسی)']], s.wall_date_cal || 0)}</div>
         <div class="row"><span>جای تاریخ</span>${segmented('wall_date_pos', [[0, 'پایین راست'], [1, 'پایین چپ'], [2, 'بالا راست'], [3, 'بالا چپ']], s.wall_date_pos || 0)}</div>
-        <div class="row"><span>اندازهٔ تاریخ</span>${segmented('wall_date_size', [[0, '۱۰۰٪'], [1, '۷۵٪'], [2, '۵۰٪'], [3, '۲۵٪']], s.wall_date_size || 0)}</div>` : ''}
+        <div class="row"><span>اندازهٔ تاریخ</span>${segmented('wall_date_size', [[0, '۱۰۰٪'], [1, '۷۵٪'], [2, '۵۰٪'], [3, '۲۵٪']], s.wall_date_size || 0)}</div>
+        <div class="row"><span>زیر تاریخ</span>${segmented('wall_date_fx', [[0, 'سایه'], [1, 'سایهٔ گرادیانت'], [2, 'دورخط']], s.wall_date_fx || 0)}</div>
+        <div class="row"><span>رنگ تاریخ</span>${segmented('wall_date_color', [[0, 'همراه سیستم'], [1, 'رنگ دلخواه'], [2, 'گرادیانت']], s.wall_date_color || 0)}</div>
+        ${s.wall_date_color === 1 ? `<div class="row wall-swatches" role="radiogroup" aria-label="رنگ تاریخ">${WALL_SWATCHES.map(c => { const on = (s.wall_date_hex || '').toUpperCase() === c;
+          return `<button class="wall-swatch ${on ? 'on' : ''}" data-s="wall-hex" data-v="${c}" role="radio" aria-checked="${on}" aria-label="${c}" style="--c:${c}"></button>`; }).join('')}
+          <label class="wall-swatch custom ${WALL_SWATCHES.includes((s.wall_date_hex || '').toUpperCase()) ? '' : 'on'}" title="رنگ دیگر" style="--c:${esc(s.wall_date_hex || '#FFFFFF')}">${icon('add')}<input type="color" data-s="wall_date_hex" value="${esc(s.wall_date_hex || '#FFFFFF')}" aria-label="رنگ دیگر"></label></div>` : ''}
+        ${s.wall_date_color === 2 ? `<div class="row wall-grads" role="radiogroup" aria-label="گرادیانت تاریخ">${WALL_GRADS.map(([n, a, b], i) => { const on = (s.wall_date_grad || 0) === i;
+          return `<button class="wall-grad ${on ? 'on' : ''}" data-s="wall-grad" data-i="${i}" role="radio" aria-checked="${on}" style="--a:${a};--b:${b}"><span></span>${n}</button>`; }).join('')}</div>` : ''}` : ''}
       <div class="row"><span>رزولوشن</span><select data-s="wall_res" aria-label="رزولوشن">
         <option value="0" ${!s.wall_res ? 'selected' : ''}>${auto}</option>
         ${WALL_SIZES.map(([n, a, b], i) => `<option value="${i + 1}" ${s.wall_res === i + 1 ? 'selected' : ''}>${n} ـ ${fa(String(a))} × ${fa(String(b))}</option>`).join('')}</select></div>
@@ -169,15 +190,38 @@ async function drawWallDate(job) {
   // English lines start at the left, Persian ones at the right, wherever the block sits.
   g.font = head; const w1 = g.measureText(job.day).width;
   g.font = foot; const w2 = job.year ? g.measureText(job.year).width : 0;
-  const block = Math.max(w1, w2), right = (job.pos || 0) % 2 === 0, bottom = (job.pos || 0) < 2;
+  const block = Math.max(w1, w2), right = (job.pos || 0) % 2 === 0, bottom = (job.pos || 0) < 2, atBottom = bottom;
   const mx = Math.round(w * 0.035), left = right ? w - mx - block : mx;
   const gap = small * 1.5;
   const y1 = bottom ? h - Math.round(h * 0.11) - (job.year ? gap : 0) : Math.round(h * 0.07) + big * 0.8;
   const x = job.latin ? left : left + block;
-  g.direction = job.latin ? 'ltr' : 'rtl'; g.textAlign = job.latin ? 'left' : 'right'; g.fillStyle = '#fff';
-  g.shadowColor = 'rgba(0,0,0,.45)'; g.shadowBlur = Math.round(h * 0.012 * Math.max(k, 0.5)); g.shadowOffsetY = Math.round(h * 0.002);
-  g.font = head; g.fillText(job.day, x, y1);
-  if (job.year) { g.globalAlpha = 0.85; g.font = foot; g.fillText(job.year, x, y1 + gap); }
+  const ink = wallInk(job, job.dark), opposite = ink.light ? '0,0,0' : '255,255,255';
+  // under the text: 1 a band across the whole picture, dark at the edge the date sits on and
+  // fading to nothing a little past the text (light instead under dark text)
+  if (job.fx === 1) {
+    const top = y1 - big * 0.85, bottom = y1 + (job.year ? gap : 0) + small * 0.35;
+    // at least the half of the picture nearest the date, like a poster's caption
+    const reach = Math.max(h * 0.5, (atBottom ? h - top : bottom) + big * 4);
+    const [y0, yEdge] = atBottom ? [Math.max(0, h - reach), h] : [Math.min(h, reach), 0];
+    const band = g.createLinearGradient(0, y0, 0, yEdge);
+    band.addColorStop(0, `rgba(${opposite},0)`); band.addColorStop(0.35, `rgba(${opposite},.3)`); band.addColorStop(0.7, `rgba(${opposite},.68)`); band.addColorStop(1, `rgba(${opposite},.9)`);
+    g.fillStyle = band; g.fillRect(0, Math.min(y0, yEdge), w, Math.abs(yEdge - y0));
+  }
+  g.direction = job.latin ? 'ltr' : 'rtl'; g.textAlign = job.latin ? 'left' : 'right';
+  if (ink.colors.length === 2) {
+    // the gradient runs from where the line starts: the left in English, the right in Persian
+    const gr = job.latin ? g.createLinearGradient(left, 0, left + block, 0) : g.createLinearGradient(left + block, 0, left, 0);
+    gr.addColorStop(0, ink.colors[0]); gr.addColorStop(1, ink.colors[1]); g.fillStyle = gr;
+  } else g.fillStyle = ink.colors[0];
+  if (job.fx === 0 || job.fx == null) { g.shadowColor = `rgba(${opposite},.45)`; g.shadowBlur = Math.round(h * 0.012 * Math.max(k, 0.5)); g.shadowOffsetY = Math.round(h * 0.002); }
+  const line = (text, font, y, alpha) => {
+    g.font = font; g.globalAlpha = alpha;
+    // 2 an outline in the opposite colour, under the fill
+    if (job.fx === 2) { g.lineJoin = 'round'; g.strokeStyle = `rgb(${opposite})`; g.lineWidth = Math.max(1.5, parseFloat(font.split(' ')[1]) * 0.09); g.strokeText(text, x, y); }
+    g.fillText(text, x, y);
+  };
+  line(job.day, head, y1, 1);
+  if (job.year) line(job.year, foot, y1 + gap, 0.85);
   const blob = await new Promise(r => cv.toBlob(r, 'image/jpeg', 0.92));
   const data = await new Promise(r => { const f = new FileReader(); f.onload = () => r(f.result); f.readAsDataURL(blob); });
   await invoke('wall_dated', { id: job.id, j: job.j, data });
@@ -313,6 +357,8 @@ async function wallClick(k, b, main) {
   }
   if (k === 'wall-next') await invoke('wall_next');
   else if (k === 'wall-back') await invoke('wall_back');
+  else if (k === 'wall-hex') { state.keepScroll = true; return saveSettings({ wall_date_hex: b.dataset.v }); }
+  else if (k === 'wall-grad') { state.keepScroll = true; return saveSettings({ wall_date_grad: Number(b.dataset.i) }); }
   else if (k === 'wall-lock') note(await invoke('wall_lock') ? 'قفل شد: تا قفل را برندارید همین والپیپر می‌ماند.' : 'قفل برداشته شد. والپیپر دوباره سر وقتش عوض می‌شود.');
   else if (k === 'wall-like') note(await invoke('wall_like') ? 'این عکس هنگام پاک کردن می‌ماند.' : '');
   else if (k === 'wall-save') { try { const p = await invoke('wall_save'); note('در پوشهٔ تصاویر، زیر RoozPod، ذخیره شد.'); } catch (e) { note('ذخیره نشد.'); } }
@@ -407,7 +453,7 @@ pages.settings = async function (main) {
     else if (seg.dataset.seg === 'rial') saveSettings({ rial: e.detail === 1 });
     else if (seg.dataset.seg === 'fahrenheit') saveSettings({ fahrenheit: e.detail === 1 });
     else if (seg.dataset.seg === 'hour12') saveSettings({ hour12: e.detail === 1 });
-    else if (['wall_tone', 'wall_keep', 'wall_date_cal', 'wall_date_pos', 'wall_date_size'].includes(seg.dataset.seg)) { state.keepScroll = true; saveSettings({ [seg.dataset.seg]: e.detail }); }
+    else if (['wall_tone', 'wall_keep', 'wall_date_cal', 'wall_date_pos', 'wall_date_size', 'wall_date_fx', 'wall_date_color'].includes(seg.dataset.seg)) { state.keepScroll = true; saveSettings({ [seg.dataset.seg]: e.detail }); }
     else if (seg.dataset.seg === 'hanafi') saveSettings({ hanafi: e.detail === 1 });
     else if (seg.dataset.seg === 'english') saveSettings({ mask: e.detail ? s.mask | 1 << 12 : s.mask & ~(1 << 12) });
   });
@@ -431,6 +477,7 @@ pages.settings = async function (main) {
     const k = e.target.dataset.s;
     if (!k) return;
     if (k === 'hover_delay') { state.keepScroll = true; return saveSettings({ hover_delay: Number(e.target.value) }); }
+    if (k === 'wall_date_hex') { state.keepScroll = true; return saveSettings({ wall_date_hex: e.target.value.toUpperCase() }); }
     if (k === 'wall_res' || k === 'wall_date_style' || k === 'wall_every') { state.keepScroll = true; return saveSettings({ [k]: Number(e.target.value) }); }
     if (['wall', 'wall_date', 'wall_fit'].includes(k)) { state.keepScroll = true; return saveSettings({ [k]: e.target.checked }); }
     const on = e.target.checked;

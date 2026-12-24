@@ -1079,7 +1079,15 @@ html[data-strong="1"] .lit::before, html[data-strong="1"] .lit::after { display:
 .wall-today { border-radius: var(--radius); overflow: hidden; background: var(--surface); border: 1px solid var(--edge); margin-bottom: 4px; }
 .wall-preview { aspect-ratio: 16 / 9; position: relative; container-type: inline-size; }
 /* the same place and size as on the desktop: a 16:9 picture's height is 56.25cqw */
-.wall-stamp { position: absolute; display: flex; flex-direction: column; align-items: flex-start; gap: calc(0.3cqw * var(--k)); color: #fff; text-shadow: 0 1px 8px rgb(0 0 0 / .45); }
+.wall-stamp { position: absolute; display: flex; flex-direction: column; align-items: flex-start; gap: calc(0.3cqw * var(--k)); color: var(--fill, #fff); isolation: isolate; }
+/* the effect under the date, as on the picture: a shadow, a glow fading out, or an outline */
+.wall-stamp.fx0 { filter: drop-shadow(0 1px 4px rgb(var(--opp) / .5)); }
+.wall-band { position: absolute; inset-inline: 0; height: 50%; pointer-events: none; }
+.wall-band.low { bottom: 0; background: linear-gradient(to top, rgb(var(--opp) / .9), rgb(var(--opp) / .68) 30%, rgb(var(--opp) / .3) 65%, transparent); }
+.wall-band.high { top: 0; background: linear-gradient(to bottom, rgb(var(--opp) / .9), rgb(var(--opp) / .68) 30%, rgb(var(--opp) / .3) 65%, transparent); }
+.wall-stamp.fx2 b, .wall-stamp.fx2 small { -webkit-text-stroke: .09em rgb(var(--opp)); paint-order: stroke fill; }
+.wall-stamp.grad b, .wall-stamp.grad small { background: var(--fill); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.wall-stamp.grad.fx2 b, .wall-stamp.grad.fx2 small { -webkit-text-stroke: 0; filter: drop-shadow(1px 0 0 rgb(var(--opp))) drop-shadow(-1px 0 0 rgb(var(--opp))) drop-shadow(0 1px 0 rgb(var(--opp))) drop-shadow(0 -1px 0 rgb(var(--opp))); }
 .wall-stamp.at0, .wall-stamp.at2 { right: 3.5cqw; }
 .wall-stamp.at1, .wall-stamp.at3 { left: 3.5cqw; }
 .wall-stamp.at0, .wall-stamp.at1 { bottom: 6.2cqw; }
@@ -1142,3 +1150,12 @@ html[data-strong="1"] .lit::before, html[data-strong="1"] .lit::after { display:
 .wall-steps .btn { display: inline-flex; align-items: center; gap: 6px; padding-inline: 14px; }
 .wall-steps .btn:disabled { opacity: .4; }
 .wall-about .t { unicode-bidi: plaintext; text-align: right; }
+.wall-swatches, .wall-grads { flex-wrap: wrap; gap: 8px; justify-content: flex-start; }
+.wall-swatch { position: relative; width: 28px; height: 28px; border-radius: 50%; background: var(--c); border: 1px solid var(--edge); box-shadow: inset 0 0 0 2px var(--card); display: grid; place-items: center; cursor: pointer; }
+.wall-swatch.on { outline: 2px solid var(--accent); outline-offset: 1px; }
+.wall-swatch.custom { background: conic-gradient(#FF5E5E, #FFD35E, #6BE36B, #5EC8FF, #9B6BFF, #FF5ED0, #FF5E5E); }
+.wall-swatch.custom .icon { background: #fff; width: 14px; height: 14px; }
+.wall-swatch input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+.wall-grad { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px 0 6px; border-radius: 15px; border: 1px solid var(--edge); background: none; color: var(--ink); font: inherit; font-size: var(--footnote); cursor: pointer; }
+.wall-grad span { width: 18px; height: 18px; border-radius: 50%; background: linear-gradient(135deg, var(--a), var(--b)); }
+.wall-grad.on { border-color: var(--accent); background: var(--tint); }

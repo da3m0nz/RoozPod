@@ -71,6 +71,8 @@ static SCREEN: Mutex<(u32, u32)> = Mutex::new((0, 0));
 static PREFER: Mutex<Option<(String, Option<String>)>> = Mutex::new(None);
 /// a change asked for while another picture was being fetched
 static PENDING: AtomicBool = AtomicBool::new(false);
+/// the system's light or dark the date was last drawn for (0 not yet, 1 light, 2 dark)
+static DRAWN_DARK: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
 
 /// «عوض شدن», in seconds (0 = once a day). The numbers are stored: 1 and 2 came first.
 fn every_secs(every: u8) -> i64 {
@@ -452,7 +454,7 @@ pub fn wall_stamp_text(style: u8, cal: u8) -> Vec<(String, String)> {
 }
 
 #[derive(Serialize, Clone)]
-struct DateJob { file: String, data: String, day: String, year: String, id: String, j: i32, w: u32, h: u32, latin: bool, pos: u8, size: u8 }
+struct DateJob { file: String, data: String, day: String, year: String, id: String, j: i32, w: u32, h: u32, latin: bool, pos: u8, size: u8, fx: u8, color: u8, hex: String, grad: u8, dark: bool }
 
 /// Asks the small window's page to draw today's date on the picture (it has the fonts); it sends
 /// the result back to `wall_dated`.
@@ -460,13 +462,15 @@ fn ask_for_date(app: &AppHandle, item: &Item) {
     let Some(dir) = folder(app) else { return };
     let Ok(bytes) = std::fs::read(dir.join(&item.file)) else { return };
     let j = roozpod_core::today();
-    let (style, cal, pos, size) = { let st = app.state::<State>(); let s = st.settings.lock().unwrap(); (s.wall_date_style, s.wall_date_cal, s.wall_date_pos, s.wall_date_size) };
+    let s = app.state::<State>().settings.lock().unwrap().clone();
+    let (style, cal, pos, size) = (s.wall_date_style, s.wall_date_cal, s.wall_date_pos, s.wall_date_size);
     let (day, year) = date_lines(j, style, cal);
     let mime = if item.file.ends_with(".png") { "image/png" } else { "image/jpeg" };
     // drawn at the screen's size (or the chosen one), so the date is never cropped away
     let res = app.state::<State>().settings.lock().unwrap().wall_res;
     let (w, h) = wanted(app, res);
-    let job = DateJob { file: item.file.clone(), data: format!("data:{mime};base64,{}", b64(&bytes)), day, year, id: item.id.clone(), j, w, h, latin: cal == 1, pos, size };
+    DRAWN_DARK.store(if system_dark(app) { 2 } else { 1 }, Ordering::SeqCst);
+    let job = DateJob { file: item.file.clone(), data: format!("data:{mime};base64,{}", b64(&bytes)), day, year, id: item.id.clone(), j, w, h, latin: cal == 1, pos, size, fx: s.wall_date_fx, color: s.wall_date_color, hex: s.wall_date_hex.clone(), grad: s.wall_date_grad, dark: system_dark(app) };
     let _ = app.emit_to("board", "wall-date", job);
 }
 
@@ -544,7 +548,12 @@ pub fn tick(app: &AppHandle) {
         let due = !st.locked && (st.current.is_none() || if secs == 0 { st.day != today } else { now() - st.changed >= secs });
         (due, st.current.clone().filter(|c| date && c.dated_day != today))
     });
-    if due || PENDING.swap(false, Ordering::SeqCst) { change(app); }
+    // the date follows the system's light or dark: drawn again when it changes
+    let follows = { let st = app.state::<State>(); let s = st.settings.lock().unwrap(); s.wall_date && s.wall_date_color == 0 };
+    let dark = if system_dark(app) { 2 } else { 1 };
+    let flipped = follows && DRAWN_DARK.load(Ordering::SeqCst) != 0 && DRAWN_DARK.load(Ordering::SeqCst) != dark;
+    let redate = redate.or_else(|| if flipped { with_store(app, |st| st.current.clone()) } else { None });
+        if due || PENDING.swap(false, Ordering::SeqCst) { change(app); }
     else if let Some(c) = redate { ask_for_date(app, &c); with_store(app, |st| if let Some(c) = st.current.as_mut() { c.dated_day = today; }); }
 }
 
@@ -568,7 +577,8 @@ pub fn settings_changed(app: &AppHandle, before: &crate::settings::Settings, aft
     match cur {
         None => change(app),
         Some(c) if !before.wall || before.wall_date != after.wall_date || before.wall_date_style != after.wall_date_style || before.wall_date_cal != after.wall_date_cal
-            || before.wall_date_pos != after.wall_date_pos || before.wall_date_size != after.wall_date_size => {
+            || before.wall_date_pos != after.wall_date_pos || before.wall_date_size != after.wall_date_size || before.wall_date_fx != after.wall_date_fx
+            || before.wall_date_color != after.wall_date_color || before.wall_date_hex != after.wall_date_hex || before.wall_date_grad != after.wall_date_grad => {
             if after.wall_date { ask_for_date(app, &c); } else { set_desktop(app, &dir.join(&c.file)); }
         }
         _ => {}
