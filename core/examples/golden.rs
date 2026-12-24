@@ -8,7 +8,7 @@ fn main() {
     if let Some(p) = a.get(2) { if let Ok(t) = std::fs::read(p) { println!("fun {}", e.entertainment_load(&String::from_utf8_lossy(&t)).map(|n| n as i64).unwrap_or(-1)); } }
     let rem = |y, m, d, repeat, t: &str| Reminder { day: to_day(PERSIAN, Date { y, m, d }), repeat, title: t.into(), ..Default::default() };
     e.reminders = vec![rem(1400, 5, 10, 1, "تولد سارا"), rem(1403, 1, 1, 4, "کلاس زبان"), rem(1405, 9, 10, 0, "تمدید بیمه")];
-    let masks = [ALL_OPTIONS, ALL_OPTIONS | FUN_ALL, ALL_OPTIONS | DARI | NO_SKY, 1 | 8 | 16 | 64 | 128];
+    let masks = [ALL_OPTIONS, ALL_OPTIONS | FUN_ALL, ALL_OPTIONS | DARI | NO_SKY, 1 | 8 | 16 | 64];  // holidays off: RoozPod 2 names a holiday even when its group is off
     let mut j = from;
     while j <= to {
         for c in 0..3 { let d = from_day(c, j); println!("{} {} {}/{}/{} {}", j, c, d.y, d.m, d.d, to_day(c, d)); }

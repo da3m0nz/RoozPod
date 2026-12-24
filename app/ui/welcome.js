@@ -48,26 +48,36 @@ pages.welcome = async function (main) {
   } else if (o.step === 2) {
     h = `<h1 class="heading onb-title">شهر شما</h1><p class="muted">برای ساعت اصلی، آب‌وهوا و اوقات شرعی.</p>${onbCities(info, s.city)}${nav()}`;
   } else if (o.step === 3 && o.clock >= 0) {
-    h = `<h1 class="heading onb-title">${o.clock ? 'ساعت سوم' : 'ساعت دوم'}</h1><p class="muted">ساعت کدام شهر کنار ساعت اصلی باشد؟</p>
-      ${onbCities(info, (s.clocks[o.clock] || 0) - 1, 'بدون این ساعت')}
-      <div class="onb-nav"><button class="btn" data-w="clock-done">بازگشت</button></div>`;
+    // o.clock: 0 and 1 the second and third clocks, 2 a city for the weather page
+    h = o.clock === 2
+      ? `<h1 class="heading onb-title">افزودن شهر</h1><p class="muted">آب‌وهوای کدام شهر هم در صفحهٔ آب‌وهوا باشد؟</p>${onbCities(info, -1)}`
+      : `<h1 class="heading onb-title">${o.clock ? 'ساعت سوم' : 'ساعت دوم'}</h1><p class="muted">ساعت کدام شهر کنار ساعت اصلی باشد؟</p>
+      ${onbCities(info, (s.clocks[o.clock] || 0) - 1, 'بدون این ساعت')}`;
+    h += `
+<div class="onb-nav"><button class="btn" data-w="clock-done">بازگشت</button></div>`;
   } else if (o.step === 3) {
     const city = i => info.cities[i][0];
     const slot = k => `<button class="row nav" data-w="clock" data-i="${k}"><span class="grow-label">${k ? 'ساعت سوم' : 'ساعت دوم'}</span>
       <span class="muted">${s.clocks[k] ? esc(city(s.clocks[k] - 1)) : 'انتخاب نشده'}</span>${icon('chevron_left')}</button>`;
-    h = `<h1 class="heading onb-title">ساعت‌ها</h1><p class="muted">یک ساعت اصلی و تا دو ساعت از شهرهای دیگر، کنار تقویم.</p>
+    h = `<h1 class="heading onb-title">ساعت‌ها و شهرها</h1><p class="muted">یک ساعت اصلی و تا دو ساعت از شهرهای دیگر، و آب‌وهوای شهرهایی که می‌خواهید.</p>
       <div class="card rows">${sw('show_clocks', 'نمایش ساعت‌ها', s.show_clocks)}
         <div class="row"><span class="grow-label">ساعت اصلی</span><span class="muted">${esc(city(s.city))}</span></div>
         ${s.show_clocks ? slot(0) + slot(1) : ''}
         <div class="row"><span>نمایش ساعت</span>${segmented('hour12', [[0, '۲۴ ساعته'], [1, '۱۲ ساعته']], s.hour12 ? 1 : 0)}</div></div>
-      <p class="caption">ساعت اصلی همان شهر شماست.</p>${nav()}`;
+      <p class="caption">ساعت اصلی همان شهر شماست.</p>
+      <h2 class="section">آب‌وهوای شهرهای دیگر</h2>
+      <div class="card pad mute-box">
+        ${(s.weather_cities || []).filter(c => c !== s.city).length ? `<div class="wall-chips">${(s.weather_cities || []).filter(c => c !== s.city).map(c =>
+          `<span class="wall-chip"><span dir="auto">${esc(city(c))}</span><button data-w="wx-remove" data-i="${c}" aria-label="حذف ${esc(city(c))}">${icon('dismiss')}</button></span>`).join('')}</div>` : ''}
+        <button class="btn" data-w="clock" data-i="2">${icon('add')}افزودن شهر</button></div>
+      <p class="caption">در صفحهٔ آب‌وهوا، کنار شهر شما.</p>${nav()}`;
   } else if (o.step === 4) {
     const m = s.mask, events = bit(m, 3);
     const group = (t, list) => `<h2 class="section">${t}</h2><div class="card rows">${list.join('')}</div>`;
     h = `<h1 class="heading onb-title">تقویم و رویدادها</h1><p class="muted">چه تاریخ‌ها و چه رویدادهایی دیده شوند.</p>
       ${group('نمایش تاریخ', [0, 1, 2].map(i => sw('bit' + i, OPTION_NAMES[i], bit(m, i))))}
       ${group('تعطیلات و آسمان', [sw('bit7', OPTION_NAMES[7], bit(m, 7)), sw('sky', OPTION_NAMES[13], !bit(m, 13))])}
-      ${group('رویدادها', [sw('bit3', OPTION_NAMES[3], events), ...[8, 4, 5, 6, 9, 10].map(i => sw('bit' + i, OPTION_NAMES[i], bit(m, i), events))])}
+      ${group('رویدادها', [sw('bit3', OPTION_NAMES[3], events), ...[8, 4, 5, 6, 9, 10].map(i => sw('bit' + i, OPTION_NAMES[i], bit(m, i), events)), sw('history', 'امروز در تاریخ، از ویکی‌پدیا', s.history !== false)])}
       ${mutedCard(s)}${nav()}`;
   } else if (o.step === 5) {
     const m = s.mask, picked = s.countdowns || [];
@@ -134,11 +144,13 @@ pages.welcome = async function (main) {
     else if (k === 'skip') finishWelcome();
     else if (k === 'city' && o.step === 3) {
       // a clock: -1 is «بدون این ساعت»
-      const c = [...s.clocks]; c[o.clock] = Number(b.dataset.i) + 1; o.query = ''; o.clock = -1;
-      saveSettings({ clocks: c });
+      const i = Number(b.dataset.i), slot = o.clock; o.query = ''; o.clock = -1;
+      if (slot === 2) saveSettings({ weather_cities: [...(s.weather_cities || []).filter(c => c !== i), i] });
+      else { const c = [...s.clocks]; c[slot] = i + 1; saveSettings({ clocks: c }); }
     }
     else if (k === 'city') { o.query = ''; saveSettings({ city: Number(b.dataset.i) }); }
     else if (k === 'clock') { o.clock = Number(b.dataset.i); o.query = ''; render(); }
+    else if (k === 'wx-remove') saveSettings({ weather_cities: (s.weather_cities || []).filter(c => c !== Number(b.dataset.i)) });
     else if (k === 'clock-done') { o.clock = -1; o.query = ''; render(); }
     else if (k === 'countdown') {
       const list = s.countdowns || [], id = b.dataset.i;

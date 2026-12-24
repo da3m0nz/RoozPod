@@ -339,3 +339,20 @@ pub fn soon(e: &Engine, mask: u32, count: usize) -> Vec<Found> {
     out.truncate(count);
     out
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn every_holiday_of_the_month_is_marked() {
+        let e = Engine::new();
+        let j = to_day(PERSIAN, Date { y: 1405, m: 10, d: 5 });
+        let m = month(&e, j, ALL_OPTIONS, true);
+        let marked: Vec<String> = m.cells.iter().flat_map(|c| c.chips.iter().filter(|x| x.role == 1).map(|x| x.text.clone())).collect();
+        assert!(marked.iter().any(|t| t.starts_with("ولادت حضرت امام علی")), "{marked:?}");
+        assert!(marked.iter().any(|t| t.starts_with("مبعث")), "{marked:?}");
+        // with the Shia events off, the holiday in that group still shows and is marked
+        let m = month(&e, j, ALL_OPTIONS & !(1 << 9), true);
+        assert!(m.cells.iter().any(|c| c.chips.iter().any(|x| x.role == 1 && x.text.starts_with("ولادت حضرت امام علی"))));
+    }
+}

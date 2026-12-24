@@ -290,7 +290,7 @@ const prefs = {
       + group('نام ماه‌ها', [sw('bit11', OPTION_NAMES[11], bit(m, 11)),
         `<div class="row"><span>ماه‌های میلادی</span>${segmented('english', [[0, 'ژوئیه، اوت'], [1, 'جولای، آگوست']], bit(m, 12) ? 1 : 0)}</div>`])
       + group('تعطیلات و آسمان', [sw('bit7', OPTION_NAMES[7], bit(m, 7)), sw('sky', OPTION_NAMES[13], !bit(m, 13))])
-      + group('رویدادها', [sw('bit3', OPTION_NAMES[3], events), ...[8, 4, 5, 6, 9, 10].map(i => sw('bit' + i, OPTION_NAMES[i], bit(m, i), events))])
+      + group('رویدادها', [sw('bit3', OPTION_NAMES[3], events), ...[8, 4, 5, 6, 9, 10].map(i => sw('bit' + i, OPTION_NAMES[i], bit(m, i), events)), sw('history', 'امروز در تاریخ، از ویکی‌پدیا', s.history !== false)])
       + mutedCard(s)
       + group('تقویم‌های شخصی', [navRow('pick-feeds', 'اتصال Google Calendar یا iCal', state.feedCount ? `${fa(state.feedCount)} تقویم` : 'هیچ'),
         sw('meeting_alert', 'اعلان ۱۰ دقیقه پیش از قرار', s.meeting_alert)]);
@@ -333,7 +333,7 @@ const prefs = {
     const status = ['', 'در حال بررسی…', `روزپاد به‌روز است (نسخهٔ ${fa(info.version)}).`, 'بررسی انجام نشد. اتصال اینترنت را بررسی کنید.',
       `در حال دریافت… ${fa(u.percent)}٪`, 'دریافت انجام نشد. دوباره امتحان کنید.', 'نصب‌کننده باز شد. مراحل آن را دنبال کنید.', `نسخهٔ ${v} منتشر شده است.`][u.state];
     return `<div class="card pad about"><div class="heading">روزپاد</div><div class="muted">نسخهٔ ${fa(info.version)}</div>
-      <p class="caption">تقویم فارسی برای ویندوز و مک. این نرم‌افزار آزاد است و تحت مجوز GPL نسخهٔ ۳ منتشر می‌شود.</p>
+      <p class="caption">تقویم فارسی برای ویندوز و مک.<br>این نرم‌افزار آزاد است و تحت مجوز GPL نسخهٔ ۳ منتشر می‌شود.</p>
       <p class="caption">© YoRHa Software ـ طراحی: Da3m0nZ</p></div>
       <h2 class="section">به‌روزرسانی</h2>
       <div class="card rows">${sw('update_check', 'بررسی خودکار نسخهٔ تازه', s.update_check)}
@@ -504,7 +504,7 @@ pages.settings = async function (main) {
     const on = e.target.checked;
     if (k === 'sync') { await invoke('set_sync', { on }); return; }
     if (k === 'autostart') { e.target.checked = await invoke('set_autostart', { on }); return; }
-    if (['hotkeys', 'close_outside', 'adhan', 'meeting_alert', 'show_clocks', 'weather', 'weather_alert', 'prayers', 'update_check', 'messages'].includes(k)) return saveSettings({ [k]: on });
+    if (['hotkeys', 'close_outside', 'adhan', 'meeting_alert', 'show_clocks', 'weather', 'weather_alert', 'prayers', 'update_check', 'messages', 'history'].includes(k)) { state.keepScroll = true; return saveSettings({ [k]: on }); }
     if (k.startsWith('widget')) { const w = [...(s.widgets || [false, false, false])]; w[Number(k.slice(6))] = on; return saveSettings({ widgets: w }); }
     if (k === 'sky') return saveSettings({ mask: on ? s.mask & ~(1 << 13) : s.mask | 1 << 13 });
     if (k.startsWith('bit')) { const i = Number(k.slice(3)); return saveSettings({ mask: on ? s.mask | 1 << i : s.mask & ~(1 << i) }); }

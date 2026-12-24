@@ -27,7 +27,7 @@ function monthGrid(m) {
     // under the grid: this month's holidays and reminders, in order
     const list = m.cells.flatMap(c => c.chips.filter(x => x.role).map(x => [c, x]));
     if (list.length) h += `<div class="month-list"><h2 class="section">تعطیلات و یادآورهای این ماه</h2><div class="card rows">${list.map(([c, x]) =>
-      `<button class="item month-item ${c.day === state.day ? 'on' : ''}" data-day="${c.day}"><b class="${x.role === 1 ? 'red' : 'accent'}">${c.number}</b><span class="text">${esc(x.text)}</span></button>`).join('')}</div></div>`;
+      `<button class="item month-item" data-day="${c.day}"><b class="${x.role === 1 ? 'red' : 'accent'}">${c.number}</b><span class="text">${esc(x.text)}</span></button>`).join('')}</div></div>`;
   }
   return h;
 }

@@ -9,6 +9,8 @@ use tauri::{AppHandle, Emitter, Manager};
 // ---------- this day in history ----------
 
 /// The last few days asked for, with their lines; and when each day was last asked for.
+/// The Gregorian months as Persian Wikipedia names its date pages.
+const WIKI_MONTHS: [&str; 12] = ["ژانویه", "فوریه", "مارس", "آوریل", "مه", "ژوئن", "ژوئیه", "اوت", "سپتامبر", "اکتبر", "نوامبر", "دسامبر"];
 static HISTORY: Mutex<Vec<(i32, Vec<String>)>> = Mutex::new(Vec::new());
 static ASKED: Mutex<Vec<(i32, Instant)>> = Mutex::new(Vec::new());
 
@@ -25,14 +27,20 @@ pub fn history(app: &AppHandle, day: i32) -> Vec<String> {
     }
     let app = app.clone();
     std::thread::spawn(move || {
+        // Iran's events are on the Persian date's page («۳_دی»), the world's on the Gregorian one («۲۴_دسامبر»)
         let d = roozpod_core::from_day(roozpod_core::PERSIAN, day);
-        let title = roozpod_core::persian_text(&format!("{}_{}", d.d, roozpod_core::MONTHS[roozpod_core::PERSIAN][(d.m as usize + 11) % 12]));
-        let body = crate::online::agent().get("https://fa.wikipedia.org/w/api.php")
-            .query("action", "parse").query("page", &title).query("prop", "wikitext").query("section", "1")
+        let g = roozpod_core::from_day(roozpod_core::GREGORIAN, day);
+        let iran = roozpod_core::persian_text(&format!("{}_{}", d.d, roozpod_core::MONTHS[roozpod_core::PERSIAN][(d.m as usize + 11) % 12]));
+        let world = roozpod_core::persian_text(&format!("{}_{}", g.d, WIKI_MONTHS[(g.m as usize + 11) % 12]));
+        let read = |title: &str| crate::online::agent().get("https://fa.wikipedia.org/w/api.php")
+            .query("action", "parse").query("page", title).query("prop", "wikitext").query("section", "1")
             .query("format", "json").query("formatversion", "2").query("utf8", "1")
-            .call().ok().and_then(|r| r.into_string().ok());
-        let Some(lines) = body.and_then(|b| serde_json::from_str::<serde_json::Value>(&b).ok())
-            .and_then(|v| v["parse"]["wikitext"].as_str().map(|w| parse_history(w, 3))) else { return };
+            .call().ok().and_then(|r| r.into_string().ok())
+            .and_then(|b| serde_json::from_str::<serde_json::Value>(&b).ok())
+            .and_then(|v| v["parse"]["wikitext"].as_str().map(|w| parse_history(w, 3))).unwrap_or_default();
+        let (a, b) = (read(&iran), read(&world));
+        // two of each when both came, otherwise up to three of the one that did
+        let lines: Vec<String> = if !a.is_empty() && !b.is_empty() { a.into_iter().take(2).chain(b.into_iter().take(2)).collect() } else { a.into_iter().chain(b).take(3).collect() };
         if lines.is_empty() { return; }
         let mut h = HISTORY.lock().unwrap();
         h.push((day, lines));
@@ -57,6 +65,11 @@ pub fn parse_history(wiki: &str, keep: usize) -> Vec<String> {
                 let inner = &r[..end];
                 o.push_str(inner.rsplit('|').next().unwrap_or(inner));
                 s = &r[end + 2..];
+            } else if s.starts_with("[http") {
+                // an outside link: its words if it has some, otherwise nothing
+                let end = s.find(']').unwrap_or(s.len());
+                if let Some((_, words)) = s[1..end].split_once(' ') { o.push_str(words); }
+                s = s.get(end + 1..).unwrap_or("");
             } else if let Some(r) = s.strip_prefix("{{") {
                 s = r.find("}}").map(|e| &r[e + 2..]).unwrap_or("");
             } else if s.starts_with("<ref") {
@@ -270,6 +283,8 @@ mod tests {
     fn history_lines() {
         let w = "== رویدادها ==\n* [[۱۳۰۰ (خورشیدی)|۱۳۰۰]] – ''رویداد'' [[الف|ب]] رخ داد.<ref name=\"a\">x</ref>\n* ۱۳۵۰ – دوم {{سخ}}<ref name=\"b\"/>&nbsp;خبر\n* اه\nمتن";
         assert_eq!(parse_history(w, 3), vec!["۱۳۵۰ – دوم خبر", "۱۳۰۰ – رویداد ب رخ داد."]);
+        let w = "* ۱۴۰۱ – خبر تازه [https://example.com/a-1]\n* ۱۳۶۵ – آغاز [https://example.com/b عملیات] کربلا";
+        assert_eq!(parse_history(w, 3), vec!["۱۳۶۵ – آغاز عملیات کربلا", "۱۴۰۱ – خبر تازه"]);
         assert!(newer("2.1.0", "2.0.0") && newer("v2.10.0", "2.9.9") && !newer("1.7.0", "2.0.0"));
         let tehran = bearing(35.6892, 51.389);
         assert!((tehran - 218.4).abs() < 0.5, "{tehran}");

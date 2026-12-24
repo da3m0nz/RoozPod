@@ -297,17 +297,23 @@ impl Engine {
         for c in 0..3 { if mask & (1 << c) != 0 { self.date_line(c, j, &mut out); } }
         let holiday = day_holiday(j);
         if holiday != 0 && mask & 128 != 0 { append(&mut out, if holiday == 2 { "● تعطیلی قمری پیش‌بینی‌شده\n" } else { "● تعطیل رسمی\n" }); }
-        if mask & 8 != 0 {
+        {
             for g in 0..6 {
-                if mask & (1 << GROUP_BITS[g]) == 0 { continue; }
+                // a group that is off (or all events off) still names the official holidays in it
+                let on = mask & 8 != 0 && mask & (1 << GROUP_BITS[g]) != 0;
+                let holidays_only = !on && mask & 128 != 0;
+                if !on && !holidays_only { continue; }
                 let mut heading = false;
                 let mut line = |out: &mut String, title: &str| {
                     if !heading { append(out, "# "); append(out, GROUP_NAMES[g]); append(out, "\n"); heading = true; }
                     append(out, "• "); append(out, title); append(out, "\n");
                 };
-                if g == 0 { for r in &self.reminders { if r.matches(j) { line(&mut out, &r.title); } } }
-                if g == 0 && j == self.personal_day { for p in self.private_titles.split('\n') { if !p.is_empty() { line(&mut out, p); } } }
-                for e in EVENTS.iter() { if e.group == g && matches(e, j) && !self.shadowed(e, j, mask) && (e.holiday != 0 || !self.is_muted(e.title)) { line(&mut out, e.title); } }
+                if g == 0 && on { for r in &self.reminders { if r.matches(j) { line(&mut out, &r.title); } } }
+                if g == 0 && on && j == self.personal_day { for p in self.private_titles.split('\n') { if !p.is_empty() { line(&mut out, p); } } }
+                for e in EVENTS.iter() {
+                    if e.group != g || !matches(e, j) || self.shadowed(e, j, mask) { continue; }
+                    if if on { e.holiday != 0 || !self.is_muted(e.title) } else { e.holiday != 0 } { line(&mut out, e.title); }
+                }
             }
         }
         for c in 0..FUN_KINDS {

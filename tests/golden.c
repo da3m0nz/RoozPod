@@ -11,7 +11,7 @@ int main(int argc,char **argv){
  r.day=to_day(PERSIAN,(Date){1405,9,10});r.repeat=0;strcpy(r.title,"تمدید بیمه");reminders[2]=r;
  reminders_loaded();
  static char out[RP_TEXT];
- unsigned masks[]={ALL_OPTIONS,ALL_OPTIONS|FUN_ALL,ALL_OPTIONS|DARI|NO_SKY,1|8|16|64|128};
+ unsigned masks[]={ALL_OPTIONS,ALL_OPTIONS|FUN_ALL,ALL_OPTIONS|DARI|NO_SKY,1|8|16|64};  /* holidays off: RoozPod 2 names a holiday even when its group is off */
  for(int j=from;j<=to;j+=step){
   for(int c=0;c<3;c++){Date d=from_day(c,j);printf("%d %d %d/%d/%d %d\n",j,c,d.y,d.m,d.d,to_day(c,d));}
   printf("hol %d\n",day_holiday(j));

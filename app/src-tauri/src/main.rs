@@ -86,7 +86,7 @@ fn day(app: AppHandle, state: tauri::State<State>, day: i32) -> views::Day {
         v.groups.insert(at, views::Group { title: "یادداشت‌ها".into(), items });
     }
     // this day in past years, from Wikipedia (when RoozPod may go online for the weather)
-    if online {
+    if online && state.settings.lock().unwrap().history {
         let engine = state.engine.lock().unwrap();
         let items: Vec<views::Item> = extras::history(&app, day).into_iter().filter(|t| !engine.is_muted(t)).map(|text| views::Item { text, phase: None }).collect();
         drop(engine);

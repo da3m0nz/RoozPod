@@ -212,10 +212,10 @@ select:hover { background-color: var(--control-hover); }
 .timepick { display: inline-flex; align-items: center; gap: 6px; }
 .timepick select { width: 70px; text-align: center; padding: 0 6px 0 24px; background-position: left 7px center; }
 .row .segment { flex: 1; display: flex; }
-/* rows stacked in one card: every segmented control takes the same width at the row's end, so the controls line up
-   and their buttons are the same size (the labels are short enough for what is left) */
-.card.rows > .row > .segment { flex: 0 0 64%; margin-inline-start: auto; }
-.card.rows > .row > .segment button { flex: 1 1 0; min-width: 0; }
+/* settings and the first start: the labels of rows stacked in one card take the same width, so the segmented
+   controls beside them line up and are the same size. Their words stay on one line. */
+:is(.prefs, .welcome) .card.rows > .row > span:first-child:not(.grow-label) { width: 6.5em; flex: none; white-space: nowrap; }
+.segment button { white-space: nowrap; }
 .row .segment button { flex: 1; padding: 0 6px; }
 .wide-btn { width: 100%; height: 40px; font-size: var(--body); }
 .feedback { min-height: 24px; margin: 8px 4px 0; font-size: var(--footnote); }
@@ -374,7 +374,7 @@ input.num { flex: 1; text-align: center; }
 .month-item:first-child { border-top: 0; }
 .month-item b { width: 26px; flex: none; text-align: center; }
 .month-item .text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.month-item:hover, .month-item.on { background: var(--hover-cell); }
+.month-item:hover { background: var(--hover-cell); }
 .full .day { justify-content: space-between; }
 .full .day .dots { display: flex; gap: 4px; justify-content: center; padding-bottom: 4px; }
 .full .day .dots i { width: 6px; height: 6px; border-radius: 50%; background: var(--faint); }
@@ -1173,3 +1173,5 @@ html[data-strong="1"] .lit::before, html[data-strong="1"] .lit::after { display:
 .mute-pill:hover { background: var(--hover-cell); }
 .onb-pills { display: flex; flex-wrap: wrap; gap: 6px; }
 .mute-pill.on { background: var(--accent); border-color: transparent; color: var(--on-accent, #fff); }
+.mute-box > .btn { align-self: flex-start; display: inline-flex; align-items: center; gap: 6px; }
+.mute-box > .btn .icon { width: 16px; height: 16px; }

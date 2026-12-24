@@ -91,6 +91,8 @@ pub struct Settings {
     pub installed: String,
     /// words to hide from events, releases and «امروز در تاریخ» (official holidays still show)
     pub muted: Vec<String>,
+    /// «امروز در تاریخ» from Wikipedia on the day card
+    pub history: bool,
     pub wall_res: u8,
     pub wall_fit: bool,
     pub wall_keep: u8,
@@ -99,7 +101,7 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Settings { mask: roozpod_core::ALL_OPTIONS, appearance: 0, theme: 0, hotkeys: true, close_outside: false, full_size: (crate::FULL_WIDTH, crate::FULL_HEIGHT), page: "month".into(), city: 0, clocks: [0, 0], show_clocks: true, prayer_city: 0, method: 0, hanafi: false, prayers: true, adhan: false, weather: true, weather_alert: true, countdowns: crate::views::DEFAULT_COUNTDOWNS.iter().map(|k| k.to_string()).collect(), rial: false, fahrenheit: false, meeting_alert: false, sync: false, sync_path: String::new(), widgets: [false; 3], widget_places: [None; 3], update_check: true, bar_extra: 0, onboarded: false, opacity: [1; 3], hover_delay: 1.0, weather_cities: Vec::new(), hour12: false, messages: true,
-            wall: false, wall_kinds: vec!["games".into()], wall_games: vec!["NieR: Automata".into()], wall_films: Vec::new(), wall_tone: 0, wall_every: 0, wall_date: true, wall_date_style: 0, wall_date_cal: 0, wall_date_pos: 0, wall_date_size: 0, wall_date_fx: 0, wall_date_color: 0, wall_date_hex: "#FFFFFF".into(), wall_date_grad: 0, installed: String::new(), muted: Vec::new(), wall_res: 0, wall_fit: true, wall_keep: 1 }
+            wall: false, wall_kinds: vec!["games".into()], wall_games: vec!["NieR: Automata".into()], wall_films: Vec::new(), wall_tone: 0, wall_every: 0, wall_date: true, wall_date_style: 0, wall_date_cal: 0, wall_date_pos: 0, wall_date_size: 0, wall_date_fx: 0, wall_date_color: 0, wall_date_hex: "#FFFFFF".into(), wall_date_grad: 0, installed: String::new(), muted: Vec::new(), history: true, wall_res: 0, wall_fit: true, wall_keep: 1 }
     }
 }
 
