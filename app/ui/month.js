@@ -62,11 +62,13 @@ function weatherBlock(w) {
   const stat = (ic, k, v, unit = '') => v ? `<div class="wx-stat"><span>${icon(ic)}${k}</span><b>${esc(v)}</b>${unit ? `<small>${unit}</small>` : ''}</div>` : '';
   let h = `<h3 class="wx-title">آب‌وهوا ـ ${esc(w.city)}</h3><div class="wx-card mood-${d.kind}">
     <div class="wx-hero"><div class="wx-main"><b class="wx-temp">${d.temp}</b>
-      <span class="wx-words">${esc(d.words)}${d.rain ? `، احتمال بارش ${esc(d.rain)}` : ''}</span></div>${weatherIcon(d.icon, 72)}</div>
+      <span class="wx-words">${d.normal ? `هوای معمول این روز${d.rain ? `، در ${esc(d.rain)} سال‌ها بارشی` : ''}` : `${esc(d.words)}${d.rain ? `، احتمال بارش ${esc(d.rain)}` : ''}`}</span></div>${weatherIcon(d.icon, 72)}</div>
     <div class="wx-range"><span>کمینه <b>${d.low}</b></span>${rangeBar(d, w.week)}<span>بیشینه <b>${d.high}</b></span></div>`;
   if (now && w.now) h += `<div class="wx-stats">${stat('temperature', 'احساس', w.now.feels)}${stat('drop', 'رطوبت', w.now.humidity)}${stat('weather_squalls', 'باد', w.now.wind, 'کیلومتر بر ساعت')}</div>`;
   if (now && w.hours.length) h += `<div class="wx-hours">${w.hours.map((x, i) => `<div><span>${i ? x.hour : 'اکنون'}</span>${weatherIcon(x.icon, 28)}<b>${x.temp}</b></div>`).join('')}</div>`;
   h += '</div>';
+  if (d.normal) h += `<p class="caption wx-note">پیش‌بینی این روز هنوز نیامده؛ این میانگین پنج سال گذشته است.</p>`;
+  else if (now && w.stale) h += `<p class="caption wx-note">${esc(w.stale)}</p>`;
   if (now && w.aqi) h += airCard(w.aqi, w.city);
   return h;
 }
@@ -79,7 +81,7 @@ function weatherRow(w) {
   const target = wide ? 'data-page="weather"' : 'data-open="weather"';
   return `<button class="wx-row" ${target} title="آب‌وهوای ${esc(w.city)} با جزئیات">
     ${weatherIcon(d.icon, 40)}<b class="wx-row-temp">${d.temp}</b>
-    <span class="wx-row-text"><b>${esc(d.words)}، ${esc(w.city)}</b><span><span class="deg">${d.high}</span> / <span class="deg">${d.low}</span>${d.rain ? `<span class="sep-bar">|</span>باران ${esc(d.rain)}` : ''}</span></span>
+    <span class="wx-row-text"><b>${esc(d.normal ? 'معمولاً در این روز' : d.words)}، ${esc(w.city)}</b><span><span class="deg">${d.high}</span> / <span class="deg">${d.low}</span>${d.rain && !d.normal ? `<span class="sep-bar">|</span>باران ${esc(d.rain)}` : ''}${now && w.stale ? `<span class="sep-bar">|</span>آفلاین` : ''}</span></span>
     ${a ? `<span class="aqi-pill lvl${a.level}" title="کیفیت هوا: ${esc(a.words)}"><i></i>هوا ${esc(a.value)}</span>` : ''}</button>`;
 }
 

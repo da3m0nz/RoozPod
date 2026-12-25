@@ -91,5 +91,5 @@ function detail(w) {
           <span class="p">${x.rain && parseInt(latin(x.rain)) >= 20 ? esc(x.rain) : ''}</span>
           <span class="t"><span class="lo">${x.low}</span>${rangeBar(x, w.week)}<b>${x.high}</b></span></div>`).join('')}</div>` : ''}
     </div>
-    <p class="caption wx-credit">داده‌ها: Open-Meteo${w.aqi?.source?.includes('WAQI') ? ' و WAQI' : ''} · به‌روز شده ${updated}</p></div>`;
+    <p class="caption wx-credit">داده‌ها: Open-Meteo${w.aqi?.source?.includes('WAQI') ? ' و WAQI' : ''} · ${w.stale ? esc(w.stale) : `به‌روز شده ${updated}`}</p></div>`;
 }

@@ -805,6 +805,7 @@ fn main() {
             app.manage(State { settings: Mutex::new(settings), engine: Mutex::new(engine), data: Mutex::new(data), fun: Mutex::new(Default::default()), weather: Mutex::new(Default::default()), others: Mutex::new(Default::default()), tray_rect: Mutex::new(None), menu_at: Mutex::new(None), hover: Mutex::new((false, 0)), closed_outside: Mutex::new(None) });
             if migrated { reminders::save(&handle); }
             online::load_fun_cache(&handle);
+            weather::load_cache(&handle);
             online::maybe_fetch_fun(&handle, false);
             weather::maybe_fetch(&handle);
             build_tray(&handle)?;

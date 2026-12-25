@@ -3,14 +3,18 @@
 //! or from Open-Meteo, and prayer times. Only the city's coordinates are sent.
 use crate::State;
 use roozpod_core::{geo, persian_text, CITIES};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::time::{Duration, SystemTime};
 use tauri::{AppHandle, Emitter, Manager};
 
 const WAQI_TOKEN: &str = match option_env!("WAQI_TOKEN") { Some(t) => t, None => "" };
 
-#[derive(Clone, Default)]
+/// The forecast, kept on disk (`weather.json`) so it still shows when the internet is down: the
+/// 16 days Open-Meteo gives, hour by hour, five days of air, and for the three months after that
+/// the usual weather of each day (the average of the last five years).
+#[derive(Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Weather {
     pub ok: bool,
     pub city: usize,
@@ -23,17 +27,91 @@ pub struct Weather {
     feels: f64,
     humidity: i32,
     wind: f64,                           // km/h
-    hours: Vec<(i32, f64, i32, bool)>,   // hour of day, temperature, code, daytime
+    /// Every hour of the 16 days: its start (Unix time), temperature, code and whether it is day.
+    hours: Vec<(i64, f64, i32, bool)>,
+    /// The city's offset from UTC in seconds, for the hours' labels.
+    offset: i64,
     aqi: Option<i32>,
     aqi_waqi: bool,                      // from a WAQI station (else Open-Meteo's model)
     aqi_at: Option<SystemTime>,
+    /// Open-Meteo's air forecast, hour by hour (Unix time, index), for when no fresh value came.
+    air_hours: Vec<(i64, i32)>,
+    /// The usual high, low and share of wet days (%) from `normals_first`, for `normals_city`.
+    normals: Vec<(f64, f64, i32)>,
+    normals_first: i32,
+    normals_city: usize,
+    normals_at: Option<SystemTime>,
     at: Option<SystemTime>,
-    tried: Option<SystemTime>,
-    air_tried: Option<SystemTime>,
-    waqi_resting: Option<SystemTime>,
-    busy: bool,
+    #[serde(skip)] tried: Option<SystemTime>,
+    #[serde(skip)] air_tried: Option<SystemTime>,
+    #[serde(skip)] normals_tried: Option<SystemTime>,
+    #[serde(skip)] waqi_resting: Option<SystemTime>,
+    #[serde(skip)] busy: bool,
     alerted: i32,
 }
+
+fn unix_now() -> i64 { SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0) }
+
+/// "2026-12-25T14:00" (or "2026-12-25") at `offset` seconds from UTC, as a Unix time.
+fn unix_of(t: &str, offset: i64) -> Option<i64> {
+    let n = |a: usize, b: usize| t.get(a..b)?.parse::<u32>().ok();
+    let d = chrono::NaiveDate::from_ymd_opt(n(0, 4)? as i32, n(5, 7)?, n(8, 10)?)?;
+    let h = if t.len() >= 13 { n(11, 13)? } else { 0 };
+    Some(d.and_hms_opt(h, 0, 0)?.and_utc().timestamp() - offset)
+}
+
+/// "2026-12-25" as the engine's day number.
+fn day_of(t: &str) -> Option<i32> {
+    let n = |a: usize, b: usize| t.get(a..b)?.parse::<i32>().ok();
+    Some(roozpod_core::to_day(roozpod_core::GREGORIAN, roozpod_core::Date { y: n(0, 4)?, m: n(5, 7)?, d: n(8, 10)? }))
+}
+
+impl Weather {
+    /// The weather now: the measured values while the forecast is fresh, else the forecast's
+    /// value for this hour (offline). None when the forecast has run out.
+    fn current(&self) -> Option<(f64, i32, bool, bool)> {
+        if !older(self.at, 90 * 60) { return Some((self.temp, self.code, self.is_day, true)); }
+        let now = unix_now();
+        self.hours.iter().find(|h| h.0 <= now && now < h.0 + 3600).map(|&(_, t, c, d)| (t, c, d, false))
+    }
+    /// The next hours from this one.
+    fn coming(&self) -> impl Iterator<Item = &(i64, f64, i32, bool)> {
+        let now = unix_now();
+        self.hours.iter().filter(move |h| h.0 + 3600 > now).take(24)
+    }
+    /// The air index now: a fresh measured value, else the forecast's for this hour.
+    fn air(&self) -> Option<(i32, bool)> {
+        if let Some(a) = self.aqi.filter(|_| !older(self.aqi_at, 3 * 3600)) { return Some((a, self.aqi_waqi)); }
+        let now = unix_now();
+        self.air_hours.iter().find(|h| h.0 <= now && now < h.0 + 3600).map(|h| (h.1, false))
+    }
+    /// How old the forecast is, in words, once it is more than two hours old (no internet).
+    fn stale(&self) -> Option<String> {
+        let mins = self.at?.elapsed().ok()?.as_secs() / 60;
+        if mins < 120 { return None; }
+        let ago = if mins < 24 * 60 { format!("{} ساعت پیش", mins / 60) } else { format!("{} روز پیش", mins / (24 * 60)) };
+        Some(persian_text(&format!("آفلاین · آخرین به‌روزرسانی {ago}")))
+    }
+}
+
+/// Where the forecast is kept between runs.
+fn cache_path(app: &AppHandle) -> Option<std::path::PathBuf> { app.path().app_local_data_dir().ok().map(|d| d.join("weather.json")) }
+
+/// Reads the forecast kept from the last run, so the weather shows at once and without internet.
+pub fn load_cache(app: &AppHandle) {
+    let Some(w) = cache_path(app).and_then(|p| std::fs::read(p).ok()).and_then(|b| serde_json::from_slice::<Weather>(&b).ok()) else { return };
+    if w.ok { *app.state::<State>().weather.lock().unwrap() = w; }
+}
+fn save_cache(app: &AppHandle) {
+    let Some(p) = cache_path(app) else { return };
+    let bytes = serde_json::to_vec(&*app.state::<State>().weather.lock().unwrap()).unwrap_or_default();
+    if let Some(d) = p.parent() { let _ = std::fs::create_dir_all(d); }
+    let tmp = p.with_extension("tmp");
+    if std::fs::write(&tmp, bytes).is_ok() { let _ = std::fs::rename(tmp, p); }
+}
+/// The size of the forecast kept on disk, in bytes.
+pub fn cache_size(app: &AppHandle) -> u64 { cache_path(app).and_then(|p| std::fs::metadata(p).ok()).map_or(0, |m| m.len()) }
+
 
 fn older(t: Option<SystemTime>, secs: u64) -> bool { t.and_then(|t| t.elapsed().ok()).map_or(true, |d| d > Duration::from_secs(secs)) }
 
@@ -115,13 +193,13 @@ fn parse_forecast(v: &Value, w: &mut Weather) -> bool {
     w.wind = cur["wind_speed_10m"].as_f64().unwrap_or(-1.0);
     w.rain = (0..n).map(|i| num(&daily["precipitation_probability_max"], i).map_or(-1, |p| p.round() as i32)).collect();
     w.days = (0..n).map(|i| (num(hi, i).unwrap_or(-999.0), num(lo, i).unwrap_or(-999.0), num(codes, i).map_or(-1, |c| c as i32))).collect();
+    w.offset = v["utc_offset_seconds"].as_i64().unwrap_or(0);
+    if let Some(d) = daily["time"].get(0).and_then(Value::as_str).and_then(day_of) { w.first_day = d; }
     let h = &v["hourly"];
     let times = h["time"].as_array().cloned().unwrap_or_default();
     w.hours = times.iter().enumerate().filter_map(|(i, t)| {
-        let t = t.as_str()?;
-        let hour: i32 = t.get(11..13)?.parse().ok()?;
-        Some((hour, num(&h["temperature_2m"], i)?, num(&h["weather_code"], i)? as i32, num(&h["is_day"], i).unwrap_or(1.0) == 1.0))
-    }).take(24).collect();
+        Some((unix_of(t.as_str()?, w.offset)?, num(&h["temperature_2m"], i)?, num(&h["weather_code"], i)? as i32, num(&h["is_day"], i).unwrap_or(1.0) == 1.0))
+    }).collect();
     true
 }
 
@@ -151,15 +229,17 @@ pub fn maybe_fetch(app: &AppHandle) {
     let st = app.state::<State>();
     let s = st.settings.lock().unwrap().clone();
     if !s.weather { return; }
-    let (forecast, air, waqi) = {
+    let (forecast, air, waqi, normals) = {
         let mut w = st.weather.lock().unwrap();
         if w.busy { return; }
         let forecast = older(w.tried, 600) && (!w.ok || w.city != s.city || older(w.at, 1800));
         let air = !forecast && w.ok && older(w.air_tried, 600) && older(w.aqi_at, 1800);
-        if !forecast && !air { return; }
+        let normals = w.ok && older(w.normals_tried, 3600) && (w.normals_city != s.city || w.normals.is_empty() || older(w.normals_at, 15 * 24 * 3600));
+        if !forecast && !air && !normals { return; }
         w.busy = true;
-        if forecast { w.tried = Some(SystemTime::now()); } else { w.air_tried = Some(SystemTime::now()); }
-        (forecast, air, !WAQI_TOKEN.is_empty() && older(w.waqi_resting, 0))
+        if normals { w.normals_tried = Some(SystemTime::now()); }
+        if forecast { w.tried = Some(SystemTime::now()); } else if air { w.air_tried = Some(SystemTime::now()); }
+        (forecast, air, !WAQI_TOKEN.is_empty() && older(w.waqi_resting, 0), normals)
     };
     let app = app.clone();
     std::thread::spawn(move || {
@@ -183,7 +263,14 @@ pub fn maybe_fetch(app: &AppHandle) {
                 None => {}
             }
         }
+        if normals {
+            if let Some((first, rows)) = fetch_normals(s.city) {
+                let mut w = st.weather.lock().unwrap();
+                w.normals = rows; w.normals_first = first; w.normals_city = s.city; w.normals_at = Some(SystemTime::now());
+            }
+        }
         st.weather.lock().unwrap().busy = false;
+        save_cache(&app);
         let _ = app.emit("weather", ());
         alert(&app);
     });
@@ -193,10 +280,56 @@ pub fn maybe_fetch(app: &AppHandle) {
 fn fetch_forecast(city: usize, n: &mut Weather) -> bool {
     let c = &CITIES[city];
     let url = format!("https://api.open-meteo.com/v1/forecast?latitude={:.2}&longitude={:.2}&current=temperature_2m,weather_code,is_day,apparent_temperature,relative_humidity_2m,wind_speed_10m\
-        &daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&hourly=temperature_2m,weather_code,is_day&forecast_hours=24&timezone=auto&forecast_days=16", c.lat, c.lon);
+        &daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&hourly=temperature_2m,weather_code,is_day&timezone=auto&forecast_days=16", c.lat, c.lon);
+    n.first_day = roozpod_core::today();
     if !get(&url).is_some_and(|v| parse_forecast(&v, n)) { return false; }
-    n.ok = true; n.city = city; n.first_day = roozpod_core::today(); n.at = Some(SystemTime::now());
+    n.ok = true; n.city = city; n.at = Some(SystemTime::now());
+    // the air for the next five days, for when no fresh value can come
+    let air = format!("https://air-quality-api.open-meteo.com/v1/air-quality?latitude={:.2}&longitude={:.2}&hourly=us_aqi&forecast_days=5&timezone=GMT", c.lat, c.lon);
+    if let Some(v) = get(&air) { n.air_hours = parse_air_hours(&v); }
     true
+}
+
+fn parse_air_hours(v: &Value) -> Vec<(i64, i32)> {
+    let h = &v["hourly"];
+    let times = h["time"].as_array().cloned().unwrap_or_default();
+    times.iter().enumerate().filter_map(|(i, t)| Some((unix_of(t.as_str()?, 0)?, h["us_aqi"].get(i)?.as_f64().filter(|a| *a >= 0.0)?.round() as i32))).collect()
+}
+
+/// How many days of usual weather are kept after today.
+const NORMAL_DAYS: i32 = 120;
+
+/// The usual weather of each of the next months' days at a city: the average high and low of
+/// that date over the last five years, and how often it rained or snowed then (Open-Meteo's
+/// archive). Returns (first day, rows).
+fn fetch_normals(city: usize) -> Option<(i32, Vec<(f64, f64, i32)>)> {
+    let c = &CITIES[city];
+    let today = roozpod_core::today();
+    let g = |j: i32| roozpod_core::from_day(roozpod_core::GREGORIAN, j);
+    let (a, b) = (g(today - 5 * 365 - 2), g(today - 7));
+    let url = format!("https://archive-api.open-meteo.com/v1/archive?latitude={:.2}&longitude={:.2}&start_date={:04}-{:02}-{:02}&end_date={:04}-{:02}-{:02}\
+        &daily=temperature_2m_max,temperature_2m_min,precipitation_sum&timezone=auto", c.lat, c.lon, a.y, a.m, a.d, b.y, b.m, b.d);
+    let v = get(&url)?;
+    let d = &v["daily"];
+    let times = d["time"].as_array()?;
+    // (sum of highs, sum of lows, wet days, days) for each month and day
+    let mut by: std::collections::HashMap<(i32, i32), (f64, f64, i32, i32)> = Default::default();
+    for (i, t) in times.iter().enumerate() {
+        let Some(t) = t.as_str() else { continue };
+        let (Some(m), Some(dd)) = (t.get(5..7).and_then(|x| x.parse::<i32>().ok()), t.get(8..10).and_then(|x| x.parse::<i32>().ok())) else { continue };
+        let (Some(hi), Some(lo)) = (d["temperature_2m_max"].get(i).and_then(Value::as_f64), d["temperature_2m_min"].get(i).and_then(Value::as_f64)) else { continue };
+        let wet = d["precipitation_sum"].get(i).and_then(Value::as_f64).is_some_and(|p| p >= 1.0);
+        let key = if (m, dd) == (2, 29) { (2, 28) } else { (m, dd) };
+        let e = by.entry(key).or_default();
+        e.0 += hi; e.1 += lo; e.2 += wet as i32; e.3 += 1;
+    }
+    if by.is_empty() { return None; }
+    let rows = (today..today + NORMAL_DAYS).map(|j| {
+        let x = g(j);
+        let key = if (x.m, x.d) == (2, 29) { (2, 28) } else { (x.m, x.d) };
+        by.get(&key).filter(|e| e.3 > 0).map_or((-999.0, -999.0, -1), |e| (e.0 / e.3 as f64, e.1 / e.3 as f64, (e.2 * 100 / e.3)))
+    }).collect();
+    Some((today, rows))
 }
 
 /// The air quality index at a city: the nearest WAQI station, or Open-Meteo's model.
@@ -301,7 +434,9 @@ pub fn adhan_tick(app: &AppHandle) {
 #[derive(Serialize)]
 pub struct DayWeather { temp: String, words: String, icon: String, high: String, low: String,
     /// The day's range in degrees (as shown), for the bars between the week's lowest and highest.
-    hi: f64, lo: f64, rain: Option<String>, kind: &'static str }
+    hi: f64, lo: f64, rain: Option<String>, kind: &'static str,
+    /// Not a forecast but the usual weather of this date (the last five years' average).
+    normal: bool }
 #[derive(Serialize)]
 pub struct Now { feels: String, humidity: Option<String>, wind: Option<String> }
 #[derive(Serialize)]
@@ -311,7 +446,9 @@ pub struct Hour { hour: String, temp: String, icon: String }
 #[derive(Serialize)]
 pub struct WeatherView { city: String, today: Option<DayWeather>, day: Option<DayWeather>, now: Option<Now>, hours: Vec<Hour>, day_hours: Vec<Hour>, aqi: Option<Air>, week: Vec<(i32, DayWeather)>,
     /// Minutes since the forecast came.
-    updated: u64 }
+    updated: u64,
+    /// «آفلاین · آخرین به‌روزرسانی ۳ روز پیش» when it could not be renewed for a while.
+    stale: Option<String> }
 
 /// The sky's mood for a card's colours: clear, cloud, rain, snow, storm, fog; and night.
 fn mood(code: i32, day: bool) -> &'static str {
@@ -322,11 +459,21 @@ fn mood(code: i32, day: bool) -> &'static str {
 fn shown(t: f64) -> f64 { if FAHRENHEIT.load(std::sync::atomic::Ordering::Relaxed) { t * 9.0 / 5.0 + 32.0 } else { t } }
 
 fn day_weather(w: &Weather, j: i32, now: bool) -> Option<DayWeather> {
-    let &(hi, lo, code) = w.days.get(usize::try_from(j - w.first_day).ok()?)?;
-    if hi < -900.0 || code < 0 { return None; }
-    let (t, c, d) = if now { (w.temp, w.code, w.is_day) } else { (hi, code, true) };
+    let Some(&(hi, lo, code)) = usize::try_from(j - w.first_day).ok().and_then(|i| w.days.get(i)).filter(|d| d.0 > -900.0 && d.2 >= 0) else { return normal_weather(w, j) };
+    let cur = if now { w.current() } else { None };
+    let (t, c, d) = cur.map_or((hi, code, true), |(t, c, d, _)| (t, c, d));
     let rain = w.rain.get(usize::try_from(j - w.first_day).ok()?).copied().filter(|&p| p >= 0).map(|p| persian_text(&format!("{p}٪")));
-    Some(DayWeather { temp: degrees(t), words: words(c).into(), icon: icon(c, d).into(), high: degrees(hi), low: degrees(lo), hi: shown(hi).round(), lo: shown(lo).round(), rain, kind: mood(c, d) })
+    Some(DayWeather { temp: degrees(t), words: words(c).into(), icon: icon(c, d).into(), high: degrees(hi), low: degrees(lo), hi: shown(hi).round(), lo: shown(lo).round(), rain, kind: mood(c, d), normal: false })
+}
+
+/// A day past the forecast: its usual weather, said plainly as such.
+fn normal_weather(w: &Weather, j: i32) -> Option<DayWeather> {
+    if w.normals_city != w.city { return None; }
+    let &(hi, lo, wet) = w.normals.get(usize::try_from(j - w.normals_first).ok()?)?;
+    if hi < -900.0 { return None; }
+    let code = match wet { 45.. => 61, 25..=44 => 2, _ => 0 };
+    Some(DayWeather { temp: degrees(hi), words: "هوای معمول این روز".into(), icon: icon(code, true).into(), high: degrees(hi), low: degrees(lo),
+        hi: shown(hi).round(), lo: shown(lo).round(), rain: (wet >= 0).then(|| persian_text(&format!("{wet}٪"))), kind: mood(code, true), normal: true })
 }
 
 /// A day's weather for the macOS widgets: the temperature, its words, the weather code and
@@ -337,7 +484,7 @@ pub fn widget_weather(state: &State, j: i32) -> Option<(String, String, i32, boo
     if !s.weather || !w.ok || w.city != s.city { return None; }
     let now = j == roozpod_core::today();
     let d = day_weather(&w, j, now)?;
-    let (code, day) = if now { (w.code, w.is_day) } else { (w.days.get(usize::try_from(j - w.first_day).ok()?)?.2, true) };
+    let (code, day) = match (now, w.current()) { (true, Some((_, c, d, _))) => (c, d), _ => (w.days.get(usize::try_from(j - w.first_day).ok()?)?.2, true) };
     Some((d.temp, d.words, code, day))
 }
 
@@ -363,7 +510,7 @@ pub fn sky(state: tauri::State<State>) -> Sky {
     let (sun, hour) = roozpod_core::geo::sun_position(now, c.lat, c.lon);
     let moon = roozpod_core::sky::elongation(now);
     let w = state.weather.lock().unwrap();
-    let code = if s.weather && w.ok && w.city == s.city { w.code } else { 1 };
+    let code = if s.weather && w.ok && w.city == s.city { w.current().map_or(1, |c| c.1) } else { 1 };
     let heavy = matches!(code, 65 | 67 | 75 | 82 | 86 | 96 | 99);
     let (cover, rain, snow, storm, fog) = match kind(code) {
         0 => (if code == 0 { 0.06 } else { 0.22 }, 0.0, 0.0, 0.0, 0.0),
@@ -394,29 +541,31 @@ pub fn weather_city(app: AppHandle, state: tauri::State<State>, city: usize) -> 
 
 fn view(w: &Weather, day: i32) -> WeatherView {
     let today = roozpod_core::today();
-    let hour = |&(h, t, c, d): &(i32, f64, i32, bool)| Hour { hour: persian_text(&roozpod_core::hour_only(h as i64)), temp: degrees(t), icon: icon(c, d).into() };
+    let hour = |&(at, t, c, d): &(i64, f64, i32, bool)| Hour { hour: persian_text(&roozpod_core::hour_only(((at + w.offset).rem_euclid(86400) / 3600) as i64)), temp: degrees(t), icon: icon(c, d).into() };
+    let fresh = w.current().is_some_and(|c| c.3);
     WeatherView {
         city: CITIES[w.city].fa.into(),
         today: day_weather(w, today, true),
         day: day_weather(w, day, day == today),
-        now: Some(Now {
+        now: fresh.then(|| Now {
             feels: degrees(w.feels),
             humidity: (w.humidity >= 0).then(|| persian_text(&format!("{}٪", w.humidity))),
             wind: (w.wind >= 0.0).then(|| persian_text(&(w.wind.round() as i32).to_string())),
         }),
-        hours: w.hours.iter().step_by(3).take(6).map(hour).collect(),
-        day_hours: w.hours.iter().step_by(2).take(12).map(hour).collect(),
-        aqi: w.aqi.filter(|_| !older(w.aqi_at, 3 * 3600)).map(|a| {
+        hours: w.coming().step_by(3).take(6).map(hour).collect(),
+        day_hours: w.coming().step_by(2).take(12).map(hour).collect(),
+        aqi: w.air().map(|(a, waqi)| {
             let level = aqi_level(a);
             // where the value sits on the gauge: each of the six bands takes a sixth of it
             let bands = [(0, 50), (51, 100), (101, 150), (151, 200), (201, 300), (301, 500)];
             let (lo, hi) = bands[level];
             let at = (level as f64 + ((a.min(500) - lo) as f64 / (hi - lo) as f64).clamp(0.0, 1.0)) / 6.0;
             Air { value: persian_text(&a.to_string()), words: aqi_words(a).into(), color: aqi_color(a).into(), level, advice: aqi_advice(a).into(),
-                source: if w.aqi_waqi { "نزدیک‌ترین ایستگاه سنجش (WAQI)".into() } else { "مدل Open-Meteo (CAMS)".into() }, at }
+                source: if waqi { "نزدیک‌ترین ایستگاه سنجش (WAQI)".into() } else { "مدل Open-Meteo (CAMS)".into() }, at }
         }),
         week: (today..today + 7).filter_map(|j| day_weather(w, j, false).map(|d| (j, d))).collect(),
         updated: w.at.and_then(|t| t.elapsed().ok()).map(|d| d.as_secs() / 60).unwrap_or(0),
+        stale: w.stale(),
     }
 }
 #[derive(Serialize)]
@@ -480,7 +629,9 @@ mod tests {
         assert_eq!(w.code, 61);
         assert!(!w.is_day);
         assert_eq!(w.days[1], (6.0, -1.5, 71));
-        assert_eq!(w.hours[1], (20, 11.0, 3, false));
+        assert_eq!(w.hours[1], (unix_of("2026-12-15T20:00", 0).unwrap(), 11.0, 3, false));
+        assert_eq!(w.hours[1].0 - w.hours[0].0, 3600);
+        assert_eq!(w.first_day, day_of("2026-12-15").unwrap());
         assert_eq!(degrees(-1.5), "\u{2066}−۲°\u{2069}");   // kept left to right inside Persian text
         assert_eq!(icon(61, false), "rain");
         let waqi: Value = serde_json::from_str(r#"{"status":"ok","data":{"aqi":157}}"#).unwrap();
@@ -489,5 +640,9 @@ mod tests {
         assert_eq!(parse_air(&silent), None);
         let om: Value = serde_json::from_str(r#"{"current":{"us_aqi":null,"pm2_5":35.4,"pm10":20}}"#).unwrap();
         assert_eq!(parse_air(&om), Some(100));
+        // kept on disk and read back the same
+        let back: Weather = serde_json::from_slice(&serde_json::to_vec(&w).unwrap()).unwrap();
+        assert_eq!(back.days, w.days);
+        assert_eq!(back.hours, w.hours);
     }
 }

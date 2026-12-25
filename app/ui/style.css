@@ -909,6 +909,7 @@ html[data-dark="1"] .wx-hero-card { filter: brightness(.86) saturate(1.05); }
 .wx-two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; align-items: start; }
 .wx-two .aqi-card { margin-top: 0; }
 .wx-credit { margin: 0 4px; }
+.wx-note { margin: 6px 4px 0; color: var(--muted); }
 .empty-card { padding: 18px; display: grid; gap: 10px; justify-items: start; }
 .empty-card p { margin: 0; }
 .wx-cities { display: grid; gap: 6px; position: sticky; top: 0; }
