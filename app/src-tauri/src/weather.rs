@@ -461,7 +461,9 @@ pub struct DayWeather { temp: String, words: String, icon: String, high: String,
 #[derive(Serialize)]
 pub struct Now { feels: String, humidity: Option<String>, wind: Option<String> }
 #[derive(Serialize)]
-pub struct Air { value: String, words: String, color: String, level: usize, advice: String, source: String, at: f64 }
+pub struct Air { value: String, words: String, color: String, level: usize, advice: String, source: String, at: f64,
+    /// The next 24 hours of Open-Meteo's air forecast: the local hour and the index.
+    hours: Vec<(String, i32)> }
 #[derive(Serialize)]
 pub struct Hour { hour: String, temp: String, icon: String }
 #[derive(Serialize)]
@@ -588,7 +590,9 @@ fn view(w: &Weather, day: i32) -> WeatherView {
             let (lo, hi) = bands[level];
             let at = (level as f64 + ((a.min(500) - lo) as f64 / (hi - lo) as f64).clamp(0.0, 1.0)) / 6.0;
             Air { value: persian_text(&a.to_string()), words: aqi_words(a).into(), color: aqi_color(a).into(), level, advice: aqi_advice(a).into(),
-                source: if waqi { "نزدیک‌ترین ایستگاه سنجش (WAQI)".into() } else { "مدل Open-Meteo (CAMS)".into() }, at }
+                source: if waqi { "نزدیک‌ترین ایستگاه سنجش (WAQI)".into() } else { "مدل Open-Meteo (CAMS)".into() }, at,
+                hours: { let now = unix_now(); w.air_hours.iter().filter(|h| h.0 + 3600 > now).take(24)
+                    .map(|&(t, a)| (persian_text(&roozpod_core::hour_only(((t + w.offset).rem_euclid(86400) / 3600) as i64)), a)).collect() } }
         }),
         week: (today..today + 7).filter_map(|j| day_weather(w, j, false).map(|d| (j, d))).collect(),
         updated: w.at.and_then(|t| t.elapsed().ok()).map(|d| d.as_secs() / 60).unwrap_or(0),

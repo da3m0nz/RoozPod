@@ -85,22 +85,43 @@ function weatherRow(w) {
     ${a ? `<span class="aqi-pill lvl${a.level}" title="کیفیت هوا: ${esc(a.words)}"><i></i>هوا ${esc(a.value)}</span>` : ''}</button>`;
 }
 
-const AQI_BANDS = ['پاک', 'قابل قبول', 'ناسالم برای حساس‌ها', 'ناسالم', 'بسیار ناسالم', 'خطرناک'];
-/** The air quality, after هواشهر: the card takes the colour of the band, a half-circle gauge holds
- *  the index, then a sentence, what to do, the six bands and where the number comes from. */
+const AQI_BANDS = ['پاک', 'قابل قبول', 'حساس‌ها', 'ناسالم', 'بسیار ناسالم', 'خطرناک'];
+const AQI_COLORS = ['#3fb950', '#d6a01d', '#f0883e', '#e5534b', '#a371f7', '#8b1a3a'];
+/** The air quality, short and in lines: the index and its band on one line, a continuous bar of the
+ *  six bands with a marker, what to do, and the next 24 hours as a curve (right to left, now first). */
 function airCard(a, city) {
-  // right to left, as the bands below: clean air on the right
-  const t = Math.PI * a.at, x = (60 + 48 * Math.cos(t)).toFixed(1), y = (58 - 48 * Math.sin(t)).toFixed(1);
-  return `<div class="aqi-card lvl${a.level}" role="group" aria-label="کیفیت هوا: ${esc(a.value)}، ${esc(a.words)}">
-    <div class="aqi-top">
-      <svg class="aqi-gauge" viewBox="0 0 120 66" aria-hidden="true">
-        <path d="M108 58A48 48 0 0 0 12 58" class="track" pathLength="100"/>
-        <path d="M108 58A48 48 0 0 0 12 58" class="fill" pathLength="100" stroke-dasharray="${(a.at * 100).toFixed(1)} 100"/>
-        <circle cx="${x}" cy="${y}" r="5.5" class="knob"/>
-        <text x="60" y="50" class="v">${esc(a.value)}</text><text x="60" y="63" class="u">AQI</text></svg>
-      <div class="aqi-text"><b>هوای ${esc(city)} ${esc(a.words)} است</b><p>${esc(a.advice)}</p></div></div>
-    <div class="aqi-scale">${AQI_BANDS.map((n, i) => `<div class="${i === a.level ? 'on' : ''}"><i class="b${i}"></i><span>${n}</span></div>`).join('')}</div>
-    <div class="aqi-src">منبع: ${esc(a.source)}</div></div>`;
+  return `<div class="aqi-card lvl${a.level}" role="group" aria-label="کیفیت هوای ${esc(city)}: ${esc(a.value)}، ${esc(a.words)}">
+    <div class="aqi-head"><b class="aqi-n">${esc(a.value)}</b><span class="aqi-w">${esc(a.words)}</span><span class="caption aqi-city">هوای ${esc(city)}</span></div>
+    <div class="aqi-bar" aria-hidden="true"><span class="aqi-mark" style="right:${(a.at * 100).toFixed(1)}%"></span></div>
+    <div class="aqi-labels caption" aria-hidden="true">${AQI_BANDS.map((n, i) => `<span class="${i === a.level ? 'on' : ''}">${n}</span>`).join('')}</div>
+    <p class="aqi-advice">${esc(a.advice)}</p>
+    ${airCurve(a.hours || [])}
+    <div class="caption aqi-src">منبع: ${esc(a.source)}</div></div>`;
+}
+
+/** The next hours' index as a line over a soft fill, coloured by band where it passes. */
+function airCurve(hours) {
+  if (hours.length < 6) return '';
+  const W = 480, H = 64, v = hours.map(h => h[1]);
+  const lo = Math.max(0, Math.min(...v) - 10), hi = Math.max(...v) + 10, span = Math.max(20, hi - lo);
+  const x = i => W - i * W / (v.length - 1), y = a => H - 4 - (a - lo) / span * (H - 10);
+  const pts = v.map((a, i) => `${x(i).toFixed(1)},${y(a).toFixed(1)}`).join(' ');
+  // the line takes each band's colour between its limits
+  const stops = [];
+  [[0, 50], [51, 100], [101, 150], [151, 200], [201, 300], [301, 999]].forEach(([b0, b1], k) => {
+    const top = Math.min(1, Math.max(0, y(b1) / H)), bottom = Math.min(1, Math.max(0, y(b0) / H));
+    stops.push(`<stop offset="${top.toFixed(3)}" stop-color="${AQI_COLORS[k]}"/><stop offset="${bottom.toFixed(3)}" stop-color="${AQI_COLORS[k]}"/>`);
+  });
+  const id = 'aq' + Math.random().toString(36).slice(2, 7);
+  const line100 = lo < 100 && hi > 100 ? `<line x1="0" x2="${W}" y1="${y(100).toFixed(1)}" y2="${y(100).toFixed(1)}" class="aqi-limit"/>` : '';
+  const marks = [0, 6, 12, 18, v.length - 1];
+  return `<div class="aqi-curve"><div class="caption">۲۴ ساعت آینده</div>
+    <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true"><defs>
+      <linearGradient id="${id}" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="${H}">${stops.reverse().join('')}</linearGradient>
+      <linearGradient id="${id}f" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="currentColor" stop-opacity=".28"/><stop offset="1" stop-color="currentColor" stop-opacity="0"/></linearGradient></defs>
+      ${line100}<polygon points="${W},${H} ${pts} 0,${H}" fill="url(#${id}f)"/>
+      <polyline points="${pts}" fill="none" stroke="url(#${id})" stroke-width="2.5" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg>
+    <div class="aqi-hours caption">${marks.map((m, k) => `<span>${k ? esc(hours[m][0]) : 'اکنون'}</span>`).join('')}</div></div>`;
 }
 
 /** The day's prayer times, in a grid; today's next one in the accent. */
