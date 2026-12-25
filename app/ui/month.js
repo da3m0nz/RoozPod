@@ -17,7 +17,11 @@ function monthGrid(m) {
       // a dot for each event (up to four): red for a holiday, the accent for a reminder
       if (c.chips.length) inner += `<div class="dots" title="${esc(c.chips.map(x => x.text).join('\n'))}">${c.chips.slice(0, 4).map(x =>
         `<i class="${['', 'holiday', 'reminder'][x.role]}"></i>`).join('')}</div>`;
-    } else if (c.reminder) inner += `<span class="dot"></span>`;
+    } else {
+      // the small window's tile: the day, the Gregorian day under it, a short line for a reminder
+      inner += `<span class="alt">${esc(c.gregorian)}</span>`;
+      if (c.reminder) inner += `<span class="dot"></span>`;
+    }
     const said = [`${WEEKDAYS[c.column]} ${c.number} ${month}`, c.today && 'امروز', c.holiday && 'تعطیل', c.reminder && 'یادآور دارد',
       c.chips.length && c.chips.map(x => x.text).join('، ')].filter(Boolean).join('، ');
     h += `<div class="${cls}" data-day="${c.day}" role="button" tabindex="${c.day === state.day ? 0 : -1}" aria-label="${esc(said)}" ${c.day === state.day ? 'aria-current="date"' : ''}>${inner}</div>`;
@@ -131,10 +135,10 @@ function prayerGroup(p) {
     `<div class="${next ? 'next' : ''}"><span>${esc(n)}</span><b>${t}</b></div>`).join('')}</div></div>`;
 }
 
-function dayCard(d, w, p) {
+function dayCard(d, w, p, noWeather) {
   let h = `<section class="card daycard"><div class="top"><h2 class="heading">${esc(d.weekday)}، ${esc(d.date)}</h2>
     <span class="rel ${d.today ? 'now' : ''}">${esc(d.relative)}</span></div>
-    <div class="dates">${d.dates.map(x => esc(x[1])).join(' ـ ')}</div>${weatherRow(w)}<hr class="rule">`;
+    <div class="dates">${d.dates.map(x => esc(x[1])).join(' ـ ')}</div>${noWeather ? '' : weatherRow(w)}<hr class="rule">`;
   const groups = d.groups.filter(g => g.items.length);
   if (!groups.some(g => g.title !== 'آسمان')) h += `<div class="empty">رویدادی برای این روز ثبت نشده است.</div>`;
   for (const g of groups) {
@@ -177,17 +181,20 @@ pages.month = async function (main) {
         ${body}</div>
       <div class="dayside">${dayCard(d, w, p)}</div>`;
   } else {
-    // the month on the right; on the left the window's buttons and, under them, the clocks in
-    // small columns (city over time), so a title on two lines has nothing under it
-    main.innerHTML = `<div class="board-top"><div class="board-title heading">${`<span>${esc(await title).replace(' تا ', ' تا</span> <span>')}</span>`}</div>${windowControls()}${(state.clocks || []).length ? `<div class="mini-clocks">${miniClocks()}</div>` : ''}</div>
-      <div class="nav3"><button class="btn" data-go="-1">${icon('chevron_right')}<span style="flex:1">${unit} قبل</span></button>
-        <button class="btn prominent" data-go="0">امروز</button>
-        <button class="btn" data-go="1"><span style="flex:1">${unit} بعد</span>${icon('chevron_left')}</button></div>
-      <div class="views">${viewSwitch()}</div>
-      ${body}${dayCard(d, w, p)}
+    // the clocks and the window's buttons; the month and its Gregorian and Hijri months; month or
+    // week with the arrows and «امروز»; the days as tiles; the weather in its own box; the day
+    const clocks = (state.clocks || []).length ? `<div class="mini-clocks">${miniClocks()}</div>` : '';
+    main.innerHTML = `<div class="board-top">${clocks}${windowControls()}</div>
+      <div class="board-head"><div class="board-title heading"><span>${esc(await title).replace(' تا ', ' تا</span> <span>')}</span></div>
+        ${state.week ? '' : `<div class="sub">${esc(m.subtitle)}</div>`}</div>
+      <div class="board-nav">${viewSwitch()}<span class="spacer"></span>
+        <button class="btn round" data-go="-1" title="${unit} قبل" aria-label="${unit} قبل">${icon('chevron_right')}</button>
+        <button class="btn" data-go="0">امروز</button>
+        <button class="btn round" data-go="1" title="${unit} بعد" aria-label="${unit} بعد">${icon('chevron_left')}</button></div>
+      ${body}${weatherRow(w).replace('class="wx-row"', 'class="wx-row boxed"')}${dayCard(d, w, p, true)}
       <div class="nav3 quick"><button class="btn" data-open="reminders">یادآور تازه</button><button class="btn" data-open="notes">یادداشت تازه</button><button class="btn" data-open="search">جست‌وجو</button></div>`;
-    // a long week («۲۹ اسفند ۱۴۰۵ تا ۶ فروردین ۱۴۰۶») gets smaller beside the buttons, then takes two lines
-    const bt = main.querySelector('.board-top .board-title');
+    // a long week («۲۹ اسفند ۱۴۰۵ تا ۶ فروردین ۱۴۰۶») gets smaller, then takes two lines
+    const bt = main.querySelector('.board-title');
     const over = () => bt.scrollWidth > bt.clientWidth + 1;
     if (bt && over()) { bt.classList.add('long'); if (over()) bt.classList.add('wrap'); }
   }

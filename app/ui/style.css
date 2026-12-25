@@ -105,25 +105,42 @@ button:focus-visible, [tabindex]:focus-visible { outline: 2px solid var(--accent
 /* ---------- the small window ---------- */
 body.board #app { padding: 14px 16px 16px; }
 body.hover #app { padding: 0; width: 472px; }
-.board-top { display: flex; align-items: center; justify-content: space-between; height: 32px; }
-.board-top .board-title { grid-area: title; align-self: start; margin: 0; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.board-top .board-title.long { font-size: 22px; }   /* a week's title («۲۸ آذر تا ۴ دی») beside the buttons */
-.board-top .board-title.wrap { font-size: 19px; white-space: normal; line-height: 1.3; }
-.board-top .board-title.wrap span { white-space: nowrap; }   /* two lines break after «تا», each date whole */
-.mini-clocks { grid-area: clocks; justify-self: end; display: flex; align-items: center; margin-top: 8px; }
-.mini-clocks > div { display: grid; line-height: 1.3; padding: 0 12px; text-align: left; }
-.mini-clocks > div:last-child { padding-inline-end: 0; }   /* the last city's left edge lines up with the close button */
+.board-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 32px; }
+.board-top > .winbar { margin-inline-start: auto; }
+.mini-clocks { display: flex; align-items: center; }
+.mini-clocks > div { display: grid; line-height: 1.3; padding: 0 12px; }
+.mini-clocks > div:first-child { padding-inline-start: 0; }
 .mini-clocks > div + div { border-inline-start: 1px solid var(--edge); }
 .mini-clocks small { font-size: 10.5px; color: var(--muted); white-space: nowrap; }
 .mini-clocks b { font-size: var(--footnote); font-weight: 700; white-space: nowrap; }
-.board-top { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "title ctrl" "title clocks"; column-gap: 10px; align-items: center; height: auto; min-height: 44px; margin-bottom: 10px; }
-.board-top > .winbar { grid-area: ctrl; justify-self: end; }
-.board-title { font-size: 30px; margin: 6px 0 8px; line-height: 1.3; }
+.board-head { margin-top: 16px; }
+.board-title { font-size: 32px; margin: 0; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.board-title.long { font-size: 24px; }   /* a week across two months («۲۸ آذر تا ۴ دی ۱۴۰۵») */
+.board-title.wrap { white-space: normal; }
+.board-title.wrap span { white-space: nowrap; }   /* two lines break after «تا», each date whole */
+.board-head .sub { margin-top: 2px; font-size: var(--caption); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.board-nav { display: flex; align-items: center; gap: 6px; margin: 14px 0 12px; }
+.board-nav .spacer { flex: 1; }
 .nav3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
 .nav3 .btn { height: 34px; }
-.board .views { display: flex; justify-content: center; margin: 12px 0 28px; }
-.board .grid .day { height: 40px; }
-.board .daycard { margin-top: 18px; }   /* with the last row's own space, as much as above the grid */
+/* the days as square tiles, like the large window: the day, the Gregorian day under it, a line for a reminder */
+.board .grid { gap: 6px; }
+.board .grid .day { aspect-ratio: 1 / .86; border-radius: 10px; background: color-mix(in srgb, var(--ink) 5%, transparent); transition: background .15s, box-shadow .15s; }
+.board .grid .day.blank { background: none; }
+.board .grid .day:hover { background: color-mix(in srgb, var(--ink) 10%, transparent); }
+.board .day .n, .board .day:hover .n, .board .day.selected .n { width: auto; height: auto; border-radius: 0; background: none; color: var(--ink); font-size: 16px; font-weight: 700; line-height: 1.15; }
+.board .day.holiday .n { color: var(--red); }
+.board .day .alt { position: static; font-size: 9.5px; color: var(--faint); line-height: 1.3; }
+.board .day .dot { bottom: 5px; width: 14px; height: 2px; border-radius: 1px; }
+.board .day.selected { background: var(--tint-soft); box-shadow: inset 0 0 0 1.5px var(--accent); }
+.board .day.today, .board .day.today:hover { background: var(--accent); box-shadow: none; }
+.board .day.today .n { color: var(--on-accent); }
+.board .day.today .alt { color: color-mix(in srgb, var(--on-accent) 75%, transparent); }
+.board .day.today .dot { background: var(--on-accent); }
+/* the weather in its own box under the month */
+.board .wx-row.boxed { margin-top: 16px; padding: 10px 12px; background: var(--card); border: 1px solid var(--edge); border-radius: var(--radius); }
+.board .wx-row.boxed:hover { background: color-mix(in srgb, var(--ink) 4%, var(--card)); }
+.board .daycard { margin-top: 12px; }
 
 /* ---------- the full window ---------- */
 body.full #app { display: grid; grid-template-columns: 208px 1fr; grid-template-rows: 48px minmax(0, 1fr); height: 100%; }
