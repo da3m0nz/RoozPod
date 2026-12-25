@@ -239,12 +239,27 @@ function wallSwitch() {
   return `<button class="wall-flip ${wallSwitch.alt ? 'alt' : ''}" data-act="wall" title="والپیپر بعدی" aria-label="والپیپر بعدی">${scene('a')}${scene('b')}</button>`;
 }
 async function nextWallpaper(button) {
-  if (button.classList.contains('busy')) return;
-  wallSwitch.alt = !wallSwitch.alt;
-  button.classList.toggle('alt', wallSwitch.alt);
+  if (button.classList.contains('busy')) return;   // one change at a time; extra clicks wait for it
   button.classList.add('busy');
-  try { await invoke('wall_next'); } catch (_) {}
-  setTimeout(() => { button.classList.remove('busy'); if (state.page === 'wallpaper') render(); }, 700);
+  button.setAttribute('aria-busy', 'true');
+  const turn = () => { wallSwitch.alt = !wallSwitch.alt; button.classList.toggle('alt', wallSwitch.alt); };
+  turn();
+  // the landscapes keep sliding while the picture is being made, so the click visibly did something
+  const spin = matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : setInterval(turn, 650);
+  const slow = setTimeout(() => toast('در حال آماده کردن والپیپر…'), 2500);
+  const started = Date.now();
+  let status = 0;
+  try {
+    await invoke('wall_next');
+    // the change runs on its own: wait until it is done (status 1 means busy), at most a minute
+    do {
+      await new Promise(r => setTimeout(r, 300));
+      status = (await invoke('wall_info')).status;
+    } while (status === 1 && Date.now() - started < 60000);
+  } catch (_) {}
+  clearInterval(spin); clearTimeout(slow);
+  if (status === 2) toast('والپیپر تازه پیدا نشد. اتصال اینترنت را بررسی کنید.');
+  setTimeout(() => { button.classList.remove('busy'); button.removeAttribute('aria-busy'); if (state.page === 'wallpaper') render(); }, 450);
 }
 async function toggleTheme(button) {
   const root = document.documentElement, dark = root.dataset.dark === '1';

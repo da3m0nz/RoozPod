@@ -226,7 +226,7 @@ async function drawWallDate(job) {
   if (job.year) line(job.year, foot, y1 + gap, 0.85);
   const blob = await new Promise(r => cv.toBlob(r, 'image/jpeg', 0.92));
   const data = await new Promise(r => { const f = new FileReader(); f.onload = () => r(f.result); f.readAsDataURL(blob); });
-  await invoke('wall_dated', { id: job.id, j: job.j, data });
+  await invoke('wall_dated', { id: job.id, j: job.j, data, key: job.key });
 }
 
 // «پنهان کردن با کلیدواژه»: words that hide events, releases and «امروز در تاریخ» (holidays stay)

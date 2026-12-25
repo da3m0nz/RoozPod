@@ -28,6 +28,8 @@ pub const SIZES: [(u32, u32); 4] = [(1920, 1080), (2560, 1440), (3840, 2160), (5
 #[serde(default)]
 pub struct Item {
     pub id: String,
+    /// the kind it was found for (KINDS), so a ready picture can wait for its kind to be chosen
+    pub kind: String,
     /// «Wallhaven» or «موزهٔ هنر شیکاگو»
     pub source: String,
     pub title: String,
@@ -42,6 +44,8 @@ pub struct Item {
     /// the copy with the date on it, and the day it was drawn for
     pub dated: String,
     pub dated_day: i32,
+    /// the date settings the dated copy was drawn with (date_key), so a ready copy is used only if it still fits
+    pub dated_key: String,
     pub at: i64,
 }
 
@@ -62,10 +66,20 @@ struct Store {
     /// pictures downloaded ahead and not shown yet: the next change takes the first, so the
     /// picture still changes on days without internet
     ahead: Vec<Item>,
+    /// SPARES pictures of each kind not chosen, so choosing a kind shows one of its pictures at once
+    spare: Vec<Item>,
 }
+
+/// How many pictures of each kind not chosen wait in `spare`.
+const SPARES: usize = 2;
+fn chosen(s: &crate::settings::Settings, kind: &str) -> bool { s.wall_kinds.is_empty() || s.wall_kinds.iter().any(|k| k == kind) }
 
 static STORE: Mutex<Option<Store>> = Mutex::new(None);
 static BUSY: AtomicBool = AtomicBool::new(false);
+/// downloading pictures ahead: kept apart from BUSY so a click on «بعدی» never waits for it
+static FILLING: AtomicBool = AtomicBool::new(false);
+/// the ready picture whose date was last asked for (id, key, day), so it is asked once
+static PREPARED: Mutex<(String, String, i32)> = Mutex::new((String::new(), String::new(), 0));
 /// 0 nothing to say, 1 fetching, 2 the last try failed
 static STATUS: Mutex<u8> = Mutex::new(0);
 static LAST_TRY: Mutex<Option<Instant>> = Mutex::new(None);
@@ -339,6 +353,9 @@ pub fn change(app: &AppHandle) {
         *LAST_TRY.lock().unwrap() = Some(Instant::now());
         BUSY.store(false, Ordering::SeqCst);
         let _ = app.emit("wall", ());
+        // one ready picture was used: the next one gets its date now, and a new one is fetched
+        prepare_next(&app);
+        fill(&app, true);
     });
 }
 
@@ -348,13 +365,21 @@ fn fetch(app: &AppHandle) -> Result<(), String> {
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let prefer = PREFER.lock().unwrap().take();
     // one downloaded ahead, unless a kind was just added
-    let ready = if prefer.is_none() { with_store(app, |st| {
-        while !st.ahead.is_empty() { let it = st.ahead.remove(0); if dir.join(&it.file).exists() { return Some(it); } }
-        None
-    }) } else { None };
+    let ready = with_store(app, |st| match &prefer {
+        None => {
+            while !st.ahead.is_empty() { let it = st.ahead.remove(0); if dir.join(&it.file).exists() { return Some(it); } }
+            None
+        }
+        // a kind just chosen: one of its spare pictures, if there is one
+        Some((kind, None)) => st.spare.iter().position(|it| it.kind == *kind && dir.join(&it.file).exists()).map(|i| st.spare.remove(i)),
+        _ => None,
+    });
     let mut item = match ready { Some(it) => it, None => find(app, &s, &dir, prefer)? };
     item.at = now();
-    set_desktop(app, &dir.join(&item.file));
+    // its date drawn already (prepare_next) for today and these settings: straight onto the desktop
+    let dated_ready = s.wall_date && item.dated_day == roozpod_core::today() && !item.dated.is_empty()
+        && item.dated_key == date_key(app, &s) && dir.join(&item.dated).exists();
+    set_desktop(app, &dir.join(if dated_ready { &item.dated } else { &item.file }));
     let keep = s.wall_keep;
     let old = with_store(app, |st| {
         st.history.retain(|h| h.id != item.id);
@@ -365,7 +390,7 @@ fn fetch(app: &AppHandle) -> Result<(), String> {
         tidy(st, keep)
     });
     for f in old { let _ = std::fs::remove_file(dir.join(f)); }
-    if s.wall_date { ask_for_date(app, &item); }
+    if s.wall_date && !dated_ready { ask_for_date(app, &item); }
     Ok(())
 }
 
@@ -377,36 +402,82 @@ pub fn fill_now(app: &AppHandle) { fill(app, true) }
 /// How many pictures are ready ahead, and their size in bytes.
 pub fn ahead_kept(app: &AppHandle) -> (usize, u64) {
     let Some(dir) = folder(app) else { return (0, 0) };
-    with_store(app, |st| (st.ahead.len(), st.ahead.iter().flat_map(|a| [&a.file, &a.thumb]).filter_map(|f| std::fs::metadata(dir.join(f)).ok()).map(|m| m.len()).sum()))
+    with_store(app, |st| (st.ahead.len(), st.ahead.iter().chain(st.spare.iter()).flat_map(|a| [&a.file, &a.thumb, &a.dated]).filter_map(|f| std::fs::metadata(dir.join(f)).ok()).map(|m| m.len()).sum()))
 }
 fn fill(app: &AppHandle, now: bool) {
     let s = app.state::<State>().settings.lock().unwrap().clone();
     if !s.wall { return; }
     let Some(dir) = folder(app) else { return };
-    let want = (s.wall_ahead as usize).saturating_sub(with_store(app, |st| st.ahead.len()));
+    // spares of a kind that is chosen now join the ready pictures first (nothing to download)
+    let want = with_store(app, |st| {
+        let mut want = (s.wall_ahead as usize).saturating_sub(st.ahead.len());
+        while want > 0 {
+            let Some(i) = st.spare.iter().position(|it| chosen(&s, &it.kind)) else { break };
+            let it = st.spare.remove(i);
+            st.ahead.push(it);
+            want -= 1;
+        }
+        want
+    });
+    if want == 0 && spares_wanted(app, &s).is_empty() { return; }
     // not more than every half hour
     static LAST: Mutex<Option<Instant>> = Mutex::new(None);
-    if want == 0 || !now && LAST.lock().unwrap().is_some_and(|t| t.elapsed() < Duration::from_secs(1800)) { return; }
-    if BUSY.swap(true, Ordering::SeqCst) { return; }
+    if !now && LAST.lock().unwrap().is_some_and(|t| t.elapsed() < Duration::from_secs(1800)) { return; }
+    if FILLING.swap(true, Ordering::SeqCst) { return; }
     *LAST.lock().unwrap() = Some(Instant::now());
     let app = app.clone();
     std::thread::spawn(move || {
+        // the chosen kinds first, then SPARES of every other kind
+        let mut failed = false;
         for _ in 0..want {
             match find(&app, &s, &dir, None) {
-                Ok(it) => with_store(&app, |st| st.ahead.push(it)),
-                Err(e) => { eprintln!("wallpaper ahead: {e}"); break }
+                Ok(it) => { with_store(&app, |st| st.ahead.push(it)); prepare_next(&app); }
+                Err(e) => { eprintln!("wallpaper ahead: {e}"); failed = true; break }
             }
         }
-        BUSY.store(false, Ordering::SeqCst);
+        if !failed {
+            'kinds: for (kind, n) in spares_wanted(&app, &s) {
+                for _ in 0..n {
+                    match find(&app, &s, &dir, Some((kind.to_string(), None))) {
+                        // find falls back to a chosen kind when this one has nothing: that one is ready ahead
+                        Ok(it) => with_store(&app, |st| if chosen(&s, &it.kind) { st.ahead.push(it) } else { st.spare.push(it) }),
+                        Err(e) => { eprintln!("wallpaper spare ({kind}): {e}"); continue 'kinds }
+                    }
+                }
+            }
+        }
+        FILLING.store(false, Ordering::SeqCst);
         let _ = app.emit("wall", ());
     });
 }
 
-/// Removes the pictures downloaded ahead (the kinds changed, or the folder is emptied).
+/// The kinds not chosen that have fewer than SPARES pictures waiting, and how many each lacks.
+fn spares_wanted(app: &AppHandle, s: &crate::settings::Settings) -> Vec<(&'static str, usize)> {
+    with_store(app, |st| KINDS.iter().map(|k| k.0).filter(|k| !chosen(s, k))
+        .map(|k| (k, SPARES.saturating_sub(st.spare.iter().filter(|it| it.kind == k).count()))).filter(|x| x.1 > 0).collect())
+}
+
+/// The chosen kinds changed: ready pictures of a kind no longer chosen become its spares (up to
+/// SPARES; the rest are deleted), and the ready list fills again from the kinds chosen now.
+fn regroup(app: &AppHandle, s: &crate::settings::Settings) {
+    let Some(dir) = folder(app) else { return };
+    let gone = with_store(app, |st| {
+        let (keep, out): (Vec<Item>, Vec<Item>) = std::mem::take(&mut st.ahead).into_iter().partition(|it| chosen(s, &it.kind));
+        st.ahead = keep;
+        let mut gone = Vec::new();
+        for it in out {
+            if !it.kind.is_empty() && st.spare.iter().filter(|x| x.kind == it.kind).count() < SPARES { st.spare.push(it) } else { gone.push(it) }
+        }
+        gone
+    });
+    for it in gone { for f in [it.file, it.thumb, it.dated] { if !f.is_empty() { let _ = std::fs::remove_file(dir.join(f)); } } }
+}
+
+/// Removes the pictures downloaded ahead and the spares (the tone, size or fit changed).
 fn drop_ahead(app: &AppHandle) {
     let Some(dir) = folder(app) else { return };
-    for it in with_store(app, |st| std::mem::take(&mut st.ahead)) {
-        for f in [it.file, it.thumb] { if !f.is_empty() { let _ = std::fs::remove_file(dir.join(f)); } }
+    for it in with_store(app, |st| { let mut all = std::mem::take(&mut st.ahead); all.append(&mut st.spare); all }) {
+        for f in [it.file, it.thumb, it.dated] { if !f.is_empty() { let _ = std::fs::remove_file(dir.join(f)); } }
     }
 }
 
@@ -415,7 +486,7 @@ fn find(app: &AppHandle, s: &crate::settings::Settings, dir: &Path, prefer: Opti
     let kinds: Vec<&str> = KINDS.iter().map(|k| k.0).filter(|k| s.wall_kinds.is_empty() || s.wall_kinds.iter().any(|w| w == k)).collect();
     let size = wanted(app, s.wall_res);
     let dark = match s.wall_tone { 1 => Some(false), 2 => Some(true), _ => Some(system_dark(app)) };
-    let seen = with_store(app, |st| st.seen.iter().cloned().chain(st.ahead.iter().map(|a| a.id.clone())).collect::<Vec<_>>());
+    let seen = with_store(app, |st| st.seen.iter().cloned().chain(st.ahead.iter().chain(st.spare.iter()).map(|a| a.id.clone())).collect::<Vec<_>>());
     let mut last = String::from("nothing found");
     for attempt in 0..4 {
         // a kind just added comes first (twice, in case the first try finds nothing)
@@ -442,6 +513,7 @@ fn find(app: &AppHandle, s: &crate::settings::Settings, dir: &Path, prefer: Opti
         if found.is_empty() { continue; }
         let f = found.swap_remove(random(found.len()));
         let mut item = f.item;
+        item.kind = kind.to_string();
         item.file = format!("{}.{}", item.id, ext(&f.full));
         item.thumb = format!("{}-small.jpg", item.id);
         match download(&f.full, &dir.join(&item.file), 20_000) {
@@ -512,7 +584,28 @@ pub fn wall_stamp_text(style: u8, cal: u8) -> Vec<(String, String)> {
 }
 
 #[derive(Serialize, Clone)]
-struct DateJob { file: String, data: String, day: String, year: String, id: String, j: i32, w: u32, h: u32, latin: bool, pos: u8, size: u8, fx: u8, color: u8, hex: String, grad: u8, dark: bool }
+struct DateJob { file: String, key: String, data: String, day: String, year: String, id: String, j: i32, w: u32, h: u32, latin: bool, pos: u8, size: u8, fx: u8, color: u8, hex: String, grad: u8, dark: bool }
+
+/// Everything the date's look depends on: a dated copy drawn with another key is drawn again.
+fn date_key(app: &AppHandle, s: &crate::settings::Settings) -> String {
+    let (w, h) = wanted(app, s.wall_res);
+    let dark = s.wall_date_color == 0 && system_dark(app);
+    format!("{}-{}-{}-{}-{}-{}-{}-{}-{dark}-{w}x{h}", s.wall_date_style, s.wall_date_cal, s.wall_date_pos, s.wall_date_size, s.wall_date_fx, s.wall_date_color, s.wall_date_hex, s.wall_date_grad)
+}
+
+/// Draws today's date on the next ready picture before it is wanted, so «بعدی» only has to
+/// hand a finished file to the system. Asked once per picture, day and look.
+pub fn prepare_next(app: &AppHandle) {
+    let s = app.state::<State>().settings.lock().unwrap().clone();
+    if !s.wall || !s.wall_date { return; }
+    let Some(dir) = folder(app) else { return };
+    let (today, key) = (roozpod_core::today(), date_key(app, &s));
+    let Some(next) = with_store(app, |st| st.ahead.first().cloned()) else { return };
+    if next.dated_day == today && next.dated_key == key && !next.dated.is_empty() && dir.join(&next.dated).exists() { return; }
+    let want = (next.id.clone(), key, today);
+    { let mut last = PREPARED.lock().unwrap(); if *last == want { return; } *last = want; }
+    ask_for_date(app, &next);
+}
 
 /// Asks the small window's page to draw today's date on the picture (it has the fonts); it sends
 /// the result back to `wall_dated`.
@@ -528,12 +621,12 @@ fn ask_for_date(app: &AppHandle, item: &Item) {
     let res = app.state::<State>().settings.lock().unwrap().wall_res;
     let (w, h) = wanted(app, res);
     DRAWN_DARK.store(if system_dark(app) { 2 } else { 1 }, Ordering::SeqCst);
-    let job = DateJob { file: item.file.clone(), data: format!("data:{mime};base64,{}", b64(&bytes)), day, year, id: item.id.clone(), j, w, h, latin: cal == 1, pos, size, fx: s.wall_date_fx, color: s.wall_date_color, hex: s.wall_date_hex.clone(), grad: s.wall_date_grad, dark: system_dark(app) };
+    let job = DateJob { file: item.file.clone(), key: date_key(app, &s), data: format!("data:{mime};base64,{}", b64(&bytes)), day, year, id: item.id.clone(), j, w, h, latin: cal == 1, pos, size, fx: s.wall_date_fx, color: s.wall_date_color, hex: s.wall_date_hex.clone(), grad: s.wall_date_grad, dark: system_dark(app) };
     let _ = app.emit_to("board", "wall-date", job);
 }
 
 #[tauri::command]
-pub fn wall_dated(app: AppHandle, id: String, j: i32, data: String) -> Result<(), String> {
+pub fn wall_dated(app: AppHandle, id: String, j: i32, data: String, key: Option<String>) -> Result<(), String> {
     let dir = folder(&app).ok_or("no folder")?;
     let bytes = unb64(data.split_once(',').map(|x| x.1).unwrap_or(&data)).ok_or("bad picture")?;
     // a new name each time: Windows keeps showing a picture it has seen under the same name
@@ -541,9 +634,11 @@ pub fn wall_dated(app: AppHandle, id: String, j: i32, data: String) -> Result<()
     std::fs::write(dir.join(&name), bytes).map_err(|e| e.to_string())?;
     let old = with_store(&app, |st| {
         let mut old = String::new();
-        for it in st.history.iter_mut().chain(st.current.iter_mut()).filter(|h| h.id == id) {
+        // the ready pictures too: prepare_next draws the next one's date before it is shown
+        for it in st.history.iter_mut().chain(st.current.iter_mut()).chain(st.ahead.iter_mut()).filter(|h| h.id == id) {
             if it.dated != name { old = std::mem::replace(&mut it.dated, name.clone()); }
             it.dated_day = j;
+            if let Some(k) = &key { it.dated_key = k.clone(); }
         }
         old
     });
@@ -590,7 +685,7 @@ fn set_desktop(app: &AppHandle, path: &Path) {
 #[cfg(not(any(windows, target_os = "macos")))]
 fn set_desktop(_app: &AppHandle, path: &Path) {
     // no Linux version; the path is printed for checking
-    if std::env::var_os("ROOZPOD_WALL_TEST").is_some() { println!("wallpaper: {}", path.display()); }
+    if std::env::var_os("ROOZPOD_WALL_TEST").is_some() { println!("wallpaper: {} at {}", path.display(), chrono::Utc::now().timestamp_millis()); }
 }
 
 // ---------- every 20 seconds ----------
@@ -613,7 +708,7 @@ pub fn tick(app: &AppHandle) {
     let redate = redate.or_else(|| if flipped { with_store(app, |st| st.current.clone()) } else { None });
     if due || PENDING.swap(false, Ordering::SeqCst) { change(app); }
     else if let Some(c) = redate { ask_for_date(app, &c); with_store(app, |st| if let Some(c) = st.current.as_mut() { c.dated_day = today; }); }
-    else if *STATUS.lock().unwrap() == 0 { fill_ahead(app); }
+    else if *STATUS.lock().unwrap() == 0 { fill_ahead(app); prepare_next(app); }
 }
 
 /// The settings changed: the date switched on or off, or the feature turned on.
@@ -623,7 +718,8 @@ pub fn settings_changed(app: &AppHandle, before: &crate::settings::Settings, aft
     let cur = with_store(app, |st| st.current.clone());
     // kinds, games or films changed: a new picture now, from what was just added if anything was
     let kinds_changed = before.wall_kinds != after.wall_kinds || before.wall_games != after.wall_games || before.wall_films != after.wall_films;
-    if kinds_changed || before.wall_tone != after.wall_tone || before.wall_res != after.wall_res || before.wall_fit != after.wall_fit { drop_ahead(app); }
+    if before.wall_tone != after.wall_tone || before.wall_res != after.wall_res || before.wall_fit != after.wall_fit { drop_ahead(app); }
+    else if kinds_changed { regroup(app, after); }
     if before.wall && kinds_changed && cur.is_some() && !with_store(app, |st| st.locked) {
         let added = |a: &[String], b: &[String]| a.iter().find(|x| !b.contains(x)).cloned();
         let has = |k: &str| after.wall_kinds.iter().any(|x| x == k);
@@ -793,7 +889,7 @@ pub fn wall_clear(app: AppHandle) {
         st.history.retain(|h| h.id == cur || st.liked.contains(&h.id));
         st.history.iter().flat_map(|h| [h.file.clone(), h.thumb.clone(), h.dated.clone()]).collect()
     });
-    with_store(&app, |st| st.ahead.clear());
+    with_store(&app, |st| { st.ahead.clear(); st.spare.clear(); });
     for e in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
         let n = e.file_name().to_string_lossy().to_string();
         if n == "state.json" || e.path().is_dir() || keep.contains(&n) { continue; }
