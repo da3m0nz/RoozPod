@@ -161,6 +161,7 @@ function wallpaperPage(s, info) {
     <h2 class="section">فایل‌ها</h2>
     <div class="card rows"><div class="row"><span class="grow-label stack">پوشهٔ والپیپرها<span class="caption">${fa(String(w.count || 0))} عکس | ${fa(mb < 10 ? mb.toFixed(1).replace('.', '٫') : String(Math.round(mb)))} مگابایت</span></span>
         <button class="link" data-s="wall-folder">باز کردن پوشه</button></div>
+      <div class="row"><span class="grow-label stack">عکس‌های آماده برای روزهای بی‌اینترنت<span class="caption">${fa(String(w.ahead || 0))} عکس دریافت شده و منتظر است.</span></span>${segmented('wall_ahead', [[0, 'هیچ'], [3, '۳'], [7, '۷'], [14, '۱۴']], s.wall_ahead ?? 7)}</div>
       <div class="row"><span>نگه داشتن عکس‌ها</span>${segmented('wall_keep', [[0, 'فقط امروز'], [1, '۳۰ روز اخیر'], [2, 'همه']], s.wall_keep ?? 1)}</div>
       <div class="row"><span class="grow-label stack">پاک کردن همهٔ عکس‌ها<span class="caption">والپیپر امروز و عکس‌های دوست‌داشتنی می‌مانند؛ ذخیره‌شده‌ها در پوشهٔ تصاویرند.</span></span>
         <button class="btn danger" data-s="wall-clear">پاک کردن</button></div></div>
@@ -287,6 +288,7 @@ const prefs = {
       <div class="card rows">${sw('autostart', 'اجرا هنگام ورود به سیستم', info.autostart)}
         ${sw('hotkeys', `باز کردن تقویم با <span dir="ltr">${key}</span>`, s.hotkeys)}
         ${sw('close_outside', 'بستن تقویم با کلیک بیرون از آن', s.close_outside)}</div>
+      <h2 class="section">دادهٔ آفلاین</h2>${offlineCard(s, info.offline)}
       <h2 class="section">میانبرها</h2>${shortcutList()}`;
   },
   calendars(s) {
@@ -356,6 +358,23 @@ const prefs = {
       <button class="btn wide-btn subtle-danger" data-s="uninstall">حذف روزپاد از این رایانه</button>`;
   },
 };
+
+/** What is kept for days without internet, and a button to renew it all. */
+function offlineCard(s, o) {
+  if (!o) return '';
+  const days = n => `${fa(String(n))} روز`;
+  const ago = o.updated == null ? 'هنوز دریافت نشده' : o.updated < 2 ? 'همین الان' : o.updated < 120 ? `${fa(String(o.updated))} دقیقه پیش`
+    : o.updated < 2880 ? `${fa(String(Math.floor(o.updated / 60)))} ساعت پیش` : `${fa(String(Math.floor(o.updated / 1440)))} روز پیش`;
+  const mb = o.bytes / 1048576, size = mb < 10 ? fa(mb.toFixed(1)).replace('.', '٫') : fa(String(Math.round(mb)));
+  const row = (k, v) => `<div class="row"><span class="grow-label">${k}</span><span class="caption">${v}</span></div>`;
+  return `<div class="card rows offline-rows">
+    ${s.weather ? row('آب‌وهوا', o.forecast ? `پیش‌بینی ${days(o.forecast)}${o.normal ? ` + هوای معمول ${days(o.normal)}` : ''}` : 'هنوز دریافت نشده') : ''}
+    ${s.history !== false ? row('امروز در تاریخ', o.history ? `${days(o.history)} آماده` : 'هنوز دریافت نشده') : ''}
+    ${s.wall ? row('والپیپر', `${fa(String(o.pictures))} عکس آماده`) : ''}
+    <div class="row"><span class="grow-label caption" role="status">${state.offlineBusy ? 'در حال به‌روزرسانی…' : `آخرین به‌روزرسانی: ${ago} | ${size} مگابایت`}</span>
+      ${state.offlineBusy ? '' : '<button class="link" data-s="offline-refresh">به‌روزرسانی الان</button>'}</div></div>
+  <p class="caption">روزپاد هر روز که اینترنت هست این‌ها را در پس‌زمینه دریافت می‌کند تا در قطعی اینترنت هم کار کند. تقویم، مناسبت‌ها، اوقات شرعی و یادآورها همیشه بدون اینترنت کار می‌کنند. اگر اینترنت چند روز قطع باشد، آب‌وهوا تا ۱۶ روز از پیش‌بینی و بعد از آن از میانگین سال‌های گذشته نشان داده می‌شود.</p>`;
+}
 
 async function wallClick(k, b, main) {
   const s = state.settings, key = b.dataset.k, field = key && WALL_PICKS[key][0];
@@ -458,6 +477,7 @@ pages.settings = async function (main, alone = false) {
     state.wallStyles = dates.slice(1);
   }
   if (wide && !p.section) p.section = 'general';
+  if (p.section === 'general') info.offline = await invoke('offline_info');
   state.feedCount = (await invoke('feeds_info')).count;
   const title = p.pick === 'feeds' ? 'تقویم‌های شخصی' : p.pick ? 'انتخاب شهر' : p.section ? SECTIONS.find(x => x[0] === p.section)[1] : 'تنظیمات';
   const body = p.pick === 'feeds' ? await feedsPage() : p.pick ? cityPicker(s, info) : p.section ? prefs[p.section](s, info)
@@ -486,7 +506,7 @@ pages.settings = async function (main, alone = false) {
     else if (seg.dataset.seg === 'rial') saveSettings({ rial: e.detail === 1 });
     else if (seg.dataset.seg === 'fahrenheit') saveSettings({ fahrenheit: e.detail === 1 });
     else if (seg.dataset.seg === 'hour12') saveSettings({ hour12: e.detail === 1 });
-    else if (['wall_tone', 'wall_keep', 'wall_date_cal', 'wall_date_pos', 'wall_date_size', 'wall_date_fx', 'wall_date_color'].includes(seg.dataset.seg)) { state.keepScroll = true; saveSettings({ [seg.dataset.seg]: e.detail }); }
+    else if (['wall_tone', 'wall_keep', 'wall_ahead', 'wall_date_cal', 'wall_date_pos', 'wall_date_size', 'wall_date_fx', 'wall_date_color'].includes(seg.dataset.seg)) { state.keepScroll = true; saveSettings({ [seg.dataset.seg]: e.detail }); }
     else if (seg.dataset.seg === 'hanafi') saveSettings({ hanafi: e.detail === 1 });
     else if (seg.dataset.seg === 'english') saveSettings({ mask: e.detail ? s.mask | 1 << 12 : s.mask & ~(1 << 12) });
   });
@@ -549,6 +569,10 @@ pages.settings = async function (main, alone = false) {
     else if (k === 'mute-remove') { state.keepScroll = true; await saveSettings({ muted: (s.muted || []).filter(w => w !== b.dataset.v) }); }
     else if (k === 'sync-folder') invoke('choose_sync_folder');
     else if (k === 'check') invoke('check_update');
+    else if (k === 'offline-refresh') {
+      invoke('offline_refresh'); state.offlineBusy = true; state.keepScroll = true; refresh();
+      setTimeout(() => { state.offlineBusy = false; if (state.page === 'settings') { state.keepScroll = true; refresh(); } }, 8000);
+    }
     else if (k === 'install') invoke('install_update');
     else if (k === 'theme') saveSettings({ theme: Number(i) });
     else if (k === 'method') saveSettings({ method: Number(i) });

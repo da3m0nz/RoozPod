@@ -47,6 +47,8 @@ pub struct Weather {
     #[serde(skip)] normals_tried: Option<SystemTime>,
     #[serde(skip)] waqi_resting: Option<SystemTime>,
     #[serde(skip)] busy: bool,
+    /// «به‌روزرسانی الان»: fetch now, whatever the timers say
+    #[serde(skip)] force: bool,
     alerted: i32,
 }
 
@@ -111,6 +113,24 @@ fn save_cache(app: &AppHandle) {
 }
 /// The size of the forecast kept on disk, in bytes.
 pub fn cache_size(app: &AppHandle) -> u64 { cache_path(app).and_then(|p| std::fs::metadata(p).ok()).map_or(0, |m| m.len()) }
+
+/// For «دادهٔ آفلاین»: days of forecast left from today, days of usual weather after them, and
+/// minutes since the forecast came (None: none yet).
+pub fn kept(app: &AppHandle) -> (i32, i32, Option<u64>) {
+    let st = app.state::<State>();
+    let city = st.settings.lock().unwrap().city;
+    let w = st.weather.lock().unwrap();
+    if !w.ok || w.city != city { return (0, 0, None); }
+    let today = roozpod_core::today();
+    let end = w.first_day + w.days.len() as i32;
+    let normal_end = if w.normals_city == city { w.normals_first + w.normals.len() as i32 } else { 0 };
+    ((end - today).max(0), (normal_end - end.max(today)).max(0), w.at.and_then(|t| t.elapsed().ok()).map(|d| d.as_secs() / 60))
+}
+/// Fetches the forecast now.
+pub fn force(app: &AppHandle) {
+    { let st = app.state::<State>(); let mut w = st.weather.lock().unwrap(); w.force = true; w.normals_tried = None; }
+    maybe_fetch(app);
+}
 
 
 fn older(t: Option<SystemTime>, secs: u64) -> bool { t.and_then(|t| t.elapsed().ok()).map_or(true, |d| d > Duration::from_secs(secs)) }
@@ -232,7 +252,8 @@ pub fn maybe_fetch(app: &AppHandle) {
     let (forecast, air, waqi, normals) = {
         let mut w = st.weather.lock().unwrap();
         if w.busy { return; }
-        let forecast = older(w.tried, 600) && (!w.ok || w.city != s.city || older(w.at, 1800));
+        let forecast = w.force || older(w.tried, 600) && (!w.ok || w.city != s.city || older(w.at, 1800));
+        w.force = false;
         let air = !forecast && w.ok && older(w.air_tried, 600) && older(w.aqi_at, 1800);
         let normals = w.ok && older(w.normals_tried, 3600) && (w.normals_city != s.city || w.normals.is_empty() || older(w.normals_at, 15 * 24 * 3600));
         if !forecast && !air && !normals { return; }

@@ -22,6 +22,7 @@ mod tools;
 mod v1;
 mod views;
 mod wallpaper;
+mod offline;
 mod weather;
 mod widgetkit;
 
@@ -168,7 +169,7 @@ fn set_settings(app: AppHandle, state: tauri::State<State>, mut value: Settings)
 }
 
 /// Every six hours (the first time a minute after start): reads ahead what is needed without
-/// internet: «امروز در تاریخ» for three months and wallpapers for the coming days.
+/// internet: «امروز در تاریخ» for three months (wallpapers are read ahead by `wallpaper::tick`).
 fn offline_tick(app: &AppHandle) {
     static LAST: Mutex<Option<std::time::Instant>> = Mutex::new(None);
     static STARTED: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
@@ -872,7 +873,7 @@ fn main() {
             });
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![today, month, window_theme, settings::settings_info, settings::set_autostart, settings::refresh_fun, tools::convert_date, tools::distance, tools::age, tools::shift, tools::world_time, tools::loan, tools::fix_text, tools::check_number, tools::cities, tools::clocks, weather::weather, weather::weather_city, weather::sky, weather::prayers, day, upcoming, search, soon, get_settings, set_settings, switch_window, reveal, ymd, from_ymd, hide_window, fit_board, quit, show_hover, tray_menu, menu_ready, menu_wanted, menu_pick, date_text, notice::notice_ready, wallpaper::wall_info, wallpaper::wall_next, wallpaper::wall_back, wallpaper::wall_lock, wallpaper::wall_like, wallpaper::wall_save, wallpaper::wall_reveal, wallpaper::wall_open_folder, wallpaper::wall_delete, wallpaper::wall_clear, wallpaper::wall_samples, wallpaper::wall_dated, wallpaper::wall_stamp_text, notice::notice_done, notice::notice_current, sync::sync_info, sync::set_sync, sync::choose_sync_folder, feeds::feeds_info, feeds::save_feeds, desk::desk_ready, extras::update_info, extras::check_update, extras::install_update, extras::uninstall_app, extras::qibla, desk::unpin_note, desk::open_note, desk::open_calendar,
+        .invoke_handler(tauri::generate_handler![today, month, window_theme, settings::settings_info, settings::set_autostart, settings::refresh_fun, tools::convert_date, tools::distance, tools::age, tools::shift, tools::world_time, tools::loan, tools::fix_text, tools::check_number, tools::cities, tools::clocks, weather::weather, weather::weather_city, weather::sky, offline::offline_info, offline::offline_refresh, weather::prayers, day, upcoming, search, soon, get_settings, set_settings, switch_window, reveal, ymd, from_ymd, hide_window, fit_board, quit, show_hover, tray_menu, menu_ready, menu_wanted, menu_pick, date_text, notice::notice_ready, wallpaper::wall_info, wallpaper::wall_next, wallpaper::wall_back, wallpaper::wall_lock, wallpaper::wall_like, wallpaper::wall_save, wallpaper::wall_reveal, wallpaper::wall_open_folder, wallpaper::wall_delete, wallpaper::wall_clear, wallpaper::wall_samples, wallpaper::wall_dated, wallpaper::wall_stamp_text, notice::notice_done, notice::notice_current, sync::sync_info, sync::set_sync, sync::choose_sync_folder, feeds::feeds_info, feeds::save_feeds, desk::desk_ready, extras::update_info, extras::check_update, extras::install_update, extras::uninstall_app, extras::qibla, desk::unpin_note, desk::open_note, desk::open_calendar,
             reminders::reminders, reminders::add_reminder, reminders::delete_reminder, reminders::toggle_countdown, reminders::quick_reminder, reminders::countdown_options, reminders::add_countdown,
             reminders::export_reminders, reminders::import_reminders, reminders::reminder_to_calendar,
             notes::notes, notes::save_note, notes::delete_note, notes::pin_note, notes::toggle_check])
