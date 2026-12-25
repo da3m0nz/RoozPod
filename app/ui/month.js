@@ -178,7 +178,7 @@ pages.month = async function (main) {
       <div class="dayside">${dayCard(d, w, p)}</div>`;
   } else {
     // the month beside the window's buttons, the clocks under it in small columns (city over time)
-    main.innerHTML = `<div class="board-top"><div class="board-title heading ${(await title).length > 20 ? 'long longer' : (await title).length > 9 ? 'long' : ''}">${esc(await title)}</div>${windowControls()}</div>
+    main.innerHTML = `<div class="board-top"><div class="board-title heading">${`<span>${esc(await title).replace(' تا ', ' تا</span> <span>')}</span>`}</div>${windowControls()}</div>
       ${(state.clocks || []).length ? `<div class="mini-clocks">${miniClocks()}</div>` : ''}
       <div class="nav3"><button class="btn" data-go="-1">${icon('chevron_right')}<span style="flex:1">${unit} قبل</span></button>
         <button class="btn prominent" data-go="0">امروز</button>
@@ -186,6 +186,10 @@ pages.month = async function (main) {
       <div class="views">${viewSwitch()}</div>
       ${body}${dayCard(d, w, p)}
       <div class="nav3 quick"><button class="btn" data-open="reminders">یادآور تازه</button><button class="btn" data-open="notes">یادداشت تازه</button><button class="btn" data-open="search">جست‌وجو</button></div>`;
+    // a long week («۲۹ اسفند ۱۴۰۵ تا ۶ فروردین ۱۴۰۶») gets smaller beside the buttons, then takes two lines
+    const bt = main.querySelector('.board-top .board-title');
+    const over = () => bt.scrollWidth > bt.clientWidth + 1;
+    if (bt && over()) { bt.classList.add('long'); if (over()) bt.classList.add('wrap'); }
   }
 };
 async function weekTitle() {
