@@ -35,6 +35,7 @@ pages.weather = async function (main) {
 
   main.innerHTML = `<div class="wx-page">${w?.today ? detail(w) : `<div class="wx-detail"><div class="page-head"><h1 class="heading">${esc(names[wxPage.city][0])}</h1></div>
       <div class="card empty-card"><p class="muted">آب‌وهوای این شهر در حال دریافت است. اگر طول کشید، اتصال اینترنت را بررسی کنید.</p></div></div>`}${column}</div>`;
+  if (w?.today) heroSkyMount(wxPage.city);
 
   const q = main.querySelector('#wx-q');
   if (q) {
@@ -76,7 +77,7 @@ function detail(w) {
   const stat = (ic, k, v, unit = '') => `<div class="card wx-tile">${icon(ic)}<span class="k">${k}</span><b>${v ? esc(v) : '—'}${v && unit ? ` <small>${unit}</small>` : ''}</b></div>`;
   const updated = w.updated < 2 ? 'همین الان' : `${fa(w.updated)} دقیقه پیش`;
   return `<div class="wx-detail">
-    <section class="wx-hero-card mood-${d.kind}">
+    <section class="wx-hero-card live-sky mood-${d.kind}">
       ${weatherIcon(d.icon, 120)}
       <div class="wx-hero-main"><h1 class="heading">${esc(w.city)}</h1><b class="wx-hero-temp deg">${d.temp}</b>
         <span>${esc(d.words)}${n.feels ? ` · احساس <span class="deg">${n.feels}</span>` : ''}</span></div>

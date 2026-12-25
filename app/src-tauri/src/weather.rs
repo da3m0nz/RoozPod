@@ -524,14 +524,20 @@ pub struct Sky { sun: f64, hour: f64, moon: f64, cover: f64, rain: f64, snow: f6
 /// What the today card's sky shows now: the Sun's altitude and hour angle in your city
 /// (degrees), the Moon's elongation (0 new, 180 full) and how cloudy, rainy or snowy it is.
 #[tauri::command]
-pub fn sky(state: tauri::State<State>) -> Sky {
+pub fn sky(state: tauri::State<State>, city: Option<usize>) -> Sky {
     let s = state.settings.lock().unwrap().clone();
-    let c = &CITIES[s.city.min(CITIES.len() - 1)];
+    // your city's sky, or (the weather page) another city's
+    let city = city.filter(|&c| c < CITIES.len()).unwrap_or(s.city.min(CITIES.len() - 1));
+    let c = &CITIES[city];
     let now = chrono::Utc::now().timestamp();
     let (sun, hour) = roozpod_core::geo::sun_position(now, c.lat, c.lon);
     let moon = roozpod_core::sky::elongation(now);
-    let w = state.weather.lock().unwrap();
-    let code = if s.weather && w.ok && w.city == s.city { w.current().map_or(1, |c| c.1) } else { 1 };
+    let code = if !s.weather { 1 } else if city == s.city {
+        let w = state.weather.lock().unwrap();
+        if w.ok && w.city == s.city { w.current().map_or(1, |c| c.1) } else { 1 }
+    } else {
+        state.others.lock().unwrap().get(&city).filter(|w| w.ok).and_then(|w| w.current()).map_or(1, |c| c.1)
+    };
     let heavy = matches!(code, 65 | 67 | 75 | 82 | 86 | 96 | 99);
     let (cover, rain, snow, storm, fog) = match kind(code) {
         0 => (if code == 0 { 0.06 } else { 0.22 }, 0.0, 0.0, 0.0, 0.0),

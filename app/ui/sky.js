@@ -110,14 +110,21 @@ void main(){vec2 uv=gl_FragCoord.xy/res;float asp=res.x/res.y;
  col=mix(col,vec3(.82,.85,.9)*mix(.4,1.,day),snow*.12*(1.-uv.y*.5));
  gl_FragColor=vec4(pow(max(col,0.),vec3(.95)),1.);}`;
 
-const sky = { canvas: null, gl: null, u: {}, data: null, raf: 0, last: 0, t0: performance.now(), failed: false };
+/** One live sky: its canvas, context and the weather it shows. There are two: the today card's
+ *  (`sky`) and the weather page's top box (`heroSky`, for the city chosen there). */
+function makeSky(selector) {
+  return { selector, canvas: null, gl: null, u: {}, data: null, city: null, raf: 0, last: 0, t0: performance.now(), failed: false };
+}
+const sky = makeSky('.today-card.live-sky');
+const heroSky = makeSky('.wx-hero-card.live-sky');
+const SKIES = [sky, heroSky];
 
-function skyInit() {
+function skyInit(k) {
   const cv = document.createElement('canvas');
   cv.className = 'sky-canvas';
   cv.setAttribute('aria-hidden', 'true');
   const gl = cv.getContext('webgl', { antialias: false, premultipliedAlpha: false, powerPreference: 'low-power' });
-  if (!gl) { sky.failed = true; return; }
+  if (!gl) { k.failed = true; return; }
   const make = (type, text) => { const s = gl.createShader(type); gl.shaderSource(s, text); gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s)); return s; };
   try {
     const p = gl.createProgram();
@@ -130,23 +137,23 @@ function skyInit() {
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
     gl.enableVertexAttribArray(0);
     gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
-    for (const n of ['res', 't', 'sunAlt', 'sunAz', 'cover', 'rain', 'snow', 'storm', 'moonPhase', 'moonOn', 'moonUv']) sky.u[n] = gl.getUniformLocation(p, n);
-  } catch (e) { console.warn('sky', e); sky.failed = true; return; }
-  cv.addEventListener('webglcontextlost', e => { e.preventDefault(); sky.failed = true; skyFallback(); });
-  sky.canvas = cv; sky.gl = gl;
+    for (const n of ['res', 't', 'sunAlt', 'sunAz', 'cover', 'rain', 'snow', 'storm', 'moonPhase', 'moonOn', 'moonUv']) k.u[n] = gl.getUniformLocation(p, n);
+  } catch (e) { console.warn('sky', e); k.failed = true; return; }
+  cv.addEventListener('webglcontextlost', e => { e.preventDefault(); k.failed = true; skyFallback(k); });
+  k.canvas = cv; k.gl = gl;
 }
 
-/** Without WebGL the card still gets a sky: a plain gradient for the time of day. */
-function skyFallback() {
-  const card = document.querySelector('.today-card.live-sky');
+/** Without WebGL: a gradient in the colours of the time of day. */
+function skyFallback(k) {
+  const card = document.querySelector(k.selector);
   if (!card) return;
-  const a = sky.data?.sun ?? 30;
+  const a = k.data?.sun ?? 30;
   card.style.background = a > 8 ? 'linear-gradient(180deg,#2f74d0,#9fd0f6)' : a > -2 ? 'linear-gradient(180deg,#3b5a9a,#ffa66a)'
     : a > -12 ? 'linear-gradient(180deg,#1f2a5e,#c47a8a)' : 'linear-gradient(180deg,#040916,#182a55)';
 }
 
-function skyUniforms() {
-  const gl = sky.gl, u = sky.u, d = sky.data || { sun: 30, hour: -20, moon: 90, cover: .2, rain: 0, snow: 0, storm: 0 };
+function skyUniforms(k) {
+  const gl = k.gl, u = k.u, d = k.data || { sun: 30, hour: -20, moon: 90, cover: .2, rain: 0, snow: 0, storm: 0 };
   const rad = Math.PI / 180;
   gl.uniform1f(u.sunAlt, d.sun * rad);
   // morning sun on the left (east, facing south), evening sun on the right
@@ -160,48 +167,58 @@ function skyUniforms() {
   gl.uniform2f(u.moonUv, .2, .76);
 }
 
-function skyDraw(now) {
-  const cv = sky.canvas, gl = sky.gl;
+function skyDraw(k, now) {
+  const cv = k.canvas, gl = k.gl;
   const w = Math.round(cv.clientWidth * Math.min(devicePixelRatio || 1, 1.5)), h = Math.round(cv.clientHeight * Math.min(devicePixelRatio || 1, 1.5));
   if (!w || !h) return;
   if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; gl.viewport(0, 0, w, h); }
-  gl.uniform2f(sky.u.res, w, h);
-  gl.uniform1f(sky.u.t, ((now - sky.t0) / 1000) % 3600);
+  gl.uniform2f(k.u.res, w, h);
+  gl.uniform1f(k.u.t, ((now - k.t0) / 1000) % 3600);
   gl.drawArrays(gl.TRIANGLES, 0, 3);
 }
 
 const skyStill = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
-function skyLoop(now) {
-  sky.raf = 0;
-  if (!sky.canvas?.isConnected || document.hidden) return;
-  if (now - sky.last >= 33) { sky.last = now; skyDraw(now); }
-  if (!skyStill()) sky.raf = requestAnimationFrame(skyLoop);
+/** At most 30 frames a second, only while the sky is on the page and the window is seen. */
+function skyLoop(k, now) {
+  k.raf = 0;
+  if (!k.canvas?.isConnected || document.hidden) return;
+  if (now - k.last >= 33) { k.last = now; skyDraw(k, now); }
+  if (!skyStill()) k.raf = requestAnimationFrame(t => skyLoop(k, t));
 }
-function skyWake() {
-  if (sky.failed || !sky.canvas?.isConnected) return;
-  if (skyStill()) { skyDraw(sky.t0 + 20000); return; }
-  if (!sky.raf) sky.raf = requestAnimationFrame(skyLoop);
+function skyWake(k) {
+  if (!k || !k.selector) { SKIES.forEach(skyWake); return; }
+  if (k.failed || !k.canvas?.isConnected) return;
+  if (skyStill()) { skyDraw(k, k.t0 + 20000); return; }
+  if (!k.raf) k.raf = requestAnimationFrame(t => skyLoop(k, t));
+}
+
+function mountOn(k) {
+  const card = document.querySelector(k.selector);
+  if (!card) return;
+  if (!k.canvas && !k.failed) skyInit(k);
+  if (k.failed) return skyFallback(k);
+  card.prepend(k.canvas);
+  card.classList.add('gl');
+  skyUniforms(k);
+  skyWake(k);
+}
+async function refreshOn(k) {
+  try { k.data = await invoke('sky', { city: k.city }); } catch { return; }
+  if (k.failed) return skyFallback(k);
+  if (k.gl) { skyUniforms(k); skyWake(k); }
 }
 
 /** Puts the sky behind the today card just drawn. */
-function skyMount() {
-  const card = document.querySelector('.today-card.live-sky');
-  if (!card) return;
-  if (!sky.canvas && !sky.failed) skyInit();
-  if (sky.failed) return skyFallback();
-  card.prepend(sky.canvas);
-  card.classList.add('gl');
-  skyUniforms();
-  skyWake();
-}
-
+function skyMount() { mountOn(sky); }
 /** Asks for the sky again: now and then, and when the weather or settings change. */
-async function skyRefresh() {
-  try { sky.data = await invoke('sky'); } catch { return; }
-  if (sky.failed) return skyFallback();
-  if (sky.gl) { skyUniforms(); skyWake(); }
+async function skyRefresh() { await refreshOn(sky); if (heroSky.city != null) refreshOn(heroSky); }
+
+/** The weather page's top box: the sky of the city shown there. */
+async function heroSkyMount(city) {
+  if (heroSky.city !== city || !heroSky.data) { heroSky.city = city; heroSky.data = null; await refreshOn(heroSky); }
+  mountOn(heroSky);
 }
 
-document.addEventListener('visibilitychange', skyWake);
-matchMedia('(prefers-reduced-motion: reduce)').addEventListener?.('change', skyWake);
+document.addEventListener('visibilitychange', () => skyWake());
+matchMedia('(prefers-reduced-motion: reduce)').addEventListener?.('change', () => skyWake());
 setInterval(skyRefresh, 5 * 60 * 1000);
