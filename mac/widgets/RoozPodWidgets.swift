@@ -1,11 +1,11 @@
 // RoozPod's widgets for the macOS widget gallery: today, the month and the prayer times.
 //
-// The app writes what they show (widget_json in src/planner.h) to widget.json in this
+// The app writes what they show (app/src-tauri/src/widgetkit.rs; widget_json in RoozPod 1) to widget.json in this
 // extension's own folder, ~/Library/Containers/io.github.da3m0nz.RoozPod.Widgets/Data,
 // because an extension signed ad hoc has no shared App Group. Without that file the
 // widgets still show the Persian date, worked out here.
 //
-// Built by tools/build.py with swiftc; there is no Xcode project.
+// Built by tools/mac_widgets.sh with swiftc; there is no Xcode project.
 import CoreText
 import SwiftUI
 import WidgetKit
@@ -25,8 +25,9 @@ struct Model: Decodable {
     }
     struct MonthDay: Decodable { let n: String; let h: Int; let r: Int }
     struct Month: Decodable { let title: String; let offset: Int; let start: Double; let days: [MonthDay] }
-    let accent: [String]
-    let red: [String]
+    // absent with the «فصل» theme: the widget's own colours
+    let accent: [String]?
+    let red: [String]?
     let city: String
     let days: [Day]
     let months: [Month]
@@ -134,8 +135,8 @@ struct Palette {
     let accent: Color, red: Color
     init(_ model: Model?, _ scheme: ColorScheme) {
         let i = scheme == .dark ? 1 : 0
-        if let m = model, m.accent.count == 2, m.red.count == 2 {
-            accent = Color(hex: m.accent[i]); red = Color(hex: m.red[i])
+        if let a = model?.accent, let r = model?.red, a.count == 2, r.count == 2 {
+            accent = Color(hex: a[i]); red = Color(hex: r[i])
         } else {
             accent = Color(hex: i == 1 ? "#e0896a" : "#a5563a"); red = Color(hex: i == 1 ? "#ff7a6b" : "#b04028")
         }

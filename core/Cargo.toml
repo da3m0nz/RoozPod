@@ -1,0 +1,9 @@
+[package]
+name = "roozpod-core"
+version = "2.0.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+description = "RoozPod's calendar engine: Solar Hijri, Gregorian and lunar Hijri dates, events, holidays and the sky."
+
+[dependencies]
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }

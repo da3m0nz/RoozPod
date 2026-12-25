@@ -26,21 +26,30 @@ jobs:
           if ! gh release view "$tag" --repo "${{ github.repository }}" > /dev/null 2>&1 && [ ! -f "docs/releases/$tag.md" ]; then
             echo "::error::Write the notes for $tag in docs/releases/$tag.md"; exit 1
           fi
+  # RoozPod 2 (app/, Tauri), built and packaged as the desktop build checks it
   windows:
     needs: version
     if: needs.version.outputs.new == 'true'
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with: {python-version: '3.12'}
+      - uses: actions/setup-node@v4
+        with: {node-version: 22}
       - shell: bash
         env: {WAQI_TOKEN: '${{ secrets.WAQI_TOKEN }}'}   # the air quality key
         run: |
-          python -m pip install --quiet Pillow uharfbuzz freetype-py ziglang==0.13.0
+          set -e
           for i in 1 2 3; do choco install nsis -y --no-progress > choco.log 2>&1 && break; tail -5 choco.log; sleep 20; done
-          export ZIG="$(python -c 'import ziglang,os;print(os.path.join(os.path.dirname(ziglang.__file__),"zig.exe"))')"
-          python tools/build.py windows
+          (cd app && (npm ci --silent || npm install --silent) && npx tauri build --ci --no-bundle)
+          mkdir -p stage/RoozPod downloads
+          cp target/release/roozpod.exe stage/RoozPod/RoozPod.exe
+          curl -sSfL -o webview2.exe https://go.microsoft.com/fwlink/p/?LinkId=2124703
+          version=$(node -p "require('./app/src-tauri/tauri.conf.json').version")
+          w() { cygpath -w "$PWD/$1"; }   # makensis reads paths from the script's folder
+          "/c/Program Files (x86)/NSIS/makensis.exe" -V2 -DVERSION=$version -DYEAR=$(date +%Y) "-DSOURCE=$(w stage/RoozPod)" \
+            "-DICON=$(w app/src-tauri/icons/icon.ico)" "-DWEBVIEW2=$(w webview2.exe)" "-DART=$(w tools/installer)" "-DOUT=$(w downloads/RoozPod-Windows-Setup.exe)" tools/installer.nsi
+          # the portable copy (needs the WebView2 runtime, which Windows 10 and 11 have)
+          (cd stage && 7z a -tzip -mx=9 ../downloads/RoozPod-Windows-x64.zip RoozPod > /dev/null)
       - uses: actions/upload-artifact@v4
         with: {name: windows, path: 'downloads/*'}
   mac:
@@ -49,12 +58,23 @@ jobs:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with: {python-version: '3.12'}
+      - uses: actions/setup-node@v4
+        with: {node-version: 22}
       - env: {WAQI_TOKEN: '${{ secrets.WAQI_TOKEN }}'}
         run: |
-          python -m pip install --quiet Pillow uharfbuzz freetype-py
-          python tools/build.py mac
+          set -e
+          rustup target add aarch64-apple-darwin x86_64-apple-darwin
+          (cd app && (npm ci --silent || npm install --silent) && npx tauri build --ci --target universal-apple-darwin)
+          app=target/universal-apple-darwin/release/bundle/macos/RoozPod.app
+          version=$(node -p "require('./app/src-tauri/tauri.conf.json').version")
+          bash tools/mac_widgets.sh "$app" "$version"
+          codesign --verify --deep --strict "$app"
+          mkdir -p downloads dmg
+          bash tools/macos-pkg.sh "$app" "$version" tools/installer/installer-background.png downloads/RoozPod-macOS.pkg
+          ditto -c -k --keepParent "$app" downloads/RoozPod-macOS-Universal.zip
+          # RoozPod 1.4.4 and earlier download RoozPod-macOS.dmg to update: it holds the installer package
+          cp downloads/RoozPod-macOS.pkg "dmg/Install RoozPod.pkg"
+          hdiutil create -volname RoozPod -srcfolder dmg -ov -format UDZO downloads/RoozPod-macOS.dmg
       - uses: actions/upload-artifact@v4
         with: {name: mac, path: 'downloads/*'}
   publish:

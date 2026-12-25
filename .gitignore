@@ -2,3 +2,7 @@ build/
 __pycache__/
 .DS_Store
 downloads/
+target/
+app/ui/assets/
+app/node_modules/
+app/src-tauri/gen/

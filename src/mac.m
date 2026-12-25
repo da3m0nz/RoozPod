@@ -182,14 +182,19 @@ extern OSStatus RegisterEventHotKey(UInt32,UInt32,EventHotKeyID,EventTargetRef,U
 extern OSStatus UnregisterEventHotKey(EventHotKeyRef);
 extern EventTargetRef GetApplicationEventTarget(void);
 extern OSStatus InstallEventHandler(EventTargetRef,EventHandlerUPP,unsigned long,const EventTypeSpec*,void*,EventHandlerRef*);
+extern OSStatus GetEventParameter(EventRef,UInt32,UInt32,UInt32*,unsigned long,unsigned long*,void*);
 static OSStatus hotkey_pressed(EventHandlerCallRef h,EventRef e,void *u){
- (void)h;(void)e;(void)u;dispatch_async(dispatch_get_main_queue(),^{[(id)NSApp.delegate performSelector:NSSelectorFromString(@"toggleBoard")];});return noErr;
+ (void)h;(void)u;EventHotKeyID key={0,1};GetEventParameter(e,'----','hkid',NULL,sizeof(key),NULL,&key);
+ NSString *what=key.id==2?@"toggleFull":@"toggleBoard";   /* with Shift: the full window */
+ dispatch_async(dispatch_get_main_queue(),^{[(id)NSApp.delegate performSelector:NSSelectorFromString(what)];});return noErr;
 }
 static void apply_hotkey(void){
- static EventHotKeyRef ref;static bool installed;
+ static EventHotKeyRef ref,full;static bool installed;
  if(!installed){EventTypeSpec t={'keyb',5 /* kEventHotKeyPressed */};InstallEventHandler(GetApplicationEventTarget(),hotkey_pressed,1,&t,NULL,NULL);installed=true;}
  if(ref){UnregisterEventHotKey(ref);ref=NULL;}
- if(!planner.no_hotkey)RegisterEventHotKey(15 /* R */,0x1000|0x0800 /* control, option */,(EventHotKeyID){'RzPd',1},GetApplicationEventTarget(),0,&ref);
+ if(full){UnregisterEventHotKey(full);full=NULL;}
+ if(!planner.no_hotkey){RegisterEventHotKey(15 /* R */,0x1000|0x0800 /* control, option */,(EventHotKeyID){'RzPd',1},GetApplicationEventTarget(),0,&ref);
+  RegisterEventHotKey(15,0x1000|0x0800|0x0200 /* and shift */,(EventHotKeyID){'RzPd',2},GetApplicationEventTarget(),0,&full);}
 }
 /* Open and save panels for the reminder backup. */
 static int export_text(const char *utf8){
@@ -504,7 +509,8 @@ static void fetch_weather(void){
    if(body&&weather_arrived(body.UTF8String?:"")){if(air_due())fetch_air();sync_widget();[(id)NSApp.delegate performSelector:NSSelectorFromString(@"funArrived")];}});
  }] resume];
 }
-static Platform desktop={save_plan,startup,clipboard_text,notify_user,set_mask,save_feeds,open_url,quit_app,apply_hotkey,export_text,import_text,fetch_fun,sync_stickies,format_memo,check_update_now,install_update,sync_widget,fetch_weather,open_file,sync_now,paste_text};
+static void full_window(int on){if(on)[(id)NSApp.delegate performSelector:NSSelectorFromString(@"enterFull")];}   /* the full window */
+static Platform desktop={save_plan,startup,clipboard_text,notify_user,set_mask,save_feeds,open_url,quit_app,apply_hotkey,export_text,import_text,fetch_fun,sync_stickies,format_memo,check_update_now,install_update,sync_widget,fetch_weather,open_file,sync_now,paste_text,full_window};
 static NSTextView *memo_view(void){return [(id)NSApp.delegate performSelector:NSSelectorFromString(@"memoView")];}
 
 static BOOL is_dark(NSAppearance *a){return [[a bestMatchFromAppearancesWithNames:@[NSAppearanceNameAqua,NSAppearanceNameDarkAqua]] isEqual:NSAppearanceNameDarkAqua];}
@@ -519,13 +525,17 @@ static BOOL is_dark(NSAppearance *a){return [[a bestMatchFromAppearancesWithName
 @end
 @interface HoverCard : NSView
 @end
-@interface RoozPod : NSObject <NSApplicationDelegate,NSMenuDelegate,NSPopoverDelegate>{
+@interface RoozPod : NSObject <NSApplicationDelegate,NSMenuDelegate,NSPopoverDelegate,NSWindowDelegate>{
 @public
  NSStatusItem *item;NSPanel *hover;NSPopover *popover;Board *board;NSMenu *menu;
+ NSWindow *fullWindow;   /* the full window, holding the same board when open */
+ BOOL resizing;          /* the full window is being laid out for its new size */
  NSView *fields[MAC_FIELDS];int fieldPage;
  unsigned mask;int lastDay;BOOL lastDark,menuOpen;char snapshot[RP_TEXT];NSMenuItem *todayItem;
 }
 -(void)layoutBoard;
+-(BOOL)shown;
+-(void)closeBoard;
 -(void)syncFields;
 -(void)perform:(int)action;
 -(void)refresh:(BOOL)force;
@@ -603,7 +613,10 @@ _Static_assert(sizeof(field_ids)/sizeof(field_ids[0])==MAC_FIELDS,"one slot a fi
  int h=[self hitAt:e];self.hover=h;self.needsDisplay=YES;
  [(h>=0?NSCursor.pointingHandCursor:NSCursor.arrowCursor) set];}
 -(void)mouseExited:(NSEvent*)e{self.hover=-1;planner.mouse_x=planner.mouse_y=-1;planner.marquee_part=-1;self.needsDisplay=YES;[NSCursor.arrowCursor set];}
--(void)mouseDown:(NSEvent*)e{self.pressed=[self hitAt:e];planner.focus=-1;planner.focus_id=0;[self.window makeFirstResponder:self];
+-(void)mouseDown:(NSEvent*)e{
+ if(planner.wide){NSPoint pt=[self convertPoint:e.locationInWindow fromView:nil];   /* the full window moves by its top strip and its sidebar */
+  if((pt.x>=WIDTH||pt.y<28)&&[self hitAt:e]<0){[self.window performWindowDragWithEvent:e];return;}}
+ self.pressed=[self hitAt:e];planner.focus=-1;planner.focus_id=0;[self.window makeFirstResponder:self];
  self.dragging=NO;self.dragFrom=[self convertPoint:e.locationInWindow fromView:nil].y;self.dragRest=0;}
 /* Dragging a date column: the faster the drag, the more it rolls. */
 -(void)mouseDragged:(NSEvent*)e{
@@ -632,7 +645,7 @@ _Static_assert(sizeof(field_ids)/sizeof(field_ids[0])==MAC_FIELDS,"one slot a fi
 }
 -(void)keyDown:(NSEvent*)e{
  unichar k=e.charactersIgnoringModifiers.length?[e.charactersIgnoringModifiers characterAtIndex:0]:0;
- if(k==27){[self.controller->popover performClose:nil];return;}
+ if(k==27){[self.controller closeBoard];return;}
  /* Tab and Shift-Tab move the focus ring; Space and Return press the part. */
  if(k=='\t'||k==NSBackTabCharacter||k==25){planner_focus_step((e.modifierFlags&NSEventModifierFlagShift)||k!='\t'?-1:1);self.needsDisplay=YES;return;}
  if((k==NSUpArrowFunctionKey||k==NSDownArrowFunctionKey)&&planner.focus>=0&&planner.focus<planner.count&&planner.parts[planner.focus].kind==WHEEL){
@@ -656,7 +669,7 @@ _Static_assert(sizeof(field_ids)/sizeof(field_ids[0])==MAC_FIELDS,"one slot a fi
   int id=shortcut_action([e.charactersIgnoringModifiers characterAtIndex:0]);if(id){[self.controller perform:id];return YES;}}
  return [super performKeyEquivalent:e];
 }
--(void)cancelOperation:(id)sender{[self.controller->popover performClose:nil];}
+-(void)cancelOperation:(id)sender{[self.controller closeBoard];}
 -(void)storeField:(NSView*)v{
  for(int i=0;i<MAC_FIELDS;i++)if(self.controller->fields[i]==v){
   size_t cap;char *dst=field_buffer(field_ids[i],&cap);if(!dst)return;
@@ -774,18 +787,19 @@ static void set_mask(unsigned value){
  planner.reduce_motion=NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion;
  planner_layout(mask);
  if(board.hover>=planner.count)board.hover=-1;
- NSSize size=NSMakeSize(WIDTH,planner.height);
- if(!NSEqualSizes(popover.contentSize,size)){popover.contentSize=size;[board setFrameSize:size];}
+ NSSize size=NSMakeSize(board_width(),planner.height);
+ if(planner.wide){if(!NSEqualSizes(fullWindow.contentView.frame.size,size))[fullWindow setContentSize:size];[board setFrame:NSMakeRect(0,0,size.width,size.height)];}
+ else if(!NSEqualSizes(popover.contentSize,size)){popover.contentSize=size;[board setFrameSize:size];}
  [self syncFields];board.needsDisplay=YES;
  NSAccessibilityPostNotification(board,NSAccessibilityLayoutChangedNotification);
  /* Scrolling titles: repaint about 25 times a second while some are shown. */
  static NSTimer *marquee;
  if(planner.marquee&&!marquee)marquee=[NSTimer scheduledTimerWithTimeInterval:.04 repeats:YES block:^(NSTimer *t){
-  if(!planner.marquee){[t invalidate];marquee=nil;return;}if(self->popover.shown)self->board.needsDisplay=YES;}];
+  if(!planner.marquee){[t invalidate];marquee=nil;return;}if([self shown])self->board.needsDisplay=YES;}];
  /* The moving backdrop: about 20 frames a second while the calendar is open. */
  static NSTimer *motion;
  if(backdrop_moves()&&!motion)motion=[NSTimer scheduledTimerWithTimeInterval:.05 repeats:YES block:^(NSTimer *t){
-  if(!backdrop_moves()||!self->popover.shown){[t invalidate];motion=nil;return;}self->board.needsDisplay=YES;}];
+  if(!backdrop_moves()||![self shown]){[t invalidate];motion=nil;return;}self->board.needsDisplay=YES;}];
 }
 -(void)focusFirstField{
  for(int i=0;i<MAC_FIELDS;i++)if(fields[i]){
@@ -794,7 +808,7 @@ static void set_mask(unsigned value){
  [board.window makeFirstResponder:board];
 }
 -(void)perform:(int)action{
- if(action==HIDE_BOARD){[popover performClose:nil];return;}   /* the – at the top */
+ if(action==HIDE_BOARD){[self closeBoard];return;}   /* the – at the top, or the full window's close */
  int page=planner.page;
  planner_action(desktop,action,mask);
  if(planner.page!=page){   /* cross-fade between pages; the popover eases its size */
@@ -802,17 +816,57 @@ static void set_mask(unsigned value){
   fade.timingFunction=[CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseOut];[board.layer addAnimation:fade forKey:@"page"];
  }
  [self applyAppearance];[self layoutBoard];[self applyOpacity];
+ if(!planner.wide&&!in_small(planner.page)){[self enterFull];return;}   /* the rest of the app is in the full window */
  if(planner.page!=page){board.hover=-1;[self focusFirstField];}
  if(action>=BAR_FIRST&&action<BAR_FIRST+3)[self refresh:YES];   /* the menu bar text, now */
  if(planner.feedback[0]){[NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(clearFeedback) object:nil];[self performSelector:@selector(clearFeedback) withObject:nil afterDelay:FEEDBACK_MS/1000.0];}
 }
--(void)clearFeedback{planner.feedback[0]=0;if(popover.shown)[self layoutBoard];}   /* «تاریخ کپی شد.» goes */
+-(void)clearFeedback{planner.feedback[0]=0;if([self shown])[self layoutBoard];}   /* «تاریخ کپی شد.» goes */
+-(BOOL)shown{return popover.shown||(planner.wide&&fullWindow.visible);}
+-(void)closeBoard{if(planner.wide)[fullWindow performClose:nil];else [popover performClose:nil];}
+/* The full window: the board moves from the popover into an ordinary window (in the Dock and ⌘Tab while open), and back when it closes. */
+-(void)enterFull{
+ if(planner.page==ONBOARD||planner.wide)return;
+ popover.animates=NO;[popover close];popover.animates=YES;[self hideHover];   /* at once: its board moves to the window */
+ if(!fullWindow){
+  fullWindow=[[NSWindow alloc] initWithContentRect:NSMakeRect(0,0,FULL_WIDTH,FULL_HEIGHT) styleMask:NSWindowStyleMaskTitled|NSWindowStyleMaskClosable|NSWindowStyleMaskMiniaturizable|NSWindowStyleMaskResizable|NSWindowStyleMaskFullSizeContentView backing:NSBackingStoreBuffered defer:NO];
+  fullWindow.titlebarAppearsTransparent=YES;fullWindow.titleVisibility=NSWindowTitleHidden;fullWindow.title=@"روزپاد";fullWindow.releasedWhenClosed=NO;fullWindow.delegate=self;
+  fullWindow.contentMinSize=NSMakeSize(MIN_FULL_WIDTH,MIN_FULL_HEIGHT);
+  [fullWindow center];[fullWindow setFrameAutosaveName:@"RoozPodFull"];}
+ {NSSize size=[fullWindow contentRectForFrameRect:fullWindow.frame].size;set_full_size((int)size.width,(int)size.height);}   /* the size it was left at */
+ planner.wide=1;fieldPage=-1;
+ planner.max_height=(int)(fullWindow.screen?:NSScreen.mainScreen).visibleFrame.size.height-40;
+ fullWindow.contentView=board;board.hover=-1;
+ [self layoutBoard];
+ [NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
+ [fullWindow makeKeyAndOrderFront:nil];[NSApp activateIgnoringOtherApps:YES];[fullWindow makeFirstResponder:board];[self focusFirstField];
+}
+-(void)windowDidResize:(NSNotification*)n{   /* dragging its edges: the pages fill the new size */
+ if(n.object!=fullWindow||!planner.wide||resizing)return;
+ NSSize size=[fullWindow contentRectForFrameRect:fullWindow.frame].size;
+ if((int)size.width==full_w&&(int)size.height==full_h)return;
+ set_full_size((int)size.width,(int)size.height);resizing=YES;[self layoutBoard];resizing=NO;
+}
+-(void)toggleFull{   /* Control-Option-Shift-R */
+ if(!planner.onboarded){[self openBoard:ONBOARD];return;}
+ if(planner.wide&&fullWindow.visible&&fullWindow.keyWindow){[self closeBoard];return;}
+ if(planner.wide){[fullWindow makeKeyAndOrderFront:nil];[NSApp activateIgnoringOtherApps:YES];return;}
+ [self enterFull];
+}
+-(void)windowWillClose:(NSNotification*)n{
+ if(n.object!=fullWindow)return;
+ planner.wide=0;fieldPage=-1;fullWindow.contentView=[NSView new];
+ popover.contentViewController.view=board;   /* back in the popover for the next click on the icon */
+ [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
+}
 -(void)applyOpacity{board.window.alphaValue=opacity_step(planner.board_alpha)/255.0;}
 -(void)openBoard:(int)page{
  [self hideHover];
  planner.max_height=(int)(item.button.window.screen?:NSScreen.mainScreen).visibleFrame.size.height-70;
  if(planner.page!=page)open_page(page);   /* the same page as before keeps what was on it */
+ if(!in_small(page)){[self enterFull];return;}   /* a section of the full window */
  [self layoutBoard];
+ if(planner.wide){[fullWindow makeKeyAndOrderFront:nil];[NSApp activateIgnoringOtherApps:YES];[self focusFirstField];return;}   /* the full window is open: bring it forward */
  if(!popover.shown)[popover showRelativeToRect:item.button.bounds ofView:item.button preferredEdge:NSRectEdgeMinY];
  [self applyOpacity];
  [NSApp activateIgnoringOtherApps:YES];[popover.contentViewController.view.window makeKeyWindow];[self focusFirstField];
@@ -822,8 +876,9 @@ static void set_mask(unsigned value){
  if(NSApp.currentEvent.type==NSEventTypeRightMouseUp||(NSApp.currentEvent.modifierFlags&NSEventModifierFlagControl)){
   [popover performClose:nil];[menu popUpMenuPositioningItem:nil atLocation:NSMakePoint(0,-3) inView:item.button];return;
  }
- if(popover.shown)[popover performClose:nil];else [self openBoard:reopen_page()];
+ if([self shown])[self closeBoard];else [self openBoard:reopen_page()];
 }
+-(void)menuFull:(id)s{if(!planner.onboarded){[self openBoard:ONBOARD];return;}[self enterFull];}
 -(void)menuCalendar:(id)s{[self openBoard:planner.onboarded?MONTH:ONBOARD];}
 -(void)menuUpcoming:(id)s{[self openBoard:planner.onboarded?UPCOMING:ONBOARD];}
 -(void)menuNotes:(id)s{[self openBoard:planner.onboarded?NOTES:ONBOARD];}
@@ -831,7 +886,7 @@ static void set_mask(unsigned value){
 -(void)menuCopyText:(id)s{char t[200];date_label(PERSIAN,today(),0,t,sizeof(t));clipboard_text(t);}
 -(void)menuCopyNumber:(id)s{char t[200];date_label(PERSIAN,today(),1,t,sizeof(t));clipboard_text(t);}
 -(void)menuReleases:(id)s{open_url(releases_url);}
--(void)toggleBoard{if(popover.shown)[popover performClose:nil];else [self openBoard:reopen_page()];}
+-(void)toggleBoard{if([self shown])[self closeBoard];else [self openBoard:reopen_page()];}
 -(void)menuConvert:(id)s{[self openBoard:CONVERT];}
 -(void)menuPrayer:(id)s{[self openBoard:PRAYER];}
 -(void)menuSettings:(id)s{[self openBoard:GENERAL];}
@@ -853,8 +908,8 @@ static void set_mask(unsigned value){
  [self applyAppearance];
  {__block NSTimer *away;   /* 90 seconds in another app: the calendar closes itself */
   [NSNotificationCenter.defaultCenter addObserverForName:NSApplicationDidResignActiveNotification object:nil queue:nil usingBlock:^(NSNotification *n){
-   [away invalidate];away=nil;if(!self->popover.shown||planner.close_outside)return;
-   away=[NSTimer scheduledTimerWithTimeInterval:90 repeats:NO block:^(NSTimer *t){away=nil;if(!NSApp.active&&self->popover.shown){[self->popover performClose:nil];idle_reset();}}];}];
+   [away invalidate];away=nil;if(![self shown]||planner.close_outside)return;
+   away=[NSTimer scheduledTimerWithTimeInterval:90 repeats:NO block:^(NSTimer *t){away=nil;if(!NSApp.active&&[self shown]){[self->popover performClose:nil];idle_reset();}}];}];
   [NSNotificationCenter.defaultCenter addObserverForName:NSApplicationDidBecomeActiveNotification object:nil queue:nil usingBlock:^(NSNotification *n){[away invalidate];away=nil;}];}
 
  item=[NSStatusBar.systemStatusBar statusItemWithLength:NSSquareStatusItemLength];
@@ -863,7 +918,7 @@ static void set_mask(unsigned value){
  menu=[[NSMenu alloc] initWithTitle:@"روزپاد"];menu.delegate=self;menu.userInterfaceLayoutDirection=NSUserInterfaceLayoutDirectionRightToLeft;
  /* Today's date heads the menu (filled in when it opens), then pages, copying today's date, and the rest. */
  todayItem=[menu addItemWithTitle:@"" action:nil keyEquivalent:@""];todayItem.enabled=NO;[menu addItem:NSMenuItem.separatorItem];
- for(NSArray *pair in @[@[@"تقویم",@"menuCalendar:"],@[@"پیش رو",@"menuUpcoming:"],@[@"یادآور تازه",@"menuNotes:"],@[@"تبدیل تاریخ",@"menuConvert:"],@[@"جست‌وجو",@"menuSearch:"],@[@"-",@""],
+ for(NSArray *pair in @[@[@"پنجرهٔ کامل",@"menuFull:"],@[@"تقویم",@"menuCalendar:"],@[@"پیش رو",@"menuUpcoming:"],@[@"یادآور تازه",@"menuNotes:"],@[@"ابزار",@"menuConvert:"],@[@"جست‌وجو",@"menuSearch:"],@[@"-",@""],
    @[@"کپی تاریخ امروز",@"menuCopyText:"],@[@"کپی تاریخ عددی امروز",@"menuCopyNumber:"],@[@"-",@""],
    @[@"تنظیمات…",@"menuSettings:"],@[@"دریافت نسخهٔ تازه",@"menuReleases:"],@[@"-",@""],@[@"خروج از روزپاد",@"quit:"]]){
   if([pair[0] isEqual:@"-"]){[menu addItem:NSMenuItem.separatorItem];continue;}
@@ -879,7 +934,7 @@ static void set_mask(unsigned value){
 
  [self refresh:YES];[NSTimer scheduledTimerWithTimeInterval:8 repeats:YES block:^(NSTimer *t){[self refresh:NO];}];
  dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)(1.5*NSEC_PER_SEC)),dispatch_get_main_queue(),^{   /* the backdrop painted ahead of the first opening */
-  if(!self->popover.shown){Canvas c={0};warm_backdrop(&c,palette(is_dark(self->item.button.effectiveAppearance)),self->mask);}});
+  if(![self shown]){Canvas c={0};warm_backdrop(&c,palette(is_dark(self->item.button.effectiveAppearance)),self->mask);}});
  /* Look for a newer release 20 seconds after launch, then daily. */
  dispatch_after(dispatch_time(DISPATCH_TIME_NOW,20*NSEC_PER_SEC),dispatch_get_main_queue(),^{[self checkRelease];});
  [NSTimer scheduledTimerWithTimeInterval:24*3600 repeats:YES block:^(NSTimer *t){[self checkRelease];}];
@@ -894,11 +949,11 @@ static void set_mask(unsigned value){
   NSUInteger page=[names indexOfObject:args[at+1]];
   if(page!=NSNotFound)dispatch_async(dispatch_get_main_queue(),^{[self openBoard:(int)page];});
  }else if(!planner.onboarded)   /* first run: the setup opens by itself */
-  dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)(1.5*NSEC_PER_SEC)),dispatch_get_main_queue(),^{if(!self->popover.shown)[self openBoard:ONBOARD];});
+  dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)(1.5*NSEC_PER_SEC)),dispatch_get_main_queue(),^{if(![self shown])[self openBoard:ONBOARD];});
 }
 -(void)openMemos{[self openBoard:MEMOS];}
 -(NSTextView*)memoView{for(int i=0;i<MAC_FIELDS;i++)if(field_ids[i]==MEMO_FIELD&&[fields[i] isKindOfClass:NSScrollView.class])return ((NSScrollView*)fields[i]).documentView;return nil;}
--(void)funArrived{[self refresh:YES];if(popover.shown)[self layoutBoard];}
+-(void)funArrived{[self refresh:YES];if([self shown])[self layoutBoard];}
 -(void)checkRelease{
  if(planner.no_update_check)return;
  [self checkReleaseNow];
@@ -909,7 +964,7 @@ static void set_mask(unsigned value){
  NSURLSessionConfiguration *config=NSURLSessionConfiguration.ephemeralSessionConfiguration;config.timeoutIntervalForRequest=15;
  [[[NSURLSession sessionWithConfiguration:config] dataTaskWithRequest:req completionHandler:^(NSData *data,NSURLResponse *r,NSError *error){
   NSString *body=data&&!error?[[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding]:@"";
-  dispatch_async(dispatch_get_main_queue(),^{if(release_checked(body.UTF8String?:""))announce_update(desktop);if(self->popover.shown)[self layoutBoard];});
+  dispatch_async(dispatch_get_main_queue(),^{if(release_checked(body.UTF8String?:""))announce_update(desktop);if([self shown])[self layoutBoard];});
  }] resume];
 }
 -(void)refresh:(BOOL)force{
@@ -917,7 +972,7 @@ static void set_mask(unsigned value){
  int j=today();FeedJob *job=begin_feed(mask,j);
  if(job)dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY,0),^{fetch_job(job);dispatch_async(dispatch_get_main_queue(),^{finish_feed(job);[self refresh:YES];});});
  planner_tick(desktop,mask,time(NULL));if(weather_due()||history_due())fetch_weather();else if(air_due())fetch_air();
- if(sync_read(NO)){save_plan();sync_stickies();if(popover.shown)[self layoutBoard];}   /* changed on another computer */static time_t last_minute;time_t minute=time(NULL)/60;
+ if(sync_read(NO)){save_plan();sync_stickies();if([self shown])[self layoutBoard];}   /* changed on another computer */static time_t last_minute;time_t minute=time(NULL)/60;
  if(!force&&lastDay==j&&dark==lastDark&&minute==last_minute)return;
  last_minute=minute;lastDay=j;lastDark=dark;
  if(planner.widget)sync_widget();   /* a new day, or new weather */
@@ -934,11 +989,11 @@ static void set_mask(unsigned value){
   item.length=*text?NSVariableStatusItemLength:NSSquareStatusItemLength;item.button.title=*text?string(text):@"";item.button.imagePosition=*text?NSImageLeading:NSImageOnly;
   item.button.font=[NSFont monospacedDigitSystemFontOfSize:13 weight:NSFontWeightRegular];}
  display_preferences(mask);day_snapshot(mask,snapshot);write_widget_data(mask);
- if(popover.shown)[self layoutBoard];
+ if([self shown])[self layoutBoard];
  hover.contentView.needsDisplay=YES;if(hover.visible)[self showHover];
 }
 -(void)showHover{
- if(menuOpen||popover.shown)return;
+ if(menuOpen||[self shown])return;
  Canvas c={0};int h=hover_page(&c,snapshot,palette(lastDark),false);
  NSStatusBarButton *b=item.button;NSRect anchor=[b.window convertRectToScreen:[b convertRect:b.bounds toView:nil]];
  NSRect screen=b.window.screen.frame;CGFloat x=MIN(MAX(NSMidX(anchor)-WIDTH/2,NSMinX(screen)+4),NSMaxX(screen)-WIDTH-4);

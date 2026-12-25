@@ -25,6 +25,15 @@ jobs:
           gcc -O1 -c src/feed.c -I build/ical -o feed.o
           g++ -O1 -c src/core.cpp -o core.o
           gcc tests/feed.c feed.o core.o duk.o -lm -o feedcheck && TZ=UTC ./feedcheck > /dev/null
+      - name: Rust engine matches the C++ engine
+        run: |
+          python tools/tables_rs.py && python tools/geo_rs.py && git diff --exit-code core/src/tables.rs core/src/places.rs core/src/banks.rs
+          cargo test --release -q
+          python tools/golden.py 1
+      - name: RoozPod 2's interface scripts load together
+        # they share one scope in the page, so a name given twice stops a whole file from loading
+        run: |
+          cd app/ui && grep -o 'src="[a-z]*\.js"' index.html | sed 's/src="//;s/"//' | xargs cat > /tmp/ui-all.js && node --check /tmp/ui-all.js
       - name: Render interface previews
         run: |
           sudo apt-get update -qq > /dev/null
@@ -153,6 +162,171 @@ jobs:
         with: {name: mac, path: 'downloads/*'}
       - uses: actions/upload-artifact@v4
         with: {name: mac-screens, path: 'mac-*.png'}
+
+  app:
+    # RoozPod 2 (Tauri): the YoRHa Software installers, installed over the latest RoozPod 1
+    # release, launched, and removed again. Not released yet.
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: {node-version: 22}
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: tauri2-${{ matrix.os }}-${{ hashFiles('Cargo.lock') }}
+      - name: Build RoozPod 2 for Windows
+        if: runner.os == 'Windows'
+        shell: bash
+        env: {WAQI_TOKEN: '${{ secrets.WAQI_TOKEN }}'}   # the air quality key; empty on forks
+        run: |
+          set -e
+          for i in 1 2 3; do choco install nsis -y --no-progress > choco.log 2>&1 && break; tail -5 choco.log; sleep 20; done
+          (cd app && (npm ci --silent || npm install --silent) && npx tauri build --ci --no-bundle)
+          mkdir -p stage downloads2
+          cp target/release/roozpod.exe stage/RoozPod.exe
+          curl -sSfL -o webview2.exe https://go.microsoft.com/fwlink/p/?LinkId=2124703
+          version=$(node -p "require('./app/src-tauri/tauri.conf.json').version")
+          w() { cygpath -w "$PWD/$1"; }   # makensis reads paths from the script's folder
+          "/c/Program Files (x86)/NSIS/makensis.exe" -V2 -DVERSION=$version -DYEAR=$(date +%Y) "-DSOURCE=$(w stage)" \
+            "-DICON=$(w app/src-tauri/icons/icon.ico)" "-DWEBVIEW2=$(w webview2.exe)" "-DART=$(w tools/installer)" "-DOUT=$(w downloads2/RoozPod-Windows-Setup.exe)" tools/installer.nsi
+      - name: Install over RoozPod 1, launch and uninstall
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Invoke-WebRequest https://github.com/da3m0nz/RoozPod/releases/latest/download/RoozPod-Windows-Setup.exe -OutFile old-setup.exe
+          Start-Process old-setup.exe -ArgumentList '/S' -Wait
+          $dir = "$env:ProgramFiles\YoRHa Software\RoozPod"
+          if (-not (Test-Path "$dir\RoozPod.exe")) { throw "RoozPod 1 did not install" }
+          $runKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+          if (-not (Test-Path $runKey)) { New-Item $runKey | Out-Null }
+          New-ItemProperty $runKey -Name RoozPod -Value "`"$dir\RoozPod.exe`"" -Force | Out-Null
+          New-Item -Force 'HKCU:\Software\RoozPod' | Out-Null
+          New-ItemProperty 'HKCU:\Software\RoozPod' -Name Theme -Value 2 -PropertyType DWord -Force | Out-Null
+          Start-Process downloads2/RoozPod-Windows-Setup.exe -ArgumentList '/S' -Wait
+          $files = (Get-ChildItem $dir -Name) -join ','
+          if ($files -ne 'RoozPod.exe,Uninstall.exe') { throw "Unexpected files in $dir`: $files" }
+          $run = (Get-ItemProperty $runKey).RoozPod
+          if ($run -ne "`"$dir\RoozPod.exe`"") { throw "Open at sign-in points at $run" }
+          if (-not (Test-Path "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\YoRHa Software\RoozPod.lnk")) { throw "No Start menu shortcut" }
+          $entry = Get-ItemProperty 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\RoozPod'
+          if ($entry.DisplayVersion -notlike '2.*' -or $entry.Publisher -ne 'YoRHa Software') { throw "Unexpected entry: $($entry.DisplayVersion) / $($entry.Publisher)" }
+          $p = Start-Process "$dir\RoozPod.exe" -PassThru
+          Start-Sleep 12
+          if ($p.HasExited) { throw "RoozPod 2 exited at start ($($p.ExitCode))" }
+          $settings = Get-Content "$env:APPDATA\io.github.da3m0nz.RoozPod\settings.json" | ConvertFrom-Json
+          # RoozPod 2 starts with its own settings (RoozPod 1's reminders and notes come over)
+          if ($settings.theme -eq 2) { throw "RoozPod 1's settings were carried over" }
+          Stop-Process -Id $p.Id
+          Start-Process "$dir\Uninstall.exe" -ArgumentList '/S' -Wait
+          Start-Sleep 3
+          if (Test-Path "$dir\RoozPod.exe") { throw "The uninstaller left RoozPod.exe behind" }
+          if (Test-Path "$env:ProgramFiles\YoRHa Software") { throw "The uninstaller left the YoRHa Software folder behind" }
+      - name: Build RoozPod 2 for macOS
+        if: runner.os == 'macOS'
+        env: {WAQI_TOKEN: '${{ secrets.WAQI_TOKEN }}'}
+        run: |
+          set -e
+          rustup target add aarch64-apple-darwin x86_64-apple-darwin
+          (cd app && (npm ci --silent || npm install --silent) && npx tauri build --ci --target universal-apple-darwin)
+          app=target/universal-apple-darwin/release/bundle/macos/RoozPod.app
+          lipo "$app/Contents/MacOS/$(ls "$app/Contents/MacOS" | head -1)" -verify_arch arm64 x86_64
+          version=$(node -p "require('./app/src-tauri/tauri.conf.json').version")
+          # the widgets for the widget gallery (mac/widgets), inside the app
+          bash tools/mac_widgets.sh "$app" "$version"
+          codesign --verify --deep --strict "$app"
+          mkdir -p downloads2
+          bash tools/macos-pkg.sh "$app" "$version" tools/installer/installer-background.png downloads2/RoozPod-macOS.pkg
+      - name: Install over RoozPod 1, launch and remove
+        if: runner.os == 'macOS'
+        run: |
+          set -e
+          curl -sSfL -o old.pkg https://github.com/da3m0nz/RoozPod/releases/latest/download/RoozPod-macOS.pkg
+          sudo installer -pkg old.pkg -target /
+          defaults write io.github.da3m0nz.RoozPod theme -int 2
+          sudo installer -pkg downloads2/RoozPod-macOS.pkg -target /
+          app="/Applications/YoRHa Software/RoozPod.app"
+          codesign --verify --deep --strict "$app"
+          test "$(defaults read "$app/Contents/Info" CFBundleShortVersionString)" = "$(node -p "require('./app/src-tauri/tauri.conf.json').version")"
+          # the widgets: built for both chips, sandboxed, and known to macOS once installed
+          ext="$app/Contents/PlugIns/RoozPodWidgets.appex"
+          lipo "$ext/Contents/MacOS/RoozPodWidgets" -verify_arch arm64 x86_64
+          codesign -d --entitlements - "$ext" 2>/dev/null | grep -q app-sandbox
+          test "$(defaults read "$ext/Contents/Info" CFBundleShortVersionString)" = "$(node -p "require('./app/src-tauri/tauri.conf.json').version")"
+          /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$app"
+          pluginkit -m -v -i io.github.da3m0nz.RoozPod.Widgets || true
+          "$app/Contents/MacOS/$(ls "$app/Contents/MacOS" | head -1)" & pid=$!
+          sleep 12
+          kill -0 $pid || { echo "::error::RoozPod 2 exited at start"; exit 1; }
+          # RoozPod 2 starts with its own settings (RoozPod 1's reminders and notes come over)
+          ! grep -q '"theme": 2' "$HOME/Library/Application Support/io.github.da3m0nz.RoozPod/settings.json" || { echo "::error::RoozPod 1's settings were carried over"; exit 1; }
+          kill $pid
+          sudo rm -rf "/Applications/YoRHa Software"
+      - name: Capture RoozPod 2's windows (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          # a colourful wallpaper, so the glass and the corners show
+          Add-Type -AssemblyName System.Drawing, System.Windows.Forms
+          $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+          $g = [System.Drawing.Graphics]::FromImage($bmp)
+          $brush = New-Object System.Drawing.Drawing2D.LinearGradientBrush ([System.Drawing.Point]::new(0, 0)), ([System.Drawing.Point]::new($b.Width, $b.Height)), ([System.Drawing.Color]::FromArgb(255, 122, 89)), ([System.Drawing.Color]::FromArgb(47, 120, 220))
+          $g.FillRectangle($brush, 0, 0, $b.Width, $b.Height)
+          $bmp.Save("$PWD\wall.bmp", [System.Drawing.Imaging.ImageFormat]::Bmp)
+          Add-Type 'using System.Runtime.InteropServices; public class W { [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int SystemParametersInfo(int a, int b, string c, int d); }'
+          [W]::SystemParametersInfo(20, 0, "$PWD\wall.bmp", 3) | Out-Null
+          New-Item -ItemType Directory -Force shots2 | Out-Null
+          function Shot($name) {
+            $s = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+            $sg = [System.Drawing.Graphics]::FromImage($s)
+            $sg.CopyFromScreen(0, 0, 0, 0, $s.Size)
+            $s.Save("$PWD\shots2\$name.png", [System.Drawing.Imaging.ImageFormat]::Png)
+          }
+          foreach ($arg in '--open', '--full', '--hover') {
+            $p = Start-Process stage/RoozPod.exe -ArgumentList $arg -PassThru
+            Start-Sleep 12
+            Shot ("win" + $arg)
+            Stop-Process -Id $p.Id -ErrorAction SilentlyContinue
+            Start-Sleep 2
+          }
+          # the small window see-through (55%), past the first-start pages
+          $dir = "$env:APPDATA\io.github.da3m0nz.RoozPod"
+          New-Item -ItemType Directory -Force $dir | Out-Null
+          '{"onboarded":true,"opacity":[3,3,3]}' | Set-Content -Encoding ascii "$dir\settings.json"
+          $p = Start-Process stage/RoozPod.exe -ArgumentList '--open' -PassThru
+          Start-Sleep 12
+          Shot "win--glass"
+          Stop-Process -Id $p.Id -ErrorAction SilentlyContinue
+      - name: Capture RoozPod 2's windows (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          mkdir -p shots2
+          app=target/universal-apple-darwin/release/bundle/macos/RoozPod.app
+          bin="$app/Contents/MacOS/$(ls "$app/Contents/MacOS" | head -1)"
+          for arg in --open --full --hover; do
+            "$bin" $arg & pid=$!
+            sleep 12
+            screencapture -x "shots2/mac$arg.png" || true
+            kill $pid || true
+            sleep 2
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: roozpod2-screens-${{ runner.os }}
+          path: shots2/*.png
+      - uses: actions/upload-artifact@v4
+        with:
+          name: roozpod2-${{ runner.os }}
+          path: downloads2/*
 
   screenshots:
     # Keeps the latest captures on the ci/screenshots branch for review.

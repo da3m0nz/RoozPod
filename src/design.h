@@ -17,7 +17,14 @@
 #include "weather_icons.h"
 #include "ui_icons.h"
 
-enum { WIDTH=472, CONTENT=WIDTH-2*MARGIN };   /* wide enough for the six tabs, the gear and – with room around each */
+/* The width pages are laid out in: the small window's, or in the full window the room beside its sidebar.
+   The small window is wide enough for the six tabs, the gear and – with room around each. */
+enum { POPOVER_WIDTH=472, FULL_WIDTH=1120, FULL_HEIGHT=700, MIN_FULL_WIDTH=960, MIN_FULL_HEIGHT=600, SIDEBAR_WIDTH=208 };   /* the full window's size when first opened, and the smallest it can be dragged to */
+static int full_w=FULL_WIDTH,full_h=FULL_HEIGHT;   /* the full window's size now (it can be resized) */
+static void set_full_size(int w,int h){full_w=w<MIN_FULL_WIDTH?MIN_FULL_WIDTH:w;full_h=h<MIN_FULL_HEIGHT?MIN_FULL_HEIGHT:h;}
+static int ui_width=POPOVER_WIDTH;
+#define WIDTH ui_width
+#define CONTENT (ui_width-2*MARGIN)
 enum { LEADING, CENTER, TRAILING, JUSTIFIED };
 typedef struct {int x,y,w,h;} Box;
 typedef struct Canvas Canvas;
@@ -443,8 +450,10 @@ static bool all_latin(const char *s){
  return letter;
 }
 /* Panels: each theme its own. */
+static bool flat_ui;   /* the full window: flat panels on a hairline, no shadows or glows (as calendar apps draw them) */
 static void glass(Canvas *c,Box b,int radius,Palette p){
  radius=radius_of(p,radius);
+ if(flat_ui&&p.theme!=THEME_YORHA){fill(c,b,radius,p.glass);rim(c,b,radius,p.glassEdge);return;}
  switch(p.theme){
  case THEME_MINIMAL:fill(c,b,radius,p.glass);rim(c,b,radius,p.glassEdge);return;
  case THEME_YORHA:   /* square, outlined, with small marks at the corners */
@@ -499,7 +508,7 @@ static void divider(Canvas *c,int x,int y,int w,int rgb){fill(c,box(x,y,w,1),0,r
 /* Glyphs drawn with strokes so they look identical on both systems. */
 /* The interface icons, from Fluent UI System Icons (src/ui_icons.h, in this order). */
 enum { ICON_NONE, ICON_GEAR, ICON_FORWARD, ICON_BACKWARD, ICON_SEARCH, ICON_CLOSE, ICON_TRASH, ICON_CALENDAR, ICON_MOON, ICON_CLOCK, ICON_STAR, ICON_CHECK, ICON_BELL, ICON_BELL_ON,
-       ICON_BOLD, ICON_UNDERLINE, ICON_STRIKE, ICON_LIST, ICON_CHECKLIST, ICON_LINK, ICON_BOX, ICON_BOX_ON, ICON_ITALIC, ICON_HIDE };
+       ICON_BOLD, ICON_UNDERLINE, ICON_STRIKE, ICON_LIST, ICON_CHECKLIST, ICON_LINK, ICON_BOX, ICON_BOX_ON, ICON_ITALIC, ICON_HIDE, ICON_WEEK, ICON_NOTE, ICON_TOOLS, ICON_EXPAND };
 /* An icon from Fluent UI, size points square, centred on (cx, cy), in the colour of the text around it:
    the outline, or the filled one for something switched on. */
 static void icon_drawn(Canvas *c,int kind,int cx,int cy,int size,int rgb,bool filled){
@@ -676,7 +685,10 @@ static int memo_color(int k,bool dark){
 /* Clocks for the hover card, e.g. "تهران ۱۴:۳۵ ـ لندن ۱۱:۰۵", and the weather with its sign; set by the planner. */
 static char hover_clocks[300],hover_temp[32],hover_weather[160];static int hover_weather_code,hover_weather_day;
 /* Floating card shown while the pointer rests on the tray or menu bar icon. */
-static int hover_page(Canvas *c,const char *data,Palette p,bool draw){
+static int hover_page_at(Canvas *c,const char *data,Palette p,bool draw);
+/* The hover card is the small window's width, whichever window is open. */
+static int hover_page(Canvas *c,const char *data,Palette p,bool draw){int was=ui_width;ui_width=POPOVER_WIDTH;int h=hover_page_at(c,data,p,draw);ui_width=was;return h;}
+static int hover_page_at(Canvas *c,const char *data,Palette p,bool draw){
  char buf[RP_TEXT];snprintf(buf,sizeof(buf),"%s",data);
  char *rows[3];int nr=0;char weekday[64]="";
  int index=0;
