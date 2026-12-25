@@ -98,7 +98,8 @@ button:focus-visible, [tabindex]:focus-visible { outline: 2px solid var(--accent
 .group li { position: relative; padding: 3px 18px 3px 0; line-height: 1.6; }
 .group li::before { content: ""; position: absolute; right: 2px; top: 13px; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
 .group li.moon::before { display: none; }
-.group li.moon svg { position: absolute; right: -2px; top: 6px; }
+/* centred on the bullets above and below it (5px from the edge, 16px down), clear of the text */
+.group li.moon svg { position: absolute; right: -2px; top: 9px; width: 14px; height: 14px; }
 .empty { color: var(--muted); font-size: var(--footnote); margin-top: 10px; }
 
 /* ---------- the small window ---------- */
