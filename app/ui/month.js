@@ -27,13 +27,16 @@ function monthGrid(m) {
     h += `<div class="${cls}" data-day="${c.day}" role="button" tabindex="${c.day === state.day ? 0 : -1}" aria-label="${esc(said)}" ${c.day === state.day ? 'aria-current="date"' : ''}>${inner}</div>`;
   }
   h += '</div>';
-  if (wide) {
-    // under the grid: this month's holidays and reminders, in order
-    const list = m.cells.flatMap(c => c.chips.filter(x => x.role).map(x => [c, x]));
-    if (list.length) h += `<div class="month-list"><h2 class="section">تعطیلات و یادآورهای این ماه</h2><div class="card rows">${list.map(([c, x]) =>
-      `<button class="item month-item" data-day="${c.day}"><b class="${x.role === 1 ? 'red' : 'accent'}">${c.number}</b><span class="text">${esc(x.text)}</span></button>`).join('')}</div></div>`;
-  }
+  if (wide) h += monthList(m, 'in-month');
   return h;
+}
+/** This month's holidays and reminders, in order. The large window draws it in three places and
+ *  its size picks one (style.css): under the month, under the day card, or in a pane of its own. */
+function monthList(m, where) {
+  const list = m.cells.flatMap(c => c.chips.filter(x => x.role).map(x => [c, x]));
+  if (!list.length) return '';
+  return `<div class="month-list ${where}"><h2 class="section">تعطیلات و یادآورهای این ماه</h2><div class="card rows">${list.map(([c, x]) =>
+    `<button class="item month-item" data-day="${c.day}"><b class="${x.role === 1 ? 'red' : 'accent'}">${c.number}</b><span class="text">${esc(x.text)}</span></button>`).join('')}</div></div>`;
 }
 
 async function weekList() {
@@ -179,7 +182,8 @@ pages.month = async function (main) {
         <button class="btn" data-go="0">امروز</button>
         <button class="btn round" data-go="1" title="${unit} بعد" aria-label="${unit} بعد">${icon('chevron_left')}</button></div></div>
         ${body}</div>
-      <div class="dayside">${dayCard(d, w, p)}</div>`;
+      ${(pane => pane ? `<div class="month-side">${pane}</div>` : '')(state.week ? '' : monthList(m, 'in-pane'))}
+      <div class="dayside">${dayCard(d, w, p)}${state.week ? '' : monthList(m, 'in-side')}</div>`;
   } else {
     // the clocks and the window's buttons; the month and its Gregorian and Hijri months; month or
     // week with the arrows and «امروز»; the days as tiles; the weather in its own box; the day

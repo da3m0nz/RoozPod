@@ -1265,3 +1265,32 @@ html[data-strong="1"] .lit::before, html[data-strong="1"] .lit::after { display:
   background: var(--control); border: 1px solid var(--edge); box-shadow: 0 1px 0 var(--edge); color: var(--ink); }
 .shortcut-list .key-plus { color: var(--muted); font-size: 11px; }
 .shortcut-list .key-to { color: var(--muted); font-size: 12px; padding: 0 2px; }
+
+/* ---------- large and extra-large windows ----------
+   After Material 3's window size classes: large from 1200 px, extra-large from 1600 px. Nothing
+   stretches across a wide screen: pages stop at a readable width in the middle, and the calendar
+   gets a pane more instead of bigger tiles. Under 1200 px nothing here applies. */
+:where(body.full #main:not(.calendar)) > * { max-width: 1280px; margin-inline: auto; }
+.month-list.in-side, .month-side { display: none; }
+.month-list.in-side { margin-top: 18px; }
+@media (min-width: 1200px) {
+  /* the tiles stay nearly square; the month's width comes from the window's height, so six rows
+     always fit, and the panes sit together in the middle */
+  .main.calendar { --month-w: min(100%, calc((100vh - 200px) / 6 / .86 * 7 + 36px));
+    grid-template-columns: minmax(0, var(--month-w)) 400px; justify-content: center; }
+  .full .day .n { font-size: clamp(15px, 1.9cqi, 19px); }
+  .full .day .alt { font-size: clamp(10.5px, 1.2cqi, 12px); }
+  .month-list.in-month { display: none; }
+  .month-list.in-side { display: block; }  /* tools and settings: the list and its page together in the middle, like every other page */
+  .tools { justify-content: center; }
+}
+@media (min-width: 1600px) {
+  /* a third pane between the month and the day: the month's holidays and reminders */
+  .main.calendar { grid-template-columns: minmax(0, var(--month-w)) 300px 400px; }
+  .main.calendar:not(:has(.month-side)) { grid-template-columns: minmax(0, var(--month-w)) 400px; }
+  .month-side { display: block; grid-column: 2; grid-row: 1; overflow: auto; min-height: 0; padding-top: 62px; }
+  .month-side::-webkit-scrollbar { width: 0; }
+  .month-side .month-list { margin-top: 0; }
+  .month-side + .dayside { grid-column: 3; }
+  .month-list.in-side { display: none; }
+}
