@@ -228,7 +228,7 @@ function windowControls() {
   const b = (act, ic, name, cls = '') => `<button class="wc ${cls}" data-act="${act}" title="${name}" aria-label="${name}">${icon(ic)}</button>`;
   const buttons = wide
     ? b('minimize', 'subtract', 'کوچک کردن') + b('maximize', state.maximized ? 'square_multiple' : 'square', state.maximized ? 'اندازهٔ قبل' : 'تمام‌صفحه') + b('hide', 'dismiss', 'بستن', 'close')
-    : b('settings', 'settings', 'تنظیمات') + b('full', 'arrow_maximize', 'پنجرهٔ بزرگ') + b('hide', 'dismiss', 'بستن', 'close');
+    : b('settings', 'settings', 'تنظیمات') + b('tools', 'toolbox', 'ابزار') + b('full', 'arrow_maximize', 'پنجرهٔ بزرگ') + b('hide', 'dismiss', 'بستن', 'close');
   return `<div class="winbar">${themeSwitch()}${wallSwitch()}<div class="wc-group" role="group" aria-label="پنجره">${buttons}</div></div>`;
 }
 /** Next to the light/dark switch, when the daily wallpaper is on: a small landscape that slides
@@ -321,6 +321,7 @@ document.addEventListener('click', e => {
   else if (t.dataset.act === 'hide') flushNote().finally(() => invoke('hide_window', { label }));
   else if (t.dataset.act === 'full') invoke('switch_window', { toFull: true });
   else if (t.dataset.act === 'settings') open('settings');
+  else if (t.dataset.act === 'tools') invoke('switch_window', { toFull: true, page: 'tools' });   // the tools need the large window's room
   else if (t.dataset.act === 'theme') toggleTheme(t);
   else if (t.dataset.act === 'wall') nextWallpaper(t);
   else if (t.dataset.act === 'minimize') tauri.window.getCurrentWindow().minimize();

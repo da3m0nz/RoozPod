@@ -79,8 +79,8 @@ function detail(w) {
   return `<div class="wx-detail">
     <section class="wx-hero-card live-sky mood-${d.kind}">
       ${weatherIcon(d.icon, 120)}
-      <div class="wx-hero-main"><h1 class="heading">${esc(w.city)}</h1><b class="wx-hero-temp deg">${d.temp}</b>
-        <span>${esc(d.words)}${n.feels ? ` · احساس <span class="deg">${n.feels}</span>` : ''}</span></div>
+      <div class="wx-hero-main"><b class="wx-hero-temp deg">${d.temp}</b><i class="wx-hero-rule" aria-hidden="true"></i>
+        <div class="wx-hero-lines"><h1>${esc(w.city)}</h1><span>${esc(d.words)}</span>${n.feels ? `<span>احساس <b class="deg">${n.feels}</b></span>` : ''}</div></div>
       <div class="wx-hero-side"><span>بیشینه <b class="deg">${d.high}</b></span><span>کمینه <b class="deg">${d.low}</b></span>${d.rain ? `<span>بارش <b>${esc(d.rain)}</b></span>` : ''}</div>
     </section>
     <div class="wx-tiles">${stat('temperature', 'احساس', n.feels)}${stat('drop', 'رطوبت', n.humidity)}${stat('weather_squalls', 'باد', n.wind, 'کیلومتر بر ساعت')}${stat('weather_sunny', 'احتمال بارش', d.rain)}</div>

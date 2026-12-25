@@ -921,11 +921,16 @@ html.wiping body:not(.theme-ghost) { -webkit-mask: radial-gradient(circle at var
 .wx-hero-card.mood-storm { --sky: linear-gradient(150deg, #2d2f4f, #555a85); }
 html[data-dark="1"] .wx-hero-card { filter: brightness(.86) saturate(1.05); }
 .wx-hero-card .wx-icon { margin: -14px 0; filter: drop-shadow(0 4px 10px rgb(0 0 0 / .2)) !important; }
-.wx-hero-main { display: grid; line-height: 1.25; min-width: 0; }
-.wx-hero-main h1 { margin: 0; font-size: 22px; }
-.wx-hero-temp { font-size: 58px; font-weight: 800; line-height: 1.05; justify-self: start; }
-.wx-hero-main > span { font-size: var(--footnote); opacity: .92; }
-.wx-hero-side { display: grid; gap: 4px; font-size: var(--footnote); text-align: left; white-space: nowrap; opacity: .95; }
+/* the temperature large and alone; beside it, past a thin line, the city, the sky and how it feels,
+   in three lines the size of the max / min / rain column on the other side */
+.wx-hero-main { display: flex; align-items: center; gap: 16px; line-height: 1.25; min-width: 0; }
+.wx-hero-rule { width: 1px; align-self: stretch; margin: 6px 0; background: rgb(255 255 255 / .3); }
+.wx-hero-lines { display: grid; gap: 4px; font-size: var(--footnote); min-width: 0; }
+.wx-hero-lines h1 { margin: 0; font-size: 15px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wx-hero-lines b { font-weight: 700; }
+.wx-hero-temp { font-size: 58px; font-weight: 800; line-height: 1.05; flex: none; }
+.wx-hero-lines > span { opacity: .92; }
+.wx-hero-side { display: grid; gap: 4px; align-self: center; font-size: var(--footnote); text-align: left; white-space: nowrap; opacity: .95; }
 .wx-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
 .wx-tile { display: grid; gap: 2px; padding: 10px 14px; font-size: var(--caption); color: var(--muted); }
 .wx-tile .icon { width: 17px; height: 17px; }
