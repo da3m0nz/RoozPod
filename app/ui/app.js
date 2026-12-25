@@ -107,7 +107,8 @@ function applyTheme(month) {
   const step = label === 'notice' ? state.settings?.notice_opacity ?? 1 : which < 0 ? 0 : (state.settings?.opacity?.[which] || 0);
   const alpha = root.dataset.os === 'win' ? 100 : [100, 85, 70, 55][step] ?? 100;
   // the system's glass under the page follows the app's light or dark
-  if (!desk && applyTheme.dark !== dark) { applyTheme.dark = dark; invoke('window_theme', { dark }).catch(() => {}); }
+  const want = a === 0 ? 'system' : dark;
+  if (!desk && applyTheme.dark !== want) { applyTheme.dark = want; invoke('window_theme', { dark, system: a === 0 }).catch(() => {}); }
   const see = (c, a) => a >= 100 ? c : `color-mix(in srgb, ${c} ${a}%, transparent)`;
   root.style.setProperty('--bg', see(p.paper, alpha));
   root.style.setProperty('--bg2', see(p.g || p.paper, alpha));   // the far end of the window's soft gradient
@@ -228,7 +229,22 @@ function windowControls() {
   const buttons = wide
     ? b('minimize', 'subtract', 'کوچک کردن') + b('maximize', state.maximized ? 'square_multiple' : 'square', state.maximized ? 'اندازهٔ قبل' : 'تمام‌صفحه') + b('hide', 'dismiss', 'بستن', 'close')
     : b('settings', 'settings', 'تنظیمات') + b('full', 'arrow_maximize', 'پنجرهٔ بزرگ') + b('hide', 'dismiss', 'بستن', 'close');
-  return `<div class="winbar">${themeSwitch()}<div class="wc-group" role="group" aria-label="پنجره">${buttons}</div></div>`;
+  return `<div class="winbar">${themeSwitch()}${wallSwitch()}<div class="wc-group" role="group" aria-label="پنجره">${buttons}</div></div>`;
+}
+/** Next to the light/dark switch, when the daily wallpaper is on: a small landscape that slides
+ *  away for another one as the desktop's picture changes. */
+function wallSwitch() {
+  if (!state.settings?.wall || desk) return '';
+  const scene = k => `<span class="scene ${k}" aria-hidden="true"><i class="sun"></i><i class="hill one"></i><i class="hill two"></i></span>`;
+  return `<button class="wall-flip ${wallSwitch.alt ? 'alt' : ''}" data-act="wall" title="والپیپر بعدی" aria-label="والپیپر بعدی">${scene('a')}${scene('b')}</button>`;
+}
+async function nextWallpaper(button) {
+  if (button.classList.contains('busy')) return;
+  wallSwitch.alt = !wallSwitch.alt;
+  button.classList.toggle('alt', wallSwitch.alt);
+  button.classList.add('busy');
+  try { await invoke('wall_next'); } catch (_) {}
+  setTimeout(() => { button.classList.remove('busy'); if (state.page === 'wallpaper') render(); }, 700);
 }
 async function toggleTheme(button) {
   const root = document.documentElement, dark = root.dataset.dark === '1';
@@ -306,6 +322,7 @@ document.addEventListener('click', e => {
   else if (t.dataset.act === 'full') invoke('switch_window', { toFull: true });
   else if (t.dataset.act === 'settings') open('settings');
   else if (t.dataset.act === 'theme') toggleTheme(t);
+  else if (t.dataset.act === 'wall') nextWallpaper(t);
   else if (t.dataset.act === 'minimize') tauri.window.getCurrentWindow().minimize();
   else if (t.dataset.act === 'maximize') tauri.window.getCurrentWindow().toggleMaximize();
 });

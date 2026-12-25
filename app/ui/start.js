@@ -71,21 +71,22 @@ async function startMenu() {
     await refreshToday();
     applyTheme(state.todayMonth);
     const m = await invoke('tray_menu');
-    app.innerHTML = `<div class="traymenu" role="menu" aria-label="روزپاد"><div class="tm-title">${esc(m.title)}</div>${m.items.map(([id, text, ic]) => id
+    app.innerHTML = `<div class="traymenu" role="menu" aria-label="روزپاد" tabindex="-1"><div class="tm-title">${esc(m.title)}</div>${m.items.map(([id, text, ic]) => id
       ? `<button class="tm-item ${id === 'quit' ? 'quit' : ''}" role="menuitem" data-id="${id}">${icon(ic)}<span>${esc(text)}</span></button>` : '<hr class="tm-sep">').join('')}</div>`;
     const height = () => Math.ceil(app.firstElementChild.getBoundingClientRect().height);
     await invoke('menu_ready', { height: height() });
-    requestAnimationFrame(() => { invoke('menu_ready', { height: height() }); app.querySelector('.tm-item')?.focus(); });
+    requestAnimationFrame(() => { invoke('menu_ready', { height: height() }); app.firstElementChild.focus({ preventScroll: true }); });   // the menu, not its first row: nothing lights up until the pointer or an arrow key comes
   };
   own('menu-show', showMenu);
   if (await invoke('menu_wanted')) showMenu();   // this window was made for a right-click
   app.addEventListener('click', e => { const b = e.target.closest('[data-id]'); if (b) pick(b.dataset.id); });
   app.addEventListener('mousemove', e => { const b = e.target.closest('.tm-item'); if (b && document.activeElement !== b) b.focus({ preventScroll: true }); });
+  app.addEventListener('mouseleave', () => app.querySelector('.traymenu')?.focus({ preventScroll: true }));
   document.addEventListener('keydown', e => {
     const items = [...app.querySelectorAll('.tm-item')], i = items.indexOf(document.activeElement);
     if (e.key === 'Escape') { e.preventDefault(); pick(''); }
     else if (e.key === 'ArrowDown') { e.preventDefault(); items[(i + 1) % items.length]?.focus(); }
-    else if (e.key === 'ArrowUp') { e.preventDefault(); items[(i - 1 + items.length) % items.length]?.focus(); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); items[i < 0 ? items.length - 1 : (i - 1 + items.length) % items.length]?.focus(); }
     else if (e.key === 'Home') { e.preventDefault(); items[0]?.focus(); }
     else if (e.key === 'End') { e.preventDefault(); items[items.length - 1]?.focus(); }
   });

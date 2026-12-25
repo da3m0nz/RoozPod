@@ -378,18 +378,40 @@ fn corner_radius(label: &str) -> f64 {
 }
 
 /// Light or dark for the system's part of every window (the glass under the page), as the app's
-/// own appearance says; asked by each page as it draws, done only when it changes.
+/// own appearance says; asked by each page as it draws, done only when it changes. With `system`
+/// the windows go back to following the system, so the page hears the system's choice again
+/// (a window held at light would tell the page "light" even when the system is dark).
 #[tauri::command]
-fn window_theme(app: AppHandle, dark: bool) {
+fn window_theme(app: AppHandle, dark: bool, system: Option<bool>) {
     static LAST: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
-    let v = if dark { 2 } else { 1 };
+    let system = system.unwrap_or(false);
+    let v = if system { 3 } else if dark { 2 } else { 1 };
     if LAST.swap(v, std::sync::atomic::Ordering::Relaxed) == v { return; }
-    let theme = Some(if dark { tauri::Theme::Dark } else { tauri::Theme::Light });
+    let theme = if system { None } else { Some(if dark { tauri::Theme::Dark } else { tauri::Theme::Light }) };
     for w in app.webview_windows().values() {
         let _ = w.set_theme(theme);
         #[cfg(windows)]
         edge(w);
     }
+}
+
+/// Whether the keyboard in use writes right to left (Persian, Arabic, Hebrew, Urdu…), so an empty
+/// line of a note can put its caret on the right. Windows only; elsewhere `None` and the page goes
+/// by the last letter typed. (The web view's own layout map can't tell: with a Persian keyboard it
+/// answers with the first English one.)
+#[tauri::command]
+fn keyboard_rtl() -> Option<bool> {
+    #[cfg(windows)]
+    unsafe {
+        use windows_sys::Win32::UI::Input::KeyboardAndMouse::GetKeyboardLayout;
+        use windows_sys::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
+        let thread = GetWindowThreadProcessId(GetForegroundWindow(), std::ptr::null_mut());
+        let lang = (GetKeyboardLayout(thread) as usize & 0x3ff) as u16;
+        // primary languages: Arabic, Hebrew, Persian, Urdu, Syriac, Divehi, Pashto, Uyghur, Sindhi, Kurdish (Central)
+        return Some(matches!(lang, 0x01 | 0x0d | 0x29 | 0x20 | 0x5a | 0x65 | 0x63 | 0x80 | 0x59 | 0x92));
+    }
+    #[allow(unreachable_code)]
+    None
 }
 
 fn hide(app: &AppHandle, label: &str) {
@@ -873,7 +895,7 @@ fn main() {
             });
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![today, month, window_theme, settings::settings_info, settings::set_autostart, settings::refresh_fun, tools::convert_date, tools::distance, tools::age, tools::shift, tools::world_time, tools::loan, tools::fix_text, tools::check_number, tools::cities, tools::clocks, weather::weather, weather::weather_city, weather::sky, offline::offline_info, offline::offline_refresh, weather::prayers, day, upcoming, search, soon, get_settings, set_settings, switch_window, reveal, ymd, from_ymd, hide_window, fit_board, quit, show_hover, tray_menu, menu_ready, menu_wanted, menu_pick, date_text, notice::notice_ready, wallpaper::wall_info, wallpaper::wall_next, wallpaper::wall_back, wallpaper::wall_lock, wallpaper::wall_like, wallpaper::wall_save, wallpaper::wall_reveal, wallpaper::wall_open_folder, wallpaper::wall_delete, wallpaper::wall_clear, wallpaper::wall_samples, wallpaper::wall_dated, wallpaper::wall_stamp_text, notice::notice_done, notice::notice_current, sync::sync_info, sync::set_sync, sync::choose_sync_folder, feeds::feeds_info, feeds::save_feeds, desk::desk_ready, extras::update_info, extras::check_update, extras::install_update, extras::uninstall_app, extras::qibla, desk::unpin_note, desk::open_note, desk::open_calendar,
+        .invoke_handler(tauri::generate_handler![today, month, window_theme, keyboard_rtl, settings::settings_info, settings::set_autostart, settings::refresh_fun, tools::convert_date, tools::distance, tools::age, tools::shift, tools::world_time, tools::loan, tools::fix_text, tools::check_number, tools::cities, tools::clocks, weather::weather, weather::weather_city, weather::sky, offline::offline_info, offline::offline_refresh, weather::prayers, day, upcoming, search, soon, get_settings, set_settings, switch_window, reveal, ymd, from_ymd, hide_window, fit_board, quit, show_hover, tray_menu, menu_ready, menu_wanted, menu_pick, date_text, notice::notice_ready, wallpaper::wall_info, wallpaper::wall_next, wallpaper::wall_back, wallpaper::wall_lock, wallpaper::wall_like, wallpaper::wall_save, wallpaper::wall_reveal, wallpaper::wall_open_folder, wallpaper::wall_delete, wallpaper::wall_clear, wallpaper::wall_samples, wallpaper::wall_dated, wallpaper::wall_stamp_text, notice::notice_done, notice::notice_current, sync::sync_info, sync::set_sync, sync::choose_sync_folder, feeds::feeds_info, feeds::save_feeds, desk::desk_ready, extras::update_info, extras::check_update, extras::install_update, extras::uninstall_app, extras::qibla, desk::unpin_note, desk::open_note, desk::open_calendar,
             reminders::reminders, reminders::add_reminder, reminders::delete_reminder, reminders::toggle_countdown, reminders::quick_reminder, reminders::countdown_options, reminders::add_countdown,
             reminders::export_reminders, reminders::import_reminders, reminders::reminder_to_calendar,
             notes::notes, notes::save_note, notes::delete_note, notes::pin_note, notes::toggle_check])

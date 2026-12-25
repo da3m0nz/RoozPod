@@ -215,7 +215,7 @@ select:hover { background-color: var(--control-hover); }
 .row .segment { flex: 1; display: flex; }
 /* settings and the first start: the labels of rows stacked in one card take the same width, so the segmented
    controls beside them line up and are the same size. Their words stay on one line. */
-:is(.prefs, .welcome) .card.rows > .row > span:first-child:not(.grow-label) { width: auto; min-width: 6.5em; flex: none; white-space: nowrap; }
+:is(.prefs, .welcome) .card.rows > .row > span:first-child:not(.grow-label):not(.icon) { width: auto; min-width: 6.5em; flex: none; white-space: nowrap; }
 .segment button { white-space: nowrap; }
 .row .segment button { flex: 1; padding: 0 6px; }
 .wide-btn { width: 100%; height: 40px; font-size: var(--body); }
@@ -263,7 +263,7 @@ select:hover { background-color: var(--control-hover); }
 .center { text-align: center; }
 .small-text { font-size: var(--caption); }
 .btn.tinted { background: var(--tint); color: var(--accent); border-color: transparent; font-weight: 700; }
-.up { display: grid; grid-template-columns: 1fr 300px; gap: 28px; align-items: start; }
+.up { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 28px; align-items: start; }
 .up .month-head .heading { font-size: 26px; }
 .filter { margin-bottom: 14px; }
 .filter .segment { display: flex; }
@@ -279,7 +279,8 @@ select:hover { background-color: var(--control-hover); }
 .bell { width: 26px; height: 26px; color: var(--faint); }
 .bell .icon { width: 16px; height: 16px; }
 .bell.on { color: var(--accent); }
-.up-side { padding-top: 58px; }
+.up-main { min-width: 0; }
+.up-side { padding-top: 58px; min-width: 0; }
 .item.cd { min-height: 36px; font-size: var(--footnote); }
 .narrow { max-width: 640px; margin: 0 auto; }
 .search-well { display: flex; align-items: center; gap: 8px; height: 42px; padding: 0 14px; border-radius: 12px; background: var(--card); border: 1px solid var(--edge); margin-bottom: 16px; color: var(--muted); }
@@ -325,8 +326,12 @@ input.num { flex: 1; text-align: center; }
 .prefs .page-head { margin-bottom: 14px; }
 .row.nav { width: 100%; text-align: right; gap: 10px; }
 .row.nav:hover { background: var(--control); }
+/* the first and last rows follow the card's rounded corners, so their hover colour does not poke out square */
+.card.rows > .row:first-child { border-top-left-radius: inherit; border-top-right-radius: inherit; }
+.card.rows > .row:last-child { border-bottom-left-radius: inherit; border-bottom-right-radius: inherit; }
 .row.nav .muted { font-size: var(--footnote); }
 .row.nav .icon { color: var(--faint); }
+.row > .icon:first-child { width: 20px; }   /* an icon leading a row keeps its own size, at the row's edge */
 .row.nav.radio.on .icon, .row.nav.radio.on { color: var(--accent); }
 .row.nav.radio.on { font-weight: 700; }
 .switch-row.off { color: var(--faint); }
@@ -715,6 +720,25 @@ html[data-strong="1"] #tip { background: var(--surface); border-color: var(--edg
 .sky .stars i:nth-child(3) { top: 8px; left: 19px; width: 1.5px; height: 1.5px; } .sky .stars i:nth-child(4) { top: 18px; left: 6px; }
 .sky.night .stars i { opacity: 1; transform: scale(1); }
 .sky.night .stars i:nth-child(2) { transition-delay: .1s; } .sky.night .stars i:nth-child(3) { transition-delay: .2s; } .sky.night .stars i:nth-child(4) { transition-delay: .3s; }
+/* the wallpaper button: the same pill as the light/dark switch, with a tiny landscape that slides
+   out for another (day, then dusk) when the picture changes */
+.wall-flip { position: relative; flex: none; width: 50px; height: 28px; border: 1px solid rgb(255 255 255 / .5); border-radius: 999px !important; overflow: hidden;
+  box-shadow: 0 1px 2px rgb(15 23 42 / .12) inset; direction: ltr; padding: 0; }
+.wall-flip .scene { position: absolute; inset: 0; overflow: hidden; transition: transform .55s cubic-bezier(.45, 0, .2, 1); }
+.wall-flip .scene.a { background: linear-gradient(180deg, #9fd3ff, #d9f0ff); }
+.wall-flip .scene.b { background: linear-gradient(180deg, #4b3a8c, #e58aa0); transform: translateX(100%); }
+.wall-flip.alt .scene.a { transform: translateX(-100%); }
+.wall-flip.alt .scene.b { transform: none; }
+.wall-flip .sun { position: absolute; top: 5px; right: 9px; width: 8px; height: 8px; border-radius: 50% !important; background: #ffd35c; }
+.wall-flip .b .sun { top: 9px; right: auto; left: 10px; background: #ffe0b8; }
+.wall-flip .hill { position: absolute; width: 26px; height: 26px; border-radius: 4px !important; transform: rotate(45deg); }
+.wall-flip .hill.one { left: -2px; top: 16px; background: #5fae6b; }
+.wall-flip .hill.two { left: 18px; top: 19px; width: 30px; height: 30px; background: #3f8f55; }
+.wall-flip .b .hill.one { background: #3a2c5e; }
+.wall-flip .b .hill.two { background: #241c42; }
+.wall-flip:hover .sun { transform: scale(1.15); transition: transform .3s; }
+.wall-flip.busy { cursor: progress; }
+@media (prefers-reduced-motion: reduce) { .wall-flip .scene { transition: none !important; } }
 @media (prefers-reduced-motion: reduce) { .sky, .sky *, .sky::before { transition: none !important; } }
 
 /* light themes: Meteocons' white clouds need an edge to stand on a light card */
@@ -806,6 +830,7 @@ body.menu #app { width: 250px; }
 .tm-item.quit:focus .icon, .tm-item.quit:hover .icon { color: #fff; }
 .tm-sep { border: 0; height: 1px; background: var(--edge); margin: 4px 8px; }
 @media (prefers-reduced-transparency: reduce) { .traymenu { background: var(--surface); } }
+.traymenu:focus { outline: none; }
 .tm-item:focus-visible { outline: none; }
 
 /* ================= RoozPod 2 glass =================
@@ -1178,7 +1203,7 @@ html[data-strong="1"] .lit::before, html[data-strong="1"] .lit::after { display:
 .mute-pill.on { background: var(--accent); border-color: transparent; color: var(--on-accent, #fff); }
 .mute-box > .btn { align-self: flex-start; display: inline-flex; align-items: center; gap: 6px; }
 .mute-box > .btn .icon { width: 16px; height: 16px; }
-.wall-page { max-width: 640px; }
+.wall-page { max-width: 760px; margin-inline: auto; }
 
 /* the today card's live sky (sky.js) */
 .today-card.live-sky { align-self: stretch; width: auto; position: relative; overflow: hidden; isolation: isolate; min-height: 158px; padding: 12px 13px 10px; display: flex; flex-direction: column;

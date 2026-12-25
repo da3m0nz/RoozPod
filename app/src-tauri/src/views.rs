@@ -62,7 +62,7 @@ pub fn month(e: &Engine, day: i32, mask: u32, wide: bool) -> Month {
     let title = e.date_label(PERSIAN, first, false);
     let title = title.split_once(' ').map(|(_, r)| r.to_string()).unwrap_or(title);
     let last = first + days as i32 - 1;
-    let subtitle = format!("{}  ·  {}", span(e, GREGORIAN, first, last), span(e, HIJRI, first, last));
+    let subtitle = format!("{}  |  {}", span(e, GREGORIAN, first, last), span(e, HIJRI, first, last));
     let events_mask = mask & !FUN_ALL;
     let cells = (0..days).map(|n| {
         let j = first + n as i32;

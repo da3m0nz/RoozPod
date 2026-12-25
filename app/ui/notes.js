@@ -370,13 +370,15 @@ pages.notes = async function (main) {
 // ---------- the caret follows the keyboard ----------
 // Lines take their direction from their text; an empty line (where the caret waits) takes it from
 // the keyboard: Persian or Arabic puts the caret on the right, a Latin keyboard on the left.
-// Chromium (Windows) can read the layout; elsewhere the last letter typed decides.
+// Windows says which keyboard is in use; elsewhere the last letter typed decides.
 let keyboardDir = localStorage.getItem('keyboard-dir') || 'rtl';
 function followKeyboard(host) {
   const set = dir => { if (!dir || dir === keyboardDir && host.dataset.kbd === dir) return; keyboardDir = dir; host.dataset.kbd = dir; localStorage.setItem('keyboard-dir', dir); };
   const fromLetter = ch => /[\u0600-\u06FF\u0750-\u077F\uFB50-\uFDFF\uFE70-\uFEFF\u0590-\u05FF]/.test(ch) ? 'rtl' : /[A-Za-z\u00C0-\u024F\u0400-\u04FF]/.test(ch) ? 'ltr' : null;
+  // Windows tells which keyboard is in use; the web view's layout map can't (it names an English
+  // layout even while a Persian one is typing), so it is not asked.
   const ask = async () => {
-    try { const map = await navigator.keyboard?.getLayoutMap?.(); const k = map?.get('KeyA'); if (k) set(fromLetter(k)); } catch (_) {}
+    try { const rtl = await invoke('keyboard_rtl'); if (rtl != null) set(rtl ? 'rtl' : 'ltr'); } catch (_) {}
   };
   host.dataset.kbd = keyboardDir;
   host.addEventListener('keydown', e => { if (e.key.length === 1 && !e.ctrlKey && !e.metaKey) set(fromLetter(e.key)); });

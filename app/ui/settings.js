@@ -46,8 +46,9 @@ async function saveSettings(change) {
 function themePicker(s) {
   const dark = document.documentElement.style.colorScheme === 'dark';
   const season = Math.floor((state.todayMonth - 1) / 3) & 3;
-  return `<div class="theme-grid" role="radiogroup" aria-label="تم">${THEMES.map((t, i) => {
-    const p = palette(i, season, dark), on = i === (s.theme || 0);
+  // shown in this order; the saved number of each theme stays the same (YoRHa, the one English name, last)
+  return `<div class="theme-grid" role="radiogroup" aria-label="تم">${[0, 1, 6, 3, 2, 4, 7, 5].map(i => {
+    const t = THEMES[i], p = palette(i, season, dark), on = i === (s.theme || 0);
     return `<button class="theme-tile ${on ? 'on' : ''}" data-s="theme" data-i="${i}" role="radio" aria-checked="${on}" title="${esc(t.note)}">
       <span class="swatch ${t.sharp ? 'sharp' : ''}" style="background:${p.paper};border-color:${p.edge}">
         <i style="background:${p.surface};border-color:${p.edge}"><b style="background:${p.ink}"></b><b style="background:${p.muted}"></b></i>
@@ -296,7 +297,7 @@ const prefs = {
     const group = (title, list) => `<h2 class="section">${title}</h2><div class="card rows">${list.join('')}</div>`;
     return group('نمایش تاریخ', [0, 1, 2].map(i => sw('bit' + i, OPTION_NAMES[i], bit(m, i))))
       + group('نام ماه‌ها', [sw('bit11', OPTION_NAMES[11], bit(m, 11)),
-        `<div class="row"><span>ماه‌های میلادی</span>${segmented('english', [[0, 'ژوئیه، اوت'], [1, 'جولای، آگوست']], bit(m, 12) ? 1 : 0)}</div>`])
+        `<div class="row"><span>ماه‌های میلادی</span>${segmented('english', [[1, 'جولای، آگوست'], [0, 'ژوئیه، اوت']], bit(m, 12) ? 1 : 0)}</div>`])
       + group('تعطیلات و آسمان', [sw('bit7', OPTION_NAMES[7], bit(m, 7)), sw('sky', OPTION_NAMES[13], !bit(m, 13))])
       + group('رویدادها', [sw('bit3', OPTION_NAMES[3], events), ...[8, 4, 5, 6, 9, 10].map(i => sw('bit' + i, OPTION_NAMES[i], bit(m, i), events)), sw('history', 'امروز در تاریخ، از ویکی‌پدیا', s.history !== false)])
       + mutedCard(s)
