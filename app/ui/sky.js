@@ -20,7 +20,10 @@ float hash1(float n){return fract(sin(n)*43758.5453);}
 vec3 dirOf(float el,float az){return vec3(sin(az)*cos(el),sin(el),-cos(az)*cos(el));}
 void main(){vec2 uv=gl_FragCoord.xy/res;float asp=res.x/res.y;
  float elv=(uv.y-.3)*1.3;
- vec3 d=dirOf(elv,(uv.x-.5)*1.15),s=dirOf(sunAlt,sunAz);
+ // the sun is drawn no higher than the empty band in the middle of the card (never behind the
+ // words at the top); the colours still follow its real height
+ float shown=sunAlt>0.?.38*(1.-exp(-sunAlt*2.5)):sunAlt;
+ vec3 d=dirOf(elv,(uv.x-.5)*1.15),s=dirOf(shown,sunAz);
  float el=max(d.y,0.);
  float night=smoothstep(.02,-.25,sunAlt),day=smoothstep(-.14,.06,sunAlt);
  vec3 Z[7],H[7];float A[7];
@@ -112,11 +115,14 @@ void main(){vec2 uv=gl_FragCoord.xy/res;float asp=res.x/res.y;
 
 /** One live sky: its canvas, context and the weather it shows. There are two: the today card's
  *  (`sky`) and the weather page's top box (`heroSky`, for the city chosen there). */
-function makeSky(selector) {
-  return { selector, canvas: null, gl: null, u: {}, data: null, city: null, raf: 0, last: 0, t0: performance.now(), failed: false };
+function makeSky(selector, moon, az) {
+  return { selector, moon, az, canvas: null, gl: null, u: {}, data: null, city: null, raf: 0, last: 0, t0: performance.now(), failed: false };
 }
-const sky = makeSky('.today-card.live-sky');
-const heroSky = makeSky('.wx-hero-card.live-sky');
+// Where the moon sits and how far to the sides the sun goes, so neither falls behind the words:
+// the today card has its date on the right and the temperature on the left, the weather page's
+// box its city on the right and the day's range on the left.
+const sky = makeSky('.today-card.live-sky', [.36, .76], .48);
+const heroSky = makeSky('.wx-hero-card.live-sky', [.5, .7], .16);
 const SKIES = [sky, heroSky];
 
 function skyInit(k) {
@@ -157,14 +163,14 @@ function skyUniforms(k) {
   const rad = Math.PI / 180;
   gl.uniform1f(u.sunAlt, d.sun * rad);
   // morning sun on the left (east, facing south), evening sun on the right
-  gl.uniform1f(u.sunAz, Math.max(-.48, Math.min(.48, d.hour / 90 * .45)));
+  gl.uniform1f(u.sunAz, Math.max(-k.az, Math.min(k.az, d.hour / 90 * .45)));
   gl.uniform1f(u.cover, d.cover);
   gl.uniform1f(u.rain, d.rain);
   gl.uniform1f(u.snow, d.snow);
   gl.uniform1f(u.storm, d.storm);
   gl.uniform1f(u.moonPhase, d.moon * rad);
   gl.uniform1f(u.moonOn, d.sun < -4 && d.moon > 12 && d.moon < 348 ? 1 : 0);
-  gl.uniform2f(u.moonUv, .2, .76);
+  gl.uniform2f(u.moonUv, k.moon[0], k.moon[1]);
 }
 
 function skyDraw(k, now) {

@@ -1186,7 +1186,7 @@ html[data-strong="1"] .lit::before, html[data-strong="1"] .lit::after { display:
 .today-card.live-sky.gl { background: transparent; }
 .sky-canvas { position: absolute; inset: 0; width: 100%; height: 100%; z-index: -1; display: block; }
 /* a faint shade over the sky, under the text, so the words stay readable on bright skies */
-.today-card.live-sky::after, .wx-hero-card.live-sky::after { content: ''; position: absolute; inset: 0; z-index: -1; background: rgba(0, 0, 0, .05); pointer-events: none; }
+.today-card.live-sky::after, .wx-hero-card.live-sky::after { content: ''; position: absolute; inset: 0; z-index: -1; background: rgba(0, 0, 0, .2); pointer-events: none; }
 /* the weather page's top box: the same live sky; its picture of the weather is the sky itself */
 .wx-hero-card.live-sky { position: relative; overflow: hidden; isolation: isolate; min-height: 170px; text-shadow: 0 1px 3px rgb(0 0 0 / .35); }
 .wx-hero-card.live-sky.gl { background: transparent; grid-template-columns: minmax(0, 1fr) auto; filter: none; }
