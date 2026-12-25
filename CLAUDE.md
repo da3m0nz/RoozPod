@@ -61,12 +61,11 @@ Keep this order and these blocks (they come from `brand-kit/readme_parts.py`, so
 - Skills: use the skill collection at https://github.com/ckorhonen/claude-skills. **`ui-design` is required**: copy `skills/ui-design` into this project's `.claude/skills/ui-design` (with its MIT `LICENSE`) before building any interface, and follow it for every screen, component, animation and layout in the app. Add any other skill from the collection that the project needs the same way (`.claude/skills/<name>`, license included) and list them under "This project".
 - Look and feel: follow the **Apple Human Interface Guidelines**. Aim for clarity, deference to content and depth, with native-feeling controls, an 8-point spacing grid, generous whitespace, rounded corners, translucent (blurred) materials, smooth motion that respects "reduce motion", full light and dark modes, and full accessibility (contrast, keyboard, screen readers).
 - Use the YoRHa Software palette above. In new apps, the interface also uses only Inter (English) and Vazirmatn (Persian). Existing apps keep the fonts they ship with.
-- App icon: make it in the same style as the YoRHa FM and RoozPod icons, a **macOS Big Sur–style app icon**:
-  - a rounded square ("squircle", about 22% corner radius) inside the standard margin of the icon grid;
-  - a soft diagonal gradient in one colour family, chosen so no other YoRHa Software app uses it (YoRHa FM is coral to orange, RoozPod is teal to navy, Yorify is lavender to deep violet);
-  - one simple, bold symbol of what the app does, in white or a light tint, with gentle depth (a soft shadow, a little glass or inner light);
-  - no words, and still readable at 16 px.
-- Keep the icon's source as a 1024 px SVG in the repo and export every size the platforms need (`.ico`, `.icns`, PNGs, tray or menu bar icons). Add the icon to `brand-kit/icons/` and `APPS` in `brand-kit/make.py` so the banners and the profile card use it.
+- App icon: every YoRHa Software app uses the **mascot style** of the brand kit (`brand-kit/icons/svg/`):
+  - a flat rounded square on a 128-unit grid (corner radius 29) in the app's own colour, which no other app uses (RoozPod `#FFCA29`, YoRHa FM `#FF602C`, Yorify `#1DB954`, CatPod `#B51F32`, PodBox `#FF85AD`, Yorget `#AD91FF`, WebPod `#70ACFF`);
+  - the app's object as one bold ink shape (`#1F1E1C`) wearing the YoRHa face from the logo (cream `#FFF9E9` eyes and smile);
+  - no gradients and no words, and still readable at 16 px. A Minimal version draws the same on paper `#DFDED8`.
+- Keep the icon's source SVG in the repo (copied from `brand-kit/icons/svg/original/`) and export every size the platforms need (`.ico`, `.icns`, PNGs, tray or menu bar icons). A new app's icon is added to `brand-kit/icons/` (SVG and 1024 px PNG) and to `APPS` in `brand-kit/make.py` so the banners and the profile card use it.
 
 ### Persian text on GitHub
 - GitHub sets each paragraph's direction from its first letter, so a Persian line that starts with a Latin word, a number or Markdown markup shows left to right. Every Persian line in Markdown (README, release notes, any `.md`) starts with a RIGHT-TO-LEFT MARK (U+200F), after the Markdown markers (`## `, `- `, `> `, table cells). Persian sections also sit inside `<div dir="rtl">`.
