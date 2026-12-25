@@ -58,12 +58,19 @@ pub fn tick(app: &AppHandle) {
         let mut last = LAST.lock().unwrap();
         if last.is_none_or(|t| t.elapsed() >= Duration::from_secs(2 * 3600)) {
             *last = Some(Instant::now());
-            std::thread::spawn(|| {
+            let h = app.clone();
+            std::thread::spawn(move || {
                 // ROOZPOD_MESSAGES_URL: another file, for checking a message before it is sent
                 let url = std::env::var("ROOZPOD_MESSAGES_URL").unwrap_or_else(|_| URL.to_string());
-                let got = crate::online::agent().get(&url).call().ok().and_then(|r| r.into_string().ok())
-                    .and_then(|t| serde_json::from_str::<File>(&t).ok());
-                if let Some(f) = got { *LIST.lock().unwrap() = f.messages; }
+                let text = crate::online::agent().get(&url).call().ok().and_then(|r| r.into_string().ok()).filter(|t| serde_json::from_str::<File>(t).is_ok());
+                // kept on disk, so a message written ahead still shows on a day without internet
+                let path = h.path().app_local_data_dir().ok().map(|d| d.join("messages.json"));
+                match (&text, &path) {
+                    (Some(t), Some(p)) => { let _ = std::fs::create_dir_all(p.parent().unwrap()); let _ = std::fs::write(p, t); }
+                    _ => {}
+                }
+                let text = text.or_else(|| std::fs::read_to_string(path?).ok());
+                if let Some(f) = text.and_then(|t| serde_json::from_str::<File>(&t).ok()) { *LIST.lock().unwrap() = f.messages; }
             });
         }
     }

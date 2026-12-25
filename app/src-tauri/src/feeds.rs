@@ -116,19 +116,22 @@ pub fn maybe_fetch(app: &AppHandle, now: bool) {
     let Some(urls) = urls else { return };
     let app = app.clone();
     std::thread::spawn(move || {
-        let (from, until) = (ical::local_midnight(today), ical::local_midnight(today + 8));
+        let (from, until) = (ical::local_midnight(today), ical::local_midnight(today + AHEAD_DAYS));
         let agent = ureq::AgentBuilder::new().timeout(std::time::Duration::from_secs(20)).redirects(5).build();
         let mut events = Vec::new();
         let mut failed = false;
         for u in &urls {
-            let got = agent.get(u).call().ok().and_then(|r| {
+            let body = agent.get(u).call().ok().and_then(|r| {
                 // only HTTPS, even after a redirect
                 if !r.get_url().starts_with("https://") { return None; }
                 let mut body = String::new();
                 std::io::Read::read_to_string(&mut std::io::Read::take(r.into_reader(), LIMIT), &mut body).ok()?;
-                ical::events(&body, from, until)
+                Some(body)
             });
-            match got { Some(e) => events.extend(e), None => failed = true }
+            let parsed = body.as_deref().and_then(|b| ical::events(b, from, until));
+            if parsed.is_some() { if let Some(b) = &body { keep(&app, u, b); } } else { failed = true; }
+            // without internet: the calendar as it was last read
+            match parsed.or_else(|| kept(&app, u).and_then(|b| ical::events(&b, from, until))) { Some(e) => events.extend(e), None => {} }
         }
         events.sort_by_key(|e| e.start);
         with(|f| {
@@ -139,6 +142,34 @@ pub fn maybe_fetch(app: &AppHandle, now: bool) {
         });
         let _ = app.emit("data", ());
     });
+}
+
+/// How many days of events are read from each calendar.
+const AHEAD_DAYS: i32 = 90;
+
+/// Each calendar's last file is kept on this computer, so its events still show without internet.
+fn kept_path(app: &AppHandle, url: &str) -> Option<std::path::PathBuf> {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    url.hash(&mut h);
+    app.path().app_local_data_dir().ok().map(|d| d.join("feeds").join(format!("{:016x}.ics", h.finish())))
+}
+fn keep(app: &AppHandle, url: &str, body: &str) {
+    let Some(p) = kept_path(app, url) else { return };
+    if let Some(d) = p.parent() { let _ = std::fs::create_dir_all(d); }
+    let _ = std::fs::write(p, body);
+}
+fn kept(app: &AppHandle, url: &str) -> Option<String> { std::fs::read_to_string(kept_path(app, url)?).ok() }
+/// Removes the files of calendars no longer listed.
+fn forget_others(app: &AppHandle, urls: &[String]) {
+    let Some(dir) = app.path().app_local_data_dir().ok().map(|d| d.join("feeds")) else { return };
+    let keep: Vec<_> = urls.iter().filter_map(|u| kept_path(app, u)).collect();
+    for e in std::fs::read_dir(dir).into_iter().flatten().flatten() { if !keep.contains(&e.path()) { let _ = std::fs::remove_file(e.path()); } }
+}
+/// The size of the calendars kept on disk, in bytes.
+pub fn kept_size(app: &AppHandle) -> u64 {
+    let Some(dir) = app.path().app_local_data_dir().ok().map(|d| d.join("feeds")) else { return 0 };
+    std::fs::read_dir(dir).into_iter().flatten().flatten().filter_map(|e| e.metadata().ok()).map(|m| m.len()).sum()
 }
 
 fn hhmm(t: i64) -> String {
@@ -189,6 +220,7 @@ pub fn feeds_info() -> FeedsInfo {
 pub fn save_feeds(app: AppHandle, text: String) -> Result<(), String> {
     let urls = parse(&text)?;
     if !store::save(&urls.join("\n")) { return Err("ذخیرهٔ نشانی‌ها انجام نشد.".into()); }
+    forget_others(&app, &urls);
     with(|f| *f = Feeds { urls, ..Default::default() });
     maybe_fetch(&app, true);
     let _ = app.emit("data", ());

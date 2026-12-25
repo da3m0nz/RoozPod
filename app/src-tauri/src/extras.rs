@@ -2,22 +2,77 @@
 //! and the qibla.
 use crate::State;
 use serde::Serialize;
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager};
 
 // ---------- this day in history ----------
 
-/// The last few days asked for, with their lines; and when each day was last asked for.
 /// The Gregorian months as Persian Wikipedia names its date pages.
 const WIKI_MONTHS: [&str; 12] = ["ژانویه", "فوریه", "مارس", "آوریل", "مه", "ژوئن", "ژوئیه", "اوت", "سپتامبر", "اکتبر", "نوامبر", "دسامبر"];
-static HISTORY: Mutex<Vec<(i32, Vec<String>)>> = Mutex::new(Vec::new());
+/// Wikipedia's date pages read so far, by title («۳_دی», «۲۴_دسامبر»): their newest lines and when
+/// they were read (Unix time). The same every year, so they are kept on disk (`history.json`)
+/// and the next three months are read ahead, for days without internet.
+static PAGES: Mutex<Option<HashMap<String, (Vec<String>, i64)>>> = Mutex::new(None);
 static ASKED: Mutex<Vec<(i32, Instant)>> = Mutex::new(Vec::new());
+static AHEAD: AtomicBool = AtomicBool::new(false);
+/// How many days are read ahead, and after how long a page is read again.
+const AHEAD_DAYS: i32 = 90;
+const PAGE_DAYS: i64 = 60;
 
-/// A day's events in past years, newest first (at most three). Asks Wikipedia the first time;
+fn unix_now() -> i64 { std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0) }
+fn pages_path(app: &AppHandle) -> Option<std::path::PathBuf> { app.path().app_local_data_dir().ok().map(|d| d.join("history.json")) }
+fn with_pages<R>(app: &AppHandle, f: impl FnOnce(&mut HashMap<String, (Vec<String>, i64)>) -> R) -> R {
+    let mut p = PAGES.lock().unwrap();
+    let map = p.get_or_insert_with(|| pages_path(app).and_then(|p| std::fs::read(p).ok()).and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default());
+    f(map)
+}
+fn save_pages(app: &AppHandle) {
+    let Some(path) = pages_path(app) else { return };
+    let bytes = with_pages(app, |m| serde_json::to_vec(m).unwrap_or_default());
+    if let Some(d) = path.parent() { let _ = std::fs::create_dir_all(d); }
+    let tmp = path.with_extension("tmp");
+    if std::fs::write(&tmp, bytes).is_ok() { let _ = std::fs::rename(tmp, path); }
+}
+/// The size of the pages kept on disk, in bytes, and how many days ahead are ready.
+pub fn history_kept(app: &AppHandle) -> (u64, i32) {
+    let size = pages_path(app).and_then(|p| std::fs::metadata(p).ok()).map_or(0, |m| m.len());
+    let today = roozpod_core::today();
+    let ready = with_pages(app, |m| (today..today + AHEAD_DAYS).take_while(|&j| { let (a, b) = titles(j); m.contains_key(&a) && m.contains_key(&b) }).count());
+    (size, ready as i32)
+}
+
+/// Iran's events are on the Persian date's page («۳_دی»), the world's on the Gregorian one («۲۴_دسامبر»).
+fn titles(day: i32) -> (String, String) {
+    let d = roozpod_core::from_day(roozpod_core::PERSIAN, day);
+    let g = roozpod_core::from_day(roozpod_core::GREGORIAN, day);
+    (roozpod_core::persian_text(&format!("{}_{}", d.d, roozpod_core::MONTHS[roozpod_core::PERSIAN][(d.m as usize + 11) % 12])),
+     roozpod_core::persian_text(&format!("{}_{}", g.d, WIKI_MONTHS[(g.m as usize + 11) % 12])))
+}
+
+/// A page's newest lines; None when Wikipedia could not be reached.
+fn read_page(title: &str) -> Option<Vec<String>> {
+    let body = crate::online::agent().get("https://fa.wikipedia.org/w/api.php")
+        .query("action", "parse").query("page", title).query("prop", "wikitext").query("section", "1")
+        .query("format", "json").query("formatversion", "2").query("utf8", "1")
+        .timeout(Duration::from_secs(20)).call();
+    let body = match body { Ok(r) => r.into_string().ok()?, Err(ureq::Error::Status(..)) => return Some(Vec::new()), Err(_) => return None };
+    let v = serde_json::from_str::<serde_json::Value>(&body).ok()?;
+    Some(v["parse"]["wikitext"].as_str().map(|w| parse_history(w, 3)).unwrap_or_default())
+}
+
+/// Two of each page's lines when both have some, otherwise up to three of the one that does.
+fn combine(a: &[String], b: &[String]) -> Vec<String> {
+    if !a.is_empty() && !b.is_empty() { a.iter().take(2).chain(b.iter().take(2)).cloned().collect() } else { a.iter().chain(b).take(3).cloned().collect() }
+}
+
+/// A day's events in past years, newest first. From the pages kept on disk, or asks Wikipedia;
 /// the day card draws again when the answer comes ("weather").
 pub fn history(app: &AppHandle, day: i32) -> Vec<String> {
-    if let Some((_, l)) = HISTORY.lock().unwrap().iter().find(|h| h.0 == day) { return l.clone(); }
+    let (iran, world) = titles(day);
+    if let Some(l) = with_pages(app, |m| Some(combine(&m.get(&iran)?.0, &m.get(&world)?.0))) { return l; }
     {
         let mut asked = ASKED.lock().unwrap();
         if asked.iter().any(|a| a.0 == day && a.1.elapsed() < Duration::from_secs(600)) { return Vec::new(); }
@@ -27,28 +82,41 @@ pub fn history(app: &AppHandle, day: i32) -> Vec<String> {
     }
     let app = app.clone();
     std::thread::spawn(move || {
-        // Iran's events are on the Persian date's page («۳_دی»), the world's on the Gregorian one («۲۴_دسامبر»)
-        let d = roozpod_core::from_day(roozpod_core::PERSIAN, day);
-        let g = roozpod_core::from_day(roozpod_core::GREGORIAN, day);
-        let iran = roozpod_core::persian_text(&format!("{}_{}", d.d, roozpod_core::MONTHS[roozpod_core::PERSIAN][(d.m as usize + 11) % 12]));
-        let world = roozpod_core::persian_text(&format!("{}_{}", g.d, WIKI_MONTHS[(g.m as usize + 11) % 12]));
-        let read = |title: &str| crate::online::agent().get("https://fa.wikipedia.org/w/api.php")
-            .query("action", "parse").query("page", title).query("prop", "wikitext").query("section", "1")
-            .query("format", "json").query("formatversion", "2").query("utf8", "1")
-            .call().ok().and_then(|r| r.into_string().ok())
-            .and_then(|b| serde_json::from_str::<serde_json::Value>(&b).ok())
-            .and_then(|v| v["parse"]["wikitext"].as_str().map(|w| parse_history(w, 3))).unwrap_or_default();
-        let (a, b) = (read(&iran), read(&world));
-        // two of each when both came, otherwise up to three of the one that did
-        let lines: Vec<String> = if !a.is_empty() && !b.is_empty() { a.into_iter().take(2).chain(b.into_iter().take(2)).collect() } else { a.into_iter().chain(b).take(3).collect() };
-        if lines.is_empty() { return; }
-        let mut h = HISTORY.lock().unwrap();
-        h.push((day, lines));
-        if h.len() > 6 { h.remove(0); }
-        drop(h);
-        let _ = app.emit("weather", ());
+        let mut got = false;
+        for t in [iran, world] {
+            if with_pages(&app, |m| m.contains_key(&t)) { continue; }
+            if let Some(l) = read_page(&t) { with_pages(&app, |m| m.insert(t, (l, unix_now()))); got = true; }
+        }
+        if got { save_pages(&app); let _ = app.emit("weather", ()); }
     });
     Vec::new()
+}
+
+/// Reads the pages of the next three months that are missing or old, slowly, in the background;
+/// stops when Wikipedia cannot be reached. Once at a time.
+pub fn read_ahead(app: &AppHandle) {
+    if !app.state::<State>().settings.lock().unwrap().history { return; }
+    if AHEAD.swap(true, Ordering::SeqCst) { return; }
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let today = roozpod_core::today();
+        let now = unix_now();
+        let mut want: Vec<String> = Vec::new();
+        with_pages(&app, |m| for j in today..today + AHEAD_DAYS {
+            let (a, b) = titles(j);
+            for t in [a, b] { if !want.contains(&t) && m.get(&t).map_or(true, |p| now - p.1 > PAGE_DAYS * 86400) { want.push(t); } }
+        });
+        let (mut failed, mut done) = (0, 0);
+        for t in want {
+            match read_page(&t) {
+                Some(l) => { with_pages(&app, |m| m.insert(t, (l, unix_now()))); failed = 0; done += 1; if done % 20 == 0 { save_pages(&app); } }
+                None => { failed += 1; if failed >= 3 { break; } }
+            }
+            std::thread::sleep(Duration::from_millis(1500));
+        }
+        if done > 0 { save_pages(&app); let _ = app.emit("weather", ()); }
+        AHEAD.store(false, Ordering::SeqCst);
+    });
 }
 
 /// The bulleted lines of a «رویدادها» section in plain words: links keep their words,

@@ -167,6 +167,19 @@ fn set_settings(app: AppHandle, state: tauri::State<State>, mut value: Settings)
     wallpaper::settings_changed(&app, &before, &value);
 }
 
+/// Every six hours (the first time a minute after start): reads ahead what is needed without
+/// internet: «امروز در تاریخ» for three months and wallpapers for the coming days.
+fn offline_tick(app: &AppHandle) {
+    static LAST: Mutex<Option<std::time::Instant>> = Mutex::new(None);
+    static STARTED: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+    if STARTED.get_or_init(std::time::Instant::now).elapsed().as_secs() < 60 { return; }
+    let mut last = LAST.lock().unwrap();
+    if last.is_some_and(|t| t.elapsed().as_secs() < 6 * 3600) { return; }
+    *last = Some(std::time::Instant::now());
+    drop(last);
+    extras::read_ahead(app);
+}
+
 /// Opens the full window from the small one (or the small one from the full one).
 #[tauri::command]
 fn switch_window(app: AppHandle, to_full: bool, page: Option<String>) {
@@ -848,6 +861,7 @@ fn main() {
                     }
                     online::maybe_fetch_fun(&handle, false);
                     weather::maybe_fetch(&handle);
+                    offline_tick(&handle);
                     let now = roozpod_core::today();
                     if now != shown {
                         shown = now;
