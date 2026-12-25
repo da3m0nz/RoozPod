@@ -39,6 +39,11 @@ function monthList(m, where) {
     `<button class="item month-item" data-day="${c.day}"><b class="${x.role === 1 ? 'red' : 'accent'}">${c.number}</b><span class="text">${esc(x.text)}</span></button>`).join('')}</div></div>`;
 }
 
+// the third column of a very wide window stays even in a month with nothing in it, so the month
+// and its arrows never move sideways from one month to the next
+const emptyMonthList = `<div class="month-list in-pane"><h2 class="section">تعطیلات و یادآورهای این ماه</h2>
+  <div class="card pad"><p class="muted">این ماه تعطیلی یا یادآوری ندارد.</p></div></div>`;
+
 async function weekList() {
   const start = state.day - (state.day + 2) % 7;
   const days = await Promise.all([...Array(7)].map((_, k) => invoke('day', { day: start + k })));
@@ -182,7 +187,7 @@ pages.month = async function (main) {
         <button class="btn" data-go="0">امروز</button>
         <button class="btn round" data-go="1" title="${unit} بعد" aria-label="${unit} بعد">${icon('chevron_left')}</button></div></div>
         ${body}</div>
-      ${(pane => pane ? `<div class="month-side">${pane}</div>` : '')(state.week ? '' : monthList(m, 'in-pane'))}
+      ${state.week ? '' : `<div class="month-side">${monthList(m, 'in-pane') || emptyMonthList}</div>`}
       <div class="dayside">${dayCard(d, w, p)}${state.week ? '' : monthList(m, 'in-side')}</div>`;
   } else {
     // the clocks and the window's buttons; the month and its Gregorian and Hijri months; month or

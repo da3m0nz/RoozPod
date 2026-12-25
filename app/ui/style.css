@@ -174,6 +174,19 @@ body.full #main { grid-row: 2; padding-top: 4px; }
 .month-head .sub { font-size: var(--caption); color: var(--muted); white-space: nowrap; }
 .month-head .spacer { flex: 1; }
 .month-head .arrows { display: flex; gap: 6px; }
+/* the large window's month heading: the title on one line and the buttons at its far end, so they
+   stay put whatever the month is called; where the column is narrow, the buttons always take a row
+   of their own (rather than wrapping only for long names, which moved them from month to month) */
+.main.calendar .month { container: month / inline-size; }
+.main.calendar .month-head { flex-wrap: nowrap; }
+.main.calendar .month-head > div:first-child { min-width: 0; }
+.main.calendar .month-head .heading { font-size: clamp(22px, 4.2cqi, 30px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.main.calendar .month-head .sub { overflow: hidden; text-overflow: ellipsis; }
+@container month (max-width: 700px) {
+  .main.calendar .month-head { flex-wrap: wrap; }
+  .main.calendar .month-head > div:first-child { flex: 1 0 100%; }
+  .main.calendar .month-head .heading { font-size: 28px; }
+}
 
 .full .weekdays span { text-align: right; padding: 0 10px 8px; }
 .full .grid { flex: 1; border-top: 1px solid var(--edge); grid-auto-rows: 1fr; min-height: 0; }
@@ -342,7 +355,7 @@ input.num { flex: 1; text-align: center; }
 .age .rows > :first-child { border-top: 0; }
 .text-card { padding: 0; margin-bottom: 12px; }
 .text-card textarea { width: 100%; height: 220px; padding: 12px 14px; border: 0; background: none; resize: vertical; outline: none; line-height: 1.9; display: block; }
-.buttons { display: flex; gap: 8px; align-items: center; }
+.buttons { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }   /* a narrow window puts the last buttons on a second line rather than past the edge */
 .buttons .spacer { flex: 1; }
 .buttons .btn { gap: 6px; }
 .tool .row > span:first-child:not(.grow-label), .prefs .row > span:first-child:not(.grow-label):not(.icon) { flex: none; width: auto; white-space: nowrap; }
@@ -384,6 +397,8 @@ input.num { flex: 1; text-align: center; }
 .prayers { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .prayers > div { min-width: 0; padding: 6px 8px; }
 .prayers > div span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dayside { container: dayside / inline-size; }
+@container dayside (max-width: 330px) { .prayers { grid-template-columns: repeat(2, minmax(0, 1fr)); } }   /* a narrow day card: two to a row, so names like «طلوع خورشید» are not cut */
 
 /* the day card's weather: icon, temperature and sky; high and low; the air */
 .wx-title { margin: 14px 0 6px; font-size: var(--footnote); color: var(--muted); font-weight: 700; }
@@ -929,7 +944,8 @@ html.wiping body:not(.theme-ghost) { -webkit-mask: radial-gradient(circle at var
 .wx-row-temp { font-size: 24px; font-weight: 800; unicode-bidi: isolate; direction: ltr; }
 .wx-row-text { flex: 1; min-width: 0; display: grid; line-height: 1.4; font-size: var(--caption); }
 .wx-row-text > b { font-size: var(--footnote); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.wx-row-text > span { color: var(--muted); white-space: nowrap; }
+.wx-row-text > span { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }   /* a narrow card cuts the line short instead of running it under the air pill */
+.wx-row .aqi-pill { flex: none; }
 .deg { unicode-bidi: isolate; direction: ltr; }
 .aqi-pill { --band: #2B7D3F; display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px; border-radius: 13px; background: var(--band); color: #fff; font-size: 12px; font-weight: 700; white-space: nowrap; flex: none; }
 .aqi-pill i { width: 7px; height: 7px; border-radius: 50%; background: #fff; opacity: .9; }

@@ -446,7 +446,7 @@ function settleDir(el) {
   if (el?.dataset?.ad) el.dir = el.value ? 'auto' : 'rtl';
 }
 function settleDirs(root) {
-  for (const el of root.querySelectorAll?.('input[dir="auto"], textarea[dir="auto"], input[data-ad], textarea[data-ad]') || []) {
+  for (const el of root?.querySelectorAll?.('input[dir="auto"], textarea[dir="auto"], input[data-ad], textarea[data-ad]') || []) {
     el.dataset.ad = '1';
     settleDir(el);
   }
