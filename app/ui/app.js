@@ -142,12 +142,15 @@ function hourLabel(h) {
 /** The small window's height (logical pixels; shorter screens get what they have). */
 const BOARD_HEIGHT = 886;
 function clockText() { return (state.clocks || []).map(([c, t]) => `${c} ${t}`).join(' ـ '); }
+/** The clocks side by side in small columns, the city above its time (the small window). */
+function miniClocks() { return (state.clocks || []).map(([c, t]) => `<div><small>${esc(c)}</small><b>${t}</b></div>`).join(''); }
 /** The same clocks one under another, for the sidebar's narrow card. */
 function clockRows() { return (state.clocks || []).map(([c, t]) => `<div><span>${esc(c)}</span><b>${t}</b></div>`).join(''); }
 async function refreshClocks() {
   state.clocks = await invoke('clocks');
   for (const c of document.querySelectorAll('.clock')) c.textContent = clockText();
   for (const c of document.querySelectorAll('.clock-rows')) c.innerHTML = clockRows();
+  for (const c of document.querySelectorAll('.mini-clocks')) c.innerHTML = miniClocks();
 }
 
 // ---------- pages ----------

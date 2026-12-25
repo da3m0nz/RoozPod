@@ -177,8 +177,9 @@ pages.month = async function (main) {
         ${body}</div>
       <div class="dayside">${dayCard(d, w, p)}</div>`;
   } else {
-    main.innerHTML = `<div class="board-top"><span class="clock">${clockText()}</span>${windowControls()}</div>
-      <div class="board-title heading">${esc(await title)}</div>
+    // the month beside the window's buttons, the clocks under it in small columns (city over time)
+    main.innerHTML = `<div class="board-top"><div class="board-title heading ${(await title).length > 20 ? 'long longer' : (await title).length > 9 ? 'long' : ''}">${esc(await title)}</div>${windowControls()}</div>
+      ${(state.clocks || []).length ? `<div class="mini-clocks">${miniClocks()}</div>` : ''}
       <div class="nav3"><button class="btn" data-go="-1">${icon('chevron_right')}<span style="flex:1">${unit} قبل</span></button>
         <button class="btn prominent" data-go="0">امروز</button>
         <button class="btn" data-go="1"><span style="flex:1">${unit} بعد</span>${icon('chevron_left')}</button></div>

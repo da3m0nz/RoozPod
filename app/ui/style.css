@@ -106,8 +106,16 @@ button:focus-visible, [tabindex]:focus-visible { outline: 2px solid var(--accent
 body.board #app { padding: 14px 16px 16px; }
 body.hover #app { padding: 0; width: 472px; }
 .board-top { display: flex; align-items: center; justify-content: space-between; height: 32px; }
-.board-top .clock { font-weight: 700; font-size: var(--footnote); }
-.board-top { height: 36px; }
+.board-top .board-title { margin: 0; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.board-top .board-title.long { font-size: 22px; }   /* a week's title («۲۸ آذر تا ۴ دی») beside the buttons */
+.board-top .board-title.longer { font-size: 18px; }   /* one that crosses into another month and year */
+.mini-clocks { display: flex; align-items: center; margin: 4px 0 10px; }
+.mini-clocks > div { display: grid; line-height: 1.3; padding: 0 12px; }
+.mini-clocks > div:first-child { padding-inline-start: 0; }
+.mini-clocks > div + div { border-inline-start: 1px solid var(--edge); }
+.mini-clocks small { font-size: 10.5px; color: var(--muted); white-space: nowrap; }
+.mini-clocks b { font-size: var(--footnote); font-weight: 700; white-space: nowrap; }
+.board-top { height: 44px; gap: 10px; }
 .board-title { font-size: 30px; margin: 6px 0 8px; line-height: 1.3; }
 .nav3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
 .nav3 .btn { height: 34px; }
