@@ -657,6 +657,9 @@ body.desk .accent { color: var(--accent); }
 .w-month .w-grid .tile .dot.red { background: var(--red); }
 .w-month .w-grid .tile.today .dot { background: var(--on-accent); }
 .w-today.live-sky { min-height: 190px; margin: 0; border: 0; outline: 0; border-radius: 18px; padding: 14px 15px 12px; }
+/* the sky fills its window to the edges, whatever height the window ends up (the window's own
+   round corners clip it), so no strip of the page shows around it */
+body.desk .w-today.today-card.live-sky { min-height: 100vh; border-radius: 0; }
 .w-today.live-sky .v { font-size: 17px; }
 .w-today.live-sky .sky-temp b { font-size: 26px; }
 .w-prayer .w-head { margin-bottom: 10px; }

@@ -5,7 +5,7 @@
 
 const deskKind = label.startsWith('sticky-') ? 'sticky' : label.replace('widget-', '');
 const noteIndex = deskKind === 'sticky' ? Number(label.slice(7)) : -1;
-if (desk) document.documentElement.style.setProperty('--desk-w', ({ sticky: 230, month: 272, today: 220, prayer: 236 }[deskKind] || 230) + 'px');
+if (desk) document.documentElement.style.setProperty('--desk-w', ({ sticky: 230, month: 272, today: 232, prayer: 262 }[deskKind] || 230) + 'px');
 
 // ---------- a note, read-only ----------
 const INLINE_TAGS = { bold: 'b', italic: 'i', underline: 'u', strike: 's', highlight: 'mark' };
