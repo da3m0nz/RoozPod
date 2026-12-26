@@ -162,7 +162,7 @@ function wallpaperPage(s, info) {
     <h2 class="section">فایل‌ها</h2>
     <div class="card rows"><div class="row"><span class="grow-label stack">پوشهٔ والپیپرها<span class="caption">${fa(String(w.count || 0))} عکس | ${fa(mb < 10 ? mb.toFixed(1).replace('.', '٫') : String(Math.round(mb)))} مگابایت</span></span>
         <button class="link" data-s="wall-folder">باز کردن پوشه</button></div>
-      <div class="row"><span class="grow-label stack">عکس‌های آماده برای روزهای بی‌اینترنت<span class="caption">${fa(String(w.ahead || 0))} عکس دریافت شده و منتظر است.</span></span>${segmented('wall_ahead', [[0, 'هیچ'], [3, '۳'], [7, '۷'], [14, '۱۴']], s.wall_ahead ?? 7)}</div>
+      <div class="row"><span class="grow-label stack">عکس‌های آماده برای روزهای بی‌اینترنت<span class="caption">هم برای روزهای بی‌اینترنت، هم تا دکمهٔ «بعدی» فوری عوض شود. ${fa(String(w.ahead || 0))} عکس آماده است.</span></span>${segmented('wall_ahead', [[0, 'هیچ'], [3, '۳'], [7, '۷'], [14, '۱۴']], s.wall_ahead ?? 7)}</div>
       <div class="row"><span>نگه داشتن عکس‌ها</span>${segmented('wall_keep', [[0, 'فقط امروز'], [1, '۳۰ روز اخیر'], [2, 'همه']], s.wall_keep ?? 1)}</div>
       <div class="row"><span class="grow-label stack">پاک کردن همهٔ عکس‌ها<span class="caption">والپیپر امروز و عکس‌های دوست‌داشتنی می‌مانند؛ ذخیره‌شده‌ها در پوشهٔ تصاویرند.</span></span>
         <button class="btn danger" data-s="wall-clear">پاک کردن</button></div></div>
@@ -263,7 +263,9 @@ const prefs = {
   general(s, info) {
     const key = IS_MAC ? '⌃⌥R' : 'Ctrl + Alt + R';
     return `<h2 class="section">ظاهر</h2>
-      <div class="card rows"><div class="row"><span class="nowrap">حالت نمایش</span>${segmented('appearance', [[0, 'سیستم'], [1, 'روشن'], [2, 'تیره']], s.appearance)}</div></div>
+      <div class="card rows"><div class="row"><span class="nowrap">حالت نمایش</span>${segmented('appearance', [[0, 'سیستم'], [1, 'روشن'], [2, 'تیره']], s.appearance)}</div>
+        <div class="row"><span class="grow-label stack">اندازهٔ رابط<span class="caption">با ${IS_MAC ? '⌘' : 'Ctrl'} و + یا − هم عوض می‌شود. «خودکار» روی صفحه‌های 4K با مقیاس ۱۰۰٪ بزرگ‌تر نشان می‌دهد.</span></span>
+          <select data-s="ui_zoom" aria-label="اندازهٔ رابط">${UI_ZOOMS.map(z => `<option value="${z}" ${(s.ui_zoom || 0) === z ? 'selected' : ''}>${z ? fa(String(z)) + '٪' : 'خودکار'}</option>`).join('')}</select></div></div>
       <h2 class="section">تم</h2>${themePicker(s)}
       ${glassRows(s)}
       <h2 class="section">کارت شناور</h2>
@@ -533,7 +535,7 @@ pages.settings = async function (main, alone = false) {
     if (!k) return;
     if (k === 'hover_delay') { state.keepScroll = true; return saveSettings({ hover_delay: Number(e.target.value) }); }
     if (k === 'wall_date_hex') { state.keepScroll = true; return saveSettings({ wall_date_hex: e.target.value.toUpperCase() }); }
-    if (k === 'wall_res' || k === 'wall_date_style' || k === 'wall_every') { state.keepScroll = true; return saveSettings({ [k]: Number(e.target.value) }); }
+    if (k === 'wall_res' || k === 'wall_date_style' || k === 'wall_every' || k === 'ui_zoom') { state.keepScroll = true; return saveSettings({ [k]: Number(e.target.value) }); }
     if (['wall', 'wall_date', 'wall_fit'].includes(k)) { state.keepScroll = true; return saveSettings({ [k]: e.target.checked }); }
     const on = e.target.checked;
     if (k === 'sync') { await invoke('set_sync', { on }); return; }

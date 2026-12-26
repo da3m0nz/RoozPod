@@ -15,7 +15,7 @@ pub struct Settings {
     pub hotkeys: bool,
     /// The small window closes when you click outside it.
     pub close_outside: bool,
-    /// The full window's size, in logical pixels.
+    /// The full window's size in 2.0.0 (from 2.0.1 it always opens at the standard size; kept so older files read).
     pub full_size: (f64, f64),
     /// The full window's last page.
     pub page: String,
@@ -100,11 +100,16 @@ pub struct Settings {
     pub wall_keep: u8,
     /// pictures downloaded ahead for days without internet (0 none)
     pub wall_ahead: u8,
+    /// Gregorian months as «جولای، آگوست» became the default in 2.0.1: set once on older settings.
+    #[serde(default)]
+    pub english_months_default: bool,
+    /// The interface's size in percent (as Ctrl and + or − in a browser); 0 picks it by the screen.
+    pub ui_zoom: u16,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { mask: roozpod_core::ALL_OPTIONS, appearance: 0, theme: 0, hotkeys: true, close_outside: false, full_size: (crate::FULL_WIDTH, crate::FULL_HEIGHT), page: "month".into(), city: 0, clocks: [0, 0], show_clocks: true, prayer_city: 0, method: 0, hanafi: false, prayers: true, adhan: false, weather: true, weather_alert: true, countdowns: crate::views::DEFAULT_COUNTDOWNS.iter().map(|k| k.to_string()).collect(), rial: false, fahrenheit: false, meeting_alert: false, sync: false, sync_path: String::new(), widgets: [false; 3], widget_places: [None; 3], update_check: true, bar_extra: 0, onboarded: false, opacity: [1; 3], notice_opacity: 1, hover_delay: 1.0, weather_cities: Vec::new(), hour12: false, messages: true,
+        Settings { mask: roozpod_core::ALL_OPTIONS | roozpod_core::ENGLISH_MONTH, english_months_default: true, ui_zoom: 0, appearance: 0, theme: 0, hotkeys: true, close_outside: false, full_size: (crate::FULL_WIDTH, crate::FULL_HEIGHT), page: "month".into(), city: 0, clocks: [0, 0], show_clocks: true, prayer_city: 0, method: 0, hanafi: false, prayers: true, adhan: false, weather: true, weather_alert: true, countdowns: crate::views::DEFAULT_COUNTDOWNS.iter().map(|k| k.to_string()).collect(), rial: false, fahrenheit: false, meeting_alert: false, sync: false, sync_path: String::new(), widgets: [false; 3], widget_places: [None; 3], update_check: true, bar_extra: 0, onboarded: false, opacity: [1; 3], notice_opacity: 1, hover_delay: 1.0, weather_cities: Vec::new(), hour12: false, messages: true,
             wall: false, wall_kinds: vec!["games".into()], wall_games: vec!["NieR: Automata".into()], wall_films: Vec::new(), wall_tone: 0, wall_every: 0, wall_date: true, wall_date_style: 0, wall_date_cal: 0, wall_date_pos: 0, wall_date_size: 0, wall_date_fx: 0, wall_date_color: 0, wall_date_hex: "#FFFFFF".into(), wall_date_grad: 0, installed: String::new(), muted: Vec::new(), history: true, wall_res: 0, wall_fit: true, wall_keep: 1, wall_ahead: 7 }
     }
 }
@@ -127,6 +132,7 @@ impl Settings {
         // the wallpaper takes one kind at a time (earlier test builds allowed several)
         s.wall_kinds.truncate(1);
         if s.wall_kinds.is_empty() { s.wall_kinds.push("games".into()); }
+        if !s.english_months_default { s.mask |= roozpod_core::ENGLISH_MONTH; s.english_months_default = true; }
         s.mask &= roozpod_core::PREF_MASK;
         let n = roozpod_core::CITIES.len();
         if s.city >= n { s.city = 0; }
@@ -136,6 +142,7 @@ impl Settings {
         // half a second to ten, in halves
         s.hover_delay = if s.hover_delay.is_finite() { (s.hover_delay.clamp(0.5, 10.0) * 2.0).round() / 2.0 } else { 1.0 };
         s.weather_cities.retain(|&c| c < n);
+        if s.ui_zoom != 0 { s.ui_zoom = s.ui_zoom.clamp(80, 200); }
         s
     }
 

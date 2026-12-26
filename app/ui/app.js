@@ -214,7 +214,10 @@ function glidePill(from) {
   if (from && from !== to) pill.style.transform = to;
 }
 /** Re-renders, keeping the page where it was scrolled to. */
-function refresh() { state.keepScroll = true; return render(); }
+function refresh() {
+  if (state.dragging) { state.refreshAfter = true; return Promise.resolve(); }   // not under a card being dragged
+  state.keepScroll = true; return render();
+}
 function open(page) {
   if (page === 'notes:new') { state.newNote = true; page = 'notes'; }
   state.page = page; if (wide) { state.settings.page = page; } return render(); }
@@ -230,7 +233,7 @@ function themeSwitch() {
 function windowControls() {
   const b = (act, ic, name, cls = '') => `<button class="wc ${cls}" data-act="${act}" title="${name}" aria-label="${name}">${icon(ic)}</button>`;
   const buttons = wide
-    ? b('minimize', 'subtract', 'کوچک کردن') + b('maximize', state.maximized ? 'square_multiple' : 'square', state.maximized ? 'اندازهٔ قبل' : 'تمام‌صفحه') + b('hide', 'dismiss', 'بستن', 'close')
+    ? b('minimize', 'subtract', 'کوچک کردن') + b('maximize', state.maximized ? 'square_multiple' : 'square', state.maximized ? 'اندازهٔ استاندارد' : 'تمام‌صفحه') + b('hide', 'dismiss', 'بستن', 'close')
     : b('settings', 'settings', 'تنظیمات') + b('tools', 'toolbox', 'ابزار') + b('full', 'arrow_maximize', 'پنجرهٔ بزرگ') + b('hide', 'dismiss', 'بستن', 'close');
   return `<div class="winbar">${themeSwitch()}${wallSwitch()}<div class="wc-group" role="group" aria-label="پنجره">${buttons}</div></div>`;
 }
@@ -343,11 +346,28 @@ document.addEventListener('click', e => {
   else if (t.dataset.act === 'theme') toggleTheme(t);
   else if (t.dataset.act === 'wall') nextWallpaper(t);
   else if (t.dataset.act === 'minimize') tauri.window.getCurrentWindow().minimize();
-  else if (t.dataset.act === 'maximize') tauri.window.getCurrentWindow().toggleMaximize();
+  else if (t.dataset.act === 'maximize') invoke('full_zoom');
 });
 
 // Ctrl (⌘ on the Mac) with 1 to 6 for the pages, «,» settings, F search, T today and N a new note.
 const SHORTCUT_PAGES = ['month', 'upcoming', 'reminders', 'notes', 'tools', 'search'];
+/** The interface sizes (percent; 0 «خودکار»), and Ctrl (⌘) with + − 0 to step through them, as in a browser. */
+const UI_ZOOMS = [0, 80, 90, 100, 110, 125, 150, 175];
+document.addEventListener('keydown', e => {
+  if (desk || label === 'menu' || !(IS_MAC ? e.metaKey : e.ctrlKey) || e.altKey) return;
+  const up = e.key === '+' || e.key === '=' || e.code === 'NumpadAdd', down = e.key === '-' || e.code === 'NumpadSubtract', reset = e.key === '0' || e.code === 'Numpad0';
+  if (!up && !down && !reset) return;
+  e.preventDefault(); e.stopImmediatePropagation();
+  const steps = UI_ZOOMS.slice(1), now = state.settings.ui_zoom || 100;
+  let z = 0;
+  if (!reset) {
+    const i = steps.findIndex(v => v >= now);
+    const at = i < 0 ? steps.length - 1 : steps[i] === now ? i : up ? i - 1 : i;
+    z = steps[Math.max(0, Math.min(steps.length - 1, at + (up ? 1 : -1)))];
+  }
+  saveSettings({ ui_zoom: z });
+  toast(z ? `اندازهٔ رابط: ${fa(String(z))}٪` : 'اندازهٔ رابط: خودکار');
+}, true);
 document.addEventListener('keydown', e => {
   if (desk || label === 'menu') return;
   if (!(IS_MAC ? e.metaKey : e.ctrlKey) || e.altKey) return;
@@ -388,14 +408,20 @@ document.addEventListener('keydown', e => {
 let idle;
 addEventListener('blur', () => { if (!wide && !desk && label === 'board') idle = setTimeout(() => { state.day = state.today; invoke('hide_window', { label }); }, 90000); });
 addEventListener('focus', () => clearTimeout(idle));
-if (wide) addEventListener('resize', async () => {
-  const m = await tauri.window.getCurrentWindow().isMaximized().catch(() => false);
-  if (m !== !!state.maximized) {
-    state.maximized = m;
-    const b = document.querySelector('[data-act=maximize]');
-    if (b) { const name = m ? 'اندازهٔ قبل' : 'تمام‌صفحه'; b.innerHTML = icon(m ? 'square_multiple' : 'square'); b.dataset.tip = name; b.setAttribute('aria-label', name); }
-  }
-});
+// The full window is the standard size or the whole screen (no dragging its edges).
+function showZoomed(m) {
+  state.maximized = m;
+  document.documentElement.classList.toggle('zoomed', m);
+  const b = document.querySelector('[data-act=maximize]');
+  if (b) { const name = m ? 'اندازهٔ استاندارد' : 'تمام‌صفحه'; b.innerHTML = icon(m ? 'square_multiple' : 'square'); b.dataset.tip = name; b.setAttribute('aria-label', name); }
+}
+if (wide) {
+  own('zoomed', e => showZoomed(!!e.payload));
+  invoke('full_zoomed').then(showZoomed);
+  // a double click on the title bar switches, as in other windows; a full-screen window stays put
+  addEventListener('dblclick', e => { if (e.target.closest?.('[data-tauri-drag-region]') && e.target.closest('[data-tauri-drag-region]') === e.target) invoke('full_zoom'); });
+  addEventListener('mousedown', e => { if (state.maximized && e.target.closest?.('[data-tauri-drag-region]')) e.stopImmediatePropagation(); }, true);
+}
 if (wide) addEventListener('resize', () => { if (state.page !== 'month') return; clearTimeout(window.rs); window.rs = setTimeout(render, 60); });
 
 async function refreshToday() {
