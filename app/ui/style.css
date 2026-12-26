@@ -398,7 +398,7 @@ input.num { flex: 1; text-align: center; }
 .prayers > div { min-width: 0; padding: 6px 8px; }
 .prayers > div span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .dayside { container: dayside / inline-size; }
-@container dayside (max-width: 330px) { .prayers { grid-template-columns: repeat(2, minmax(0, 1fr)); } }   /* a narrow day card: two to a row, so names like «طلوع خورشید» are not cut */
+@container dayside (max-width: 360px) { .prayers { grid-template-columns: repeat(2, minmax(0, 1fr)); } }   /* a narrow day card: two to a row, so names like «طلوع خورشید» are not cut */
 
 /* the day card's weather: icon, temperature and sky; high and low; the air */
 .wx-title { margin: 14px 0 6px; font-size: var(--footnote); color: var(--muted); font-weight: 700; }
@@ -597,8 +597,18 @@ body.hover { background: var(--paper); }
 .hc-list svg { flex: none; }
 
 /* copy a date, at the foot of the day card */
-.copy-row { display: flex; align-items: center; gap: 6px; flex-wrap: nowrap; font-size: var(--footnote); white-space: nowrap; }
-.copy-row .muted { margin-inline-end: auto; }
+.copy-row { display: flex; align-items: center; gap: 6px 8px; flex-wrap: nowrap; font-size: var(--footnote); white-space: nowrap; }
+.copy-row .copy-label { margin-inline-end: auto; }
+.copy-tools { display: flex; align-items: center; gap: 6px; min-width: 0; }
+/* a narrow day card: the label on its own line, the controls across the whole width */
+.daycard { container: daycard / inline-size; }
+@container daycard (max-width: 430px) {
+  .copy-row { flex-wrap: wrap; }
+  .copy-row .copy-label { flex: 1 0 100%; }
+  .copy-tools { flex: 1 1 100%; }
+  .copy-tools .segment { flex: 1; }
+  .copy-tools .segment button { flex: 1; }
+}
 .copy-row .btn { height: 28px; padding: 0 10px; }
 .copy-row .segment button { padding: 0 9px; }
 /* a short message at the bottom */
@@ -993,6 +1003,13 @@ html[data-dark="1"] .wx-hero-card { filter: brightness(.86) saturate(1.05); }
 .empty-card p { margin: 0; }
 .wx-cities { display: grid; gap: 6px; position: sticky; top: 0; }
 .wx-cities h2.section { margin-top: 2px; }
+.wx-city-list { display: grid; gap: 6px; position: relative; }
+.wx-city-list.sorting .wx-city { transition: transform .18s cubic-bezier(.2, .8, .2, 1), box-shadow .15s; }
+.wx-city-list .wx-city.dragging { z-index: 2; scale: 1.03; transition: box-shadow .15s, scale .15s; box-shadow: 0 12px 32px rgb(0 0 0 / .35); cursor: grabbing;
+  background: color-mix(in srgb, var(--ink) 9%, var(--paper)); }   /* lifted and solid, so the card under it does not show through */
+.wx-city-list.sorting .wx-city-pick:hover { background: none; }
+.wx-order-hint { margin: 0 4px; }
+@media (prefers-reduced-motion: reduce) { .wx-city-list.sorting .wx-city { transition: none; } }
 .wx-city { position: relative; border-radius: 14px; background: var(--card); transition: background .15s, box-shadow .15s; }
 .wx-city.on { box-shadow: inset 0 0 0 2px var(--accent); }
 .wx-city-pick { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0 8px; width: 100%; padding: 10px 12px; text-align: right; border-radius: 14px; }
@@ -1313,3 +1330,6 @@ html[data-strong="1"] .lit::before, html[data-strong="1"] .lit::after { display:
   .month-side + .dayside { grid-column: 3; }
   .month-list.in-side { display: none; }
 }
+.wx-city-list .wx-city.on.dragging { box-shadow: inset 0 0 0 2px var(--accent), 0 10px 28px rgb(0 0 0 / .28); }
+/* the full window filling the screen: square corners, as a maximized window */
+html.zoomed body.full { --win-radius: 0px; }

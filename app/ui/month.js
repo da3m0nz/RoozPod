@@ -146,7 +146,7 @@ function prayerGroup(p) {
 function dayCard(d, w, p, noWeather) {
   let h = `<section class="card daycard"><div class="top"><h2 class="heading">${esc(d.weekday)}، ${esc(d.date)}</h2>
     <span class="rel ${d.today ? 'now' : ''}">${esc(d.relative)}</span></div>
-    <div class="dates">${d.dates.map(x => esc(x[1])).join(' ـ ')}</div>${noWeather ? '' : weatherRow(w)}<hr class="rule">`;
+    <div class="dates">${d.dates.map(x => esc(x[1])).join('  |  ')}</div>${noWeather ? '' : weatherRow(w)}<hr class="rule">`;
   const groups = d.groups.filter(g => g.items.length);
   if (!groups.some(g => g.title !== 'آسمان')) h += `<div class="empty">رویدادی برای این روز ثبت نشده است.</div>`;
   for (const g of groups) {
@@ -155,9 +155,9 @@ function dayCard(d, w, p, noWeather) {
       i.phase != null ? `<li class="moon">${moon(i.phase)}${esc(i.text)}</li>` : `<li>${esc(i.text)}</li>`).join('')}</ul></div>`;
   }
   const cal = state.copyCal || 0;
-  return h + prayerGroup(p) + `<hr class="rule"><div class="copy-row"><span class="muted">کپی تاریخ</span>
-    ${segmented('copycal', [[0, 'شمسی'], [1, 'میلادی'], [2, 'قمری']], cal)}
-    <button class="btn" data-copy="0">متنی</button><button class="btn" data-copy="1">عددی</button></div></section>`;
+  return h + prayerGroup(p) + `<hr class="rule"><div class="copy-row"><span class="muted copy-label">کپی تاریخ</span>
+    <div class="copy-tools">${segmented('copycal', [[0, 'شمسی'], [1, 'میلادی'], [2, 'قمری']], cal)}
+    <button class="btn" data-copy="0">متنی</button><button class="btn" data-copy="1">عددی</button></div></div></section>`;
 }
 document.addEventListener('pick', e => { if (e.target.dataset?.seg === 'copycal') state.copyCal = e.detail; });
 document.addEventListener('click', async e => {

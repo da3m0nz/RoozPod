@@ -1,10 +1,10 @@
 // The first start: a short setup in the small window (as in RoozPod 1).
 // Shown after every install and update. It asks for every setting once: welcome → appearance → your city → clocks →
-// calendar and events → «پیش رو» → daily wallpaper → a few choices. «رد شدن» ends it at any step; everything here is also in the settings.
+// calendar and events → «پیش رو» → daily wallpaper → prayer times → a few choices. «رد شدن» ends it at any step; everything here is also in the settings.
 'use strict';
 
 state.onb = { step: 0, query: '', clock: -1 };
-const ONB_STEPS = 8;
+const ONB_STEPS = 9;
 
 async function finishWelcome() {
   await saveSettings({ onboarded: true });
@@ -97,13 +97,22 @@ pages.welcome = async function (main) {
       <div class="card rows">${sw('wall', 'والپیپر روزانه', s.wall)}
         ${s.wall ? `<div class="row"><span>عوض شدن</span><select data-w-sel="wall_every" aria-label="عوض شدن">
           ${WALL_EVERY.map(([v, n]) => `<option value="${v}" ${(s.wall_every || 0) === v ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
-        ${sw('wall_date', 'تاریخ امروز روی والپیپر', s.wall_date)}` : ''}</div>
+        ${sw('wall_date', 'تاریخ امروز روی والپیپر', s.wall_date)}
+        <div class="row"><span class="grow-label stack">عکس‌های آماده از پیش<span class="caption">برای روزهای بی‌اینترنت، و تا «بعدی» فوری عوض شود.</span></span>${segmented('wall_ahead', [[0, 'هیچ'], [3, '۳'], [7, '۷'], [14, '۱۴']], s.wall_ahead ?? 7)}</div>` : ''}</div>
       ${s.wall ? `<h2 class="section">دسته</h2><div class="wall-kinds" role="radiogroup" aria-label="دستهٔ والپیپر">${WALL_KINDS.map(tile).join('')}</div>
       <p class="caption">بازی‌ها و فیلم‌های دلخواه، شکل و جای تاریخ و رزولوشن در تنظیمات، بخش والپیپر.</p>` : ''}${nav()}`;
+  } else if (o.step === 7) {
+    const shia = info.methods[s.method]?.[1];
+    h = `<h1 class="heading onb-title">اوقات شرعی</h1><p class="muted">وقت اذان‌ها برای شهر شما، در کارت هر روز.</p>
+      <div class="card rows">${sw('prayers', 'نمایش اوقات شرعی در کارت روز', s.prayers)}
+        ${s.prayers ? `${sw('adhan', 'اعلان بی‌صدا هنگام اذان', s.adhan)}
+        <div class="row"><span>روش محاسبه</span><select data-w-sel="method" aria-label="روش محاسبه">
+          ${info.methods.map(([n], i) => `<option value="${i}" ${i === s.method ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></div>
+        ${shia ? '' : `<div class="row"><span>وقت عصر</span>${segmented('hanafi', [[0, 'شافعی، مالکی، حنبلی'], [1, 'حنفی']], s.hanafi ? 1 : 0)}</div>`}` : ''}</div>
+      <p class="caption">${s.prayers ? 'شهر دیگری برای اوقات شرعی را در تنظیمات، بخش «شهر و اوقات شرعی»، می‌توانید انتخاب کنید.' : 'خاموش است. هر وقت خواستید در تنظیمات، بخش «شهر و اوقات شرعی»، روشنش کنید.'}</p>${nav()}`;
   } else {
     h = `<h1 class="heading onb-title">چند انتخاب دیگر</h1><p class="muted">می‌توانید بعداً در تنظیمات تغییرشان دهید.</p>
-      <div class="card rows">${sw('autostart', 'اجرا هنگام ورود به سیستم', info.autostart)}${sw('weather', 'آب‌وهوا و کیفیت هوای شهر شما', s.weather)}
-        ${sw('prayers', 'اوقات شرعی در کارت روز', s.prayers)}</div>
+      <div class="card rows">${sw('autostart', 'اجرا هنگام ورود به سیستم', info.autostart)}${sw('weather', 'آب‌وهوا و کیفیت هوای شهر شما', s.weather)}</div>
       <h2 class="section">واحدها</h2>
       <div class="card rows"><div class="row"><span>پول</span>${segmented('rial', [[0, 'تومان'], [1, 'ریال']], s.rial ? 1 : 0)}</div>
         <div class="row"><span>دما</span>${segmented('fahrenheit', [[0, 'سلسیوس °C'], [1, 'فارنهایت °F']], s.fahrenheit ? 1 : 0)}</div></div>
@@ -118,7 +127,7 @@ pages.welcome = async function (main) {
   }
   for (const seg of main.querySelectorAll('[data-seg]')) seg.addEventListener('pick', e => {
     const k = seg.dataset.seg;
-    saveSettings({ [k]: k === 'appearance' ? e.detail : e.detail === 1 });
+    saveSettings({ [k]: ['appearance', 'wall_ahead'].includes(k) ? e.detail : e.detail === 1 });
   });
   main.onkeydown = e => { if (e.target.id === 'mute-q' && e.key === 'Enter') { e.preventDefault(); addMuted(e.target.value); } };
   main.onchange = async e => {

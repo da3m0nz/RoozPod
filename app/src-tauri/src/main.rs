@@ -38,6 +38,14 @@ pub const BOARD_WIDTH: f64 = 472.0;
 pub const BOARD_HEIGHT: f64 = 640.0;
 pub const FULL_WIDTH: f64 = 1120.0;
 pub const FULL_HEIGHT: f64 = 700.0;
+/// The full window has two states only: one standard size in the middle of the screen, or the
+/// whole screen. The size follows the screen's free area in points (so Windows' 100%, 125% and
+/// 150% scaling and Retina screens all get the same layout): 60% of its width, between these.
+const FULL_MIN: (f64, f64) = (1100.0, 960.0);
+const FULL_MAX_WIDTH: f64 = 1440.0;
+const FULL_RATIO: f64 = 0.625;
+/// The full window fills the screen («تمام‌صفحه»).
+static FULL_ZOOMED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 pub struct State {
     pub settings: Mutex<Settings>,
@@ -158,6 +166,7 @@ fn set_settings(app: AppHandle, state: tauri::State<State>, mut value: Settings)
     value.save(&app);
     let before = std::mem::replace(&mut *state.settings.lock().unwrap(), value.clone());
     if hotkeys_changed { register_hotkeys(&app); }
+    if before.ui_zoom != value.ui_zoom { rezoom(&app); }
     { let mut e = state.engine.lock().unwrap(); e.display_mask = value.mask; e.muted = value.muted.clone(); }
     online::maybe_fetch_fun(&app, false);
     weather::maybe_fetch(&app);
@@ -188,7 +197,7 @@ fn switch_window(app: AppHandle, to_full: bool, page: Option<String>) {
     // never shows the last page first; if it does not answer soon, it is shown anyway.
     let (to, from) = if to_full { ("full", "board") } else { ("board", "full") };
     let w = window(&app, to);
-    if !to_full { place_board(&app, &w); }
+    if to_full { place_full(&app, &w); } else { place_board(&app, &w); }
     let _ = app.emit_to(to, "prepare", page.unwrap_or_default());
     std::thread::spawn(move || {
         std::thread::sleep(std::time::Duration::from_millis(400));
@@ -253,9 +262,10 @@ fn fit_board(app: AppHandle, height: f64) {
         // never taller than the screen's free area: the page scrolls inside instead
         let room = w.current_monitor().ok().flatten().or_else(|| w.primary_monitor().ok().flatten())
             .map_or(900.0, |m| m.work_area().size.height as f64 / m.scale_factor() - 24.0);
-        let height = height.clamp(300.0, room.max(300.0));
-        let _ = w.set_size(tauri::LogicalSize::new(BOARD_WIDTH, height));
-        place_near_tray(&app, &w, Some((BOARD_WIDTH, height)));
+        let z = small_zoom(&app, &w);
+        let height = (height * z).clamp(300.0, room.max(300.0));
+        let _ = w.set_size(tauri::LogicalSize::new(BOARD_WIDTH * z, height));
+        place_near_tray(&app, &w, Some((BOARD_WIDTH * z, height)));
     }
 }
 
@@ -269,24 +279,32 @@ pub(crate) fn window(app: &AppHandle, label: &str) -> WebviewWindow {
     let full = label == "full";
     let hover = label == "hover" || label == "notice";
     let menu = label == "menu";
-    let size = app.state::<State>().settings.lock().unwrap().full_size;
     let b = WebviewWindowBuilder::new(app, label, WebviewUrl::App(format!("index.html?window={label}").into()))
         .title("روزپاد")
         .decorations(false)
         .visible(false)
-        .resizable(full)
+        // the full window is the standard size or the whole screen (full_zoom); GTK only honours a
+        // new size on a resizable window (Linux is for tests: no edges to drag there either)
+        .resizable(full && cfg!(target_os = "linux"))
         .skip_taskbar(!full)
         .always_on_top(!full)
         .focused(!hover)
         .transparent(true)   // the paper is drawn by the page, see-through as the settings say
         .shadow(!menu && !cfg!(windows));   // on Windows the shadow's frame brings a grey edge line that won't go away
     let b = if full {
-        b.inner_size(size.0.max(960.0), size.1.max(600.0)).min_inner_size(960.0, 600.0).center()
+        // made at the size it will show at (place_full sets it again before each showing)
+        let m = app.cursor_position().ok().and_then(|p| app.monitor_from_point(p.x, p.y).ok().flatten()).or_else(|| app.primary_monitor().ok().flatten());
+        let (w0, h0) = m.as_ref().map_or((FULL_WIDTH, FULL_HEIGHT), |m| {
+            let (_, size, _) = full_frame(m, false, ui_zoom(app, Some(m)));
+            (size.width as f64 / m.scale_factor(), size.height as f64 / m.scale_factor())
+        });
+        b.inner_size(w0, h0).maximizable(false)
     } else {
         b.inner_size(if label == "notice" { notice::WIDTH } else if menu { MENU_WIDTH } else { BOARD_WIDTH }, if hover || menu { 60.0 } else { BOARD_HEIGHT })
     };
     let w = b.build().expect("window");
     glass(&w, label);
+    if label == "board" || hover && label == "hover" { small_zoom(app, &w); }
     if menu {
         // the menu goes as soon as you click anywhere else
         let app2 = app.clone();
@@ -309,15 +327,6 @@ pub(crate) fn window(app: &AppHandle, label: &str) -> WebviewWindow {
     if full {
         let app2 = app.clone();
         w.on_window_event(move |e| match e {
-            tauri::WindowEvent::Resized(_) => {
-                if let Some(w) = app2.get_webview_window("full") {
-                    if let (Ok(s), Ok(f)) = (w.inner_size(), w.scale_factor()) {
-                        let st = app2.state::<State>();
-                        let mut set = st.settings.lock().unwrap();
-                        set.full_size = (s.width as f64 / f, s.height as f64 / f);
-                    }
-                }
-            }
             tauri::WindowEvent::CloseRequested { api, .. } => {
                 api.prevent_close();
                 hide(&app2, "full");
@@ -360,10 +369,12 @@ fn glass(w: &WebviewWindow, label: &str) {
 /// Windows 11: its own round corners and no edge line around the window.
 #[cfg(windows)]
 pub(crate) fn edge(w: &WebviewWindow) {
-    use windows_sys::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_BORDER_COLOR, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND};
+    use windows_sys::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_BORDER_COLOR, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND, DWMWCP_ROUND};
     let Ok(h) = w.hwnd() else { return };
     let hwnd = h.0 as windows_sys::Win32::Foundation::HWND;
-    let corners: i32 = DWMWCP_ROUND;
+    // square while the full window fills the screen, as a maximized window
+    let square = w.label() == "full" && FULL_ZOOMED.load(std::sync::atomic::Ordering::SeqCst);
+    let corners: i32 = if square { DWMWCP_DONOTROUND } else { DWMWCP_ROUND };
     let none: u32 = 0xFFFF_FFFE;   // DWMWA_COLOR_NONE
     unsafe {
         DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE as u32, &corners as *const i32 as _, 4);
@@ -496,8 +507,92 @@ fn menu_wanted() -> bool { MENU_WANTED.swap(false, std::sync::atomic::Ordering::
 
 pub fn open_full(app: &AppHandle) { hide_hover(app); hide(app, "board"); show_full(app); }
 
+/// The interface's zoom on a screen: as the settings say, or by the screen itself. Windows' and
+/// macOS' own scaling already make points the same size everywhere; this is for a screen left at
+/// 100% that is very dense (a 4K screen at 100% is 2160 points tall), where it would look tiny.
+pub(crate) fn ui_zoom(app: &AppHandle, m: Option<&tauri::Monitor>) -> f64 {
+    let set = app.state::<State>().settings.lock().unwrap().ui_zoom;
+    if set != 0 { return set as f64 / 100.0; }
+    let lh = m.map_or(1000.0, |m| m.size().height as f64 / m.scale_factor());
+    if lh >= 2000.0 { 1.5 } else if lh >= 1700.0 { 1.25 } else { 1.0 }
+}
+
+/// The small window and the hover card: their zoom on the pointer's screen.
+fn small_zoom(app: &AppHandle, w: &WebviewWindow) -> f64 {
+    let z = ui_zoom(app, pointer_monitor(app, w).as_ref());
+    let _ = w.set_zoom(z);
+    z
+}
+
+/// The screen the pointer is on (where the person is looking), else the window's or the main one.
+fn pointer_monitor(app: &AppHandle, w: &WebviewWindow) -> Option<tauri::Monitor> {
+    app.cursor_position().ok().and_then(|p| app.monitor_from_point(p.x, p.y).ok().flatten())
+        .or_else(|| w.current_monitor().ok().flatten())
+        .or_else(|| w.primary_monitor().ok().flatten())
+}
+
+/// The full window's place on a screen: the standard size in its middle, or its whole free area.
+/// With the interface zoom: never so large that the page gets less than 1000 by 600 of room.
+fn full_frame(m: &tauri::Monitor, zoomed: bool, zoom: f64) -> (tauri::PhysicalPosition<i32>, tauri::PhysicalSize<u32>, f64) {
+    let (f, area) = (m.scale_factor(), m.work_area());
+    let (lw, lh) = (area.size.width as f64 / f, area.size.height as f64 / f);
+    let z = zoom.min((lw - 48.0) / 1000.0).min((lh - 48.0) / 600.0).max(0.8);
+    if zoomed { return (area.position, area.size, z); }
+    let w = ((lw / z * 0.6).clamp(FULL_MIN.0, FULL_MAX_WIDTH) * z).min(lw - 48.0).max(lw.min(FULL_MIN.1));
+    let h = (w * FULL_RATIO).min(lh - 48.0).max(lh.min(560.0));
+    let size = tauri::PhysicalSize::new((w * f).round() as u32, (h * f).round() as u32);
+    let pos = tauri::PhysicalPosition::new(area.position.x + (area.size.width as i32 - size.width as i32) / 2,
+        area.position.y + (area.size.height as i32 - size.height as i32) / 2);
+    (pos, size, z)
+}
+
+fn set_frame(w: &WebviewWindow, m: &tauri::Monitor, zoomed: bool) {
+    FULL_ZOOMED.store(zoomed, std::sync::atomic::Ordering::SeqCst);
+    let (pos, size, z) = full_frame(m, zoomed, ui_zoom(w.app_handle(), Some(m)));
+    let _ = w.set_zoom(z);
+    let _ = w.set_size(size);
+    let _ = w.set_position(pos);
+    #[cfg(windows)]
+    edge(w);
+    #[cfg(target_os = "macos")]
+    {
+        use tauri::window::{Effect, EffectState, EffectsBuilder};
+        let _ = w.set_effects(EffectsBuilder::new().effect(Effect::UnderWindowBackground).state(EffectState::Active)
+            .radius(if zoomed { 0.0 } else { corner_radius("full") }).build());
+    }
+    let _ = w.emit_to("full", "zoomed", zoomed);
+}
+
+/// Before the full window shows: always the standard size, in the middle of the pointer's screen.
+fn place_full(app: &AppHandle, w: &WebviewWindow) {
+    if w.is_visible().unwrap_or(false) { return; }   // open or minimized: left as it is
+    if let Some(m) = pointer_monitor(app, w) { set_frame(w, &m, false); }
+}
+
+/// «تمام‌صفحه» and back: the screen the window is on.
+#[tauri::command]
+fn full_zoom(app: AppHandle) -> bool {
+    let Some(w) = app.get_webview_window("full") else { return false };
+    let zoomed = !FULL_ZOOMED.load(std::sync::atomic::Ordering::SeqCst);
+    if let Some(m) = w.current_monitor().ok().flatten().or_else(|| pointer_monitor(&app, &w)) { set_frame(&w, &m, zoomed); }
+    zoomed
+}
+
+/// The interface zoom changed: the full window keeps its state at the new size, the small one
+/// takes the zoom and fits its page again (the page calls fit_board when it redraws).
+pub(crate) fn rezoom(app: &AppHandle) {
+    if let Some(w) = app.get_webview_window("full") {
+        if let Some(m) = w.current_monitor().ok().flatten() { set_frame(&w, &m, FULL_ZOOMED.load(std::sync::atomic::Ordering::SeqCst)); }
+    }
+    for l in ["board", "hover"] { if let Some(w) = app.get_webview_window(l) { small_zoom(app, &w); } }
+}
+
+#[tauri::command]
+fn full_zoomed() -> bool { FULL_ZOOMED.load(std::sync::atomic::Ordering::SeqCst) }
+
 fn show_full(app: &AppHandle) {
     let w = window(app, "full");
+    place_full(app, &w);
     let _ = w.unminimize();
     let _ = w.show();
     let _ = w.set_focus();
@@ -728,16 +823,17 @@ fn hide_hover(app: &AppHandle) {
 fn show_hover(app: AppHandle, height: f64) {
     if !app.state::<State>().hover.lock().unwrap().0 { return; }
     if let Some(w) = app.get_webview_window("hover") {
-        let height = height.clamp(80.0, 600.0);
-        let _ = w.set_size(tauri::LogicalSize::new(BOARD_WIDTH, height));
-        place_near_tray(&app, &w, Some((BOARD_WIDTH, height)));
+        let z = small_zoom(&app, &w);
+        let (width, height) = (BOARD_WIDTH * z, height.clamp(80.0, 600.0) * z);
+        let _ = w.set_size(tauri::LogicalSize::new(width, height));
+        place_near_tray(&app, &w, Some((width, height)));
         let was = w.is_visible().unwrap_or(false);
         let _ = w.show();
         // some systems size a hidden window only once it has shown
         let w2 = w.clone();
         std::thread::spawn(move || {
             std::thread::sleep(std::time::Duration::from_millis(30));
-            let _ = w2.set_size(tauri::LogicalSize::new(BOARD_WIDTH, height));
+            let _ = w2.set_size(tauri::LogicalSize::new(width, height));
         });
         if was { return; }
         let app2 = app.clone();
@@ -895,7 +991,7 @@ fn main() {
             });
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![today, month, window_theme, keyboard_rtl, settings::settings_info, settings::set_autostart, settings::refresh_fun, tools::convert_date, tools::distance, tools::age, tools::shift, tools::world_time, tools::loan, tools::fix_text, tools::check_number, tools::cities, tools::clocks, weather::weather, weather::weather_city, weather::sky, offline::offline_info, offline::offline_refresh, weather::prayers, day, upcoming, search, soon, get_settings, set_settings, switch_window, reveal, ymd, from_ymd, hide_window, fit_board, quit, show_hover, tray_menu, menu_ready, menu_wanted, menu_pick, date_text, notice::notice_ready, wallpaper::wall_info, wallpaper::wall_next, wallpaper::wall_back, wallpaper::wall_lock, wallpaper::wall_like, wallpaper::wall_save, wallpaper::wall_reveal, wallpaper::wall_open_folder, wallpaper::wall_delete, wallpaper::wall_clear, wallpaper::wall_samples, wallpaper::wall_dated, wallpaper::wall_stamp_text, notice::notice_done, notice::notice_current, sync::sync_info, sync::set_sync, sync::choose_sync_folder, feeds::feeds_info, feeds::save_feeds, desk::desk_ready, extras::update_info, extras::check_update, extras::install_update, extras::uninstall_app, extras::qibla, desk::unpin_note, desk::open_note, desk::open_calendar,
+        .invoke_handler(tauri::generate_handler![full_zoom, full_zoomed, today, month, window_theme, keyboard_rtl, settings::settings_info, settings::set_autostart, settings::refresh_fun, tools::convert_date, tools::distance, tools::age, tools::shift, tools::world_time, tools::loan, tools::fix_text, tools::check_number, tools::cities, tools::clocks, weather::weather, weather::weather_city, weather::sky, offline::offline_info, offline::offline_refresh, weather::prayers, day, upcoming, search, soon, get_settings, set_settings, switch_window, reveal, ymd, from_ymd, hide_window, fit_board, quit, show_hover, tray_menu, menu_ready, menu_wanted, menu_pick, date_text, notice::notice_ready, wallpaper::wall_info, wallpaper::wall_next, wallpaper::wall_back, wallpaper::wall_lock, wallpaper::wall_like, wallpaper::wall_save, wallpaper::wall_reveal, wallpaper::wall_open_folder, wallpaper::wall_delete, wallpaper::wall_clear, wallpaper::wall_samples, wallpaper::wall_dated, wallpaper::wall_stamp_text, notice::notice_done, notice::notice_current, sync::sync_info, sync::set_sync, sync::choose_sync_folder, feeds::feeds_info, feeds::save_feeds, desk::desk_ready, extras::update_info, extras::check_update, extras::install_update, extras::uninstall_app, extras::qibla, desk::unpin_note, desk::open_note, desk::open_calendar,
             reminders::reminders, reminders::add_reminder, reminders::delete_reminder, reminders::toggle_countdown, reminders::quick_reminder, reminders::countdown_options, reminders::add_countdown,
             reminders::export_reminders, reminders::import_reminders, reminders::reminder_to_calendar,
             notes::notes, notes::save_note, notes::delete_note, notes::pin_note, notes::toggle_check])

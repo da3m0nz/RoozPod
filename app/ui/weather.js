@@ -14,14 +14,14 @@ pages.weather = async function (main) {
     return;
   }
   const names = state.cityNames || (state.cityNames = await invoke('cities'));
-  const list = [s.city, ...(s.weather_cities || []).filter(c => c !== s.city)];
+  const list = cityOrder(s);
   if (!list.includes(wxPage.city)) wxPage.city = s.city;
   const views = await Promise.all(list.map(c => invoke('weather_city', { city: c }).catch(() => null)));
   const w = views[list.indexOf(wxPage.city)];
 
   const cityRow = (c, v) => {
     const on = c === wxPage.city, mine = c === s.city;
-    return `<div class="wx-city ${on ? 'on' : ''}"><button class="wx-city-pick" data-wx="pick" data-i="${c}" aria-pressed="${on}">
+    return `<div class="wx-city ${on ? 'on' : ''}" data-city="${c}"><button class="wx-city-pick" data-wx="pick" data-i="${c}" aria-pressed="${on}" aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown">
         <span class="wx-city-name"><b>${esc(names[c][0])}</b>${mine ? '<small>شهر من</small>' : ''}</span>
         <span class="wx-city-sub">${v?.today ? `${esc(v.today.words)}${v.aqi ? ` · هوا ${esc(v.aqi.value)}` : ''}` : 'در حال دریافت…'}</span>
         ${v?.today ? `<b class="wx-city-temp deg">${v.today.temp}</b>` : ''}</button>
@@ -30,7 +30,8 @@ pages.weather = async function (main) {
   const adding = wxPage.adding ? `<div class="wx-add-box"><label class="search-well">${icon('search')}<input id="wx-q" dir="auto" placeholder="نام شهر" value="${esc(wxPage.query)}" aria-label="جست‌وجوی شهر"></label>
       <div class="wx-add-list" id="wx-add-list">${addRows(names, list)}</div></div>` : '';
   const column = `<aside class="wx-cities" aria-label="شهرها"><h2 class="section">شهرها</h2>
-    ${list.map((c, i) => cityRow(c, views[i])).join('')}
+    <div class="wx-city-list">${list.map((c, i) => cityRow(c, views[i])).join('')}</div>
+    ${list.length > 1 ? '<p class="caption wx-order-hint">برای جابه‌جایی، شهر را بکشید.</p>' : ''}
     ${wxPage.adding ? adding : `<button class="wx-add" data-wx="add">${icon('add')}افزودن شهر</button>`}</aside>`;
 
   main.innerHTML = `<div class="wx-page">${w?.today ? detail(w) : `<div class="wx-detail"><div class="page-head"><h1 class="heading">${esc(names[wxPage.city][0])}</h1></div>
@@ -44,6 +45,7 @@ pages.weather = async function (main) {
     q.addEventListener('input', () => { wxPage.query = q.value; main.querySelector('#wx-add-list').innerHTML = addRows(names, list); });
     q.addEventListener('keydown', e => { if (e.key === 'Escape') { e.stopPropagation(); wxPage.adding = false; refresh(); } });
   }
+  cityDrag(main, list);
   main.onclick = async e => {
     const b = e.target.closest('[data-wx]');
     if (!b) return;
@@ -53,7 +55,7 @@ pages.weather = async function (main) {
     else if (b.dataset.wx === 'cancel') { wxPage.adding = false; refresh(); }
     else if (b.dataset.wx === 'new') {
       wxPage.adding = false; wxPage.city = i;
-      await saveSettings({ weather_cities: [...(s.weather_cities || []).filter(c => c !== i), i] });
+      await saveSettings({ weather_cities: [...cityOrder(s).filter(c => c !== i), i] });
     }
     else if (b.dataset.wx === 'remove') {
       if (wxPage.city === i) wxPage.city = s.city;
@@ -61,6 +63,74 @@ pages.weather = async function (main) {
     }
   };
 };
+
+/** The weather page's cities in the order chosen: your city first until it is moved. */
+function cityOrder(s) {
+  const saved = [...new Set(s.weather_cities || [])];
+  return saved.includes(s.city) ? saved : [s.city, ...saved];
+}
+
+/** Drag a city up or down the list, or move the focused one with Alt and the arrow keys. */
+function cityDrag(main, list) {
+  const box = main.querySelector('.wx-city-list');
+  if (!box || list.length < 2) return;
+  const save = order => saveSettings({ weather_cities: order });
+  box.addEventListener('keydown', e => {
+    const row = e.target.closest('.wx-city');
+    if (!row || !e.altKey || !['ArrowUp', 'ArrowDown'].includes(e.key)) return;
+    e.preventDefault();
+    const from = list.indexOf(Number(row.dataset.city)), to = from + (e.key === 'ArrowUp' ? -1 : 1);
+    if (to < 0 || to >= list.length) return;
+    const order = [...list]; order.splice(to, 0, order.splice(from, 1)[0]);
+    const c = list[from];
+    save(order).then(() => main.querySelector(`.wx-city[data-city="${c}"] .wx-city-pick`)?.focus());
+  });
+  box.addEventListener('pointerdown', e => {
+    const row = e.target.closest('.wx-city');
+    if (!row || e.button !== 0 || e.target.closest('.wx-city-x')) return;
+    const rows = [...box.children], from = rows.indexOf(row);
+    const tops = rows.map(r => r.offsetTop), step = rows.length > 1 ? tops[1] - tops[0] : row.offsetHeight;
+    const y0 = e.clientY;
+    let dragging = false, to = from;
+    const move = ev => {
+      const dy = ev.clientY - y0;
+      if (!dragging) {
+        if (Math.abs(dy) < 6) return;
+        dragging = true; state.dragging = true;
+        try { row.setPointerCapture(e.pointerId); } catch (_) {}
+        box.classList.add('sorting');
+        row.classList.add('dragging');
+      }
+      // keep the card inside the list
+      const lo = tops[0] - tops[from], hi = tops[rows.length - 1] - tops[from];
+      const d = Math.max(lo, Math.min(hi, dy));
+      row.style.transform = `translateY(${d}px)`;
+      to = Math.max(0, Math.min(rows.length - 1, from + Math.round(d / step)));
+      rows.forEach((r, i) => {
+        if (r === row) return;
+        const shift = from < to && i > from && i <= to ? -step : from > to && i < from && i >= to ? step : 0;
+        r.style.transform = shift ? `translateY(${shift}px)` : '';
+      });
+    };
+    const up = () => {
+      removeEventListener('pointermove', move);
+      removeEventListener('pointerup', up);
+      removeEventListener('pointercancel', up);
+      if (!dragging) return;
+      state.dragging = false;
+      const later = state.refreshAfter; state.refreshAfter = false;
+      // the click that ends a drag does not pick the city
+      addEventListener('click', ev => { ev.stopPropagation(); ev.preventDefault(); }, { capture: true, once: true });
+      setTimeout(() => box.classList.remove('sorting'), 0);
+      if (to === from) { rows.forEach(r => { r.style.transform = ''; }); row.classList.remove('dragging'); if (later) refresh(); return; }
+      const order = [...list]; order.splice(to, 0, order.splice(from, 1)[0]);
+      save(order);
+    };
+    addEventListener('pointermove', move);
+    addEventListener('pointerup', up);
+    addEventListener('pointercancel', up);
+  });
+}
 
 /** Cities to add: those matching the search, without the ones already listed. */
 function addRows(names, list) {
