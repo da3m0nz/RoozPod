@@ -605,9 +605,11 @@ body.hover { background: var(--paper); }
 @container daycard (max-width: 430px) {
   .copy-row { flex-wrap: wrap; }
   .copy-row .copy-label { flex: 1 0 100%; }
-  .copy-tools { flex: 1 1 100%; }
-  .copy-tools .segment { flex: 1; }
-  .copy-tools .segment button { flex: 1; }
+  /* the calendars across the whole width, the two copy buttons under them, half each */
+  .copy-tools { flex: 1 1 100%; display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .copy-tools .segment { grid-column: 1 / -1; display: flex; min-width: 0; }
+  .copy-tools .segment button { flex: 1; min-width: 0; padding: 0 6px; }
+  .copy-tools .btn { min-width: 0; justify-content: center; }
 }
 .copy-row .btn { height: 28px; padding: 0 10px; }
 .copy-row .segment button { padding: 0 9px; }
