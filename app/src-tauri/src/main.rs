@@ -367,6 +367,28 @@ fn glass(w: &WebviewWindow, label: &str) {
 }
 
 /// Windows 11: its own round corners and no edge line around the window.
+/// Runs the calling thread at background priority (lower CPU, disk and memory priority on
+/// Windows), so the app's own chores never take time from a video or a game.
+pub(crate) fn background_thread() {
+    #[cfg(windows)]
+    unsafe {
+        use windows_sys::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_MODE_BACKGROUND_BEGIN};
+        SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_BEGIN);
+    }
+}
+
+/// Something is filling the screen (a full-screen video, game or presentation): heavy chores wait.
+pub(crate) fn screen_busy() -> bool {
+    #[cfg(windows)]
+    unsafe {
+        use windows_sys::Win32::UI::Shell::SHQueryUserNotificationState;
+        let mut q = 0;
+        // 2 busy (a full-screen app), 3 full-screen Direct3D, 4 presentation mode
+        if SHQueryUserNotificationState(&mut q) == 0 { return matches!(q, 2 | 3 | 4); }
+    }
+    false
+}
+
 #[cfg(windows)]
 pub(crate) fn edge(w: &WebviewWindow) {
     use windows_sys::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_BORDER_COLOR, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND, DWMWCP_ROUND};
@@ -955,6 +977,7 @@ fn main() {
             if !handle.state::<State>().settings.lock().unwrap().onboarded { show_board(&handle); }
             // The date on the tray icon changes at midnight.
             std::thread::spawn(move || {
+                background_thread();
                 let mut shown = roozpod_core::today();
                 let mut last_minute = -1;
                 loop {

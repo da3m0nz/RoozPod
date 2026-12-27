@@ -166,8 +166,9 @@ async function render() {
   const app = document.getElementById('app');
   const page = pages[state.page] || pages.soon;
   // a new page rises into place; the same page drawn again stays still
-  const fresh = state.page !== render.shown;
-  render.shown = state.page;
+  // (another settings section counts as a new page; a switch flipped on the same one does not)
+  const view = () => state.page + (['settings', 'wallpaper'].includes(state.page) ? `:${state.pref?.section || ''}:${state.pref?.pick || ''}` : '');
+  const fresh = view() !== render.shown;
   if (wide) {
     const old = document.getElementById('main');
     const scroll = old?.scrollTop || 0;
@@ -177,15 +178,21 @@ async function render() {
     skyMount();
     const main = document.getElementById('main');
     await page(main);
-    if (state.keepScroll && !fresh) main.scrollTop = scroll;
+    render.shown = view();
+    if (!fresh) main.scrollTop = scroll;
     state.keepScroll = false;
     if (fresh && old) enter(main);
   } else {
     if (!['month', 'settings', 'welcome'].includes(state.page)) state.page = 'month';
+    // the same page drawn again (a switch flipped, a day picked) keeps its place
+    const scroller = document.scrollingElement, body = document.body, scroll = body.scrollTop || scroller.scrollTop;
     app.innerHTML = '';
     const main = document.createElement('div');
     app.append(main);
     await page(main);
+    render.shown = view();
+    if (!fresh) { body.scrollTop = scroll; scroller.scrollTop = scroll; }
+    state.keepScroll = false;
     if (fresh && !document.body.classList.contains('pre')) enter(main);
     // One fixed height, as in RoozPod 1: a six-week month and a day card. Nothing it shows (a long
     // day, the weather arriving, another month or page) ever resizes it; longer content scrolls.

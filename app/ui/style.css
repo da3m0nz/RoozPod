@@ -649,7 +649,9 @@ body.notice #app.in { opacity: 1; }
 
 /* ---------- on the desktop: sticky notes and widgets ---------- */
 body.desk { cursor: default; user-select: none; -webkit-user-select: none; }
-body.desk #app { width: var(--desk-w, 230px); }
+/* the page fills its window exactly (a fixed width could fall a pixel short of the window at
+   125% or 150% and show a strip down the sides) */
+body.desk #app { width: 100vw; }
 .sticky { display: flex; flex-direction: column; max-height: 460px; }
 .sticky-bar { display: flex; align-items: center; height: 30px; padding: 0 10px 0 4px; flex: none; }
 .sticky-bar .pin-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--dot); }
@@ -678,8 +680,11 @@ body.desk .accent { color: var(--accent); }
 .widget .w-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
 .widget .w-head .heading { font-size: 20px; }
 .widget .w-head .muted { font-size: var(--caption); }
-.w-month .w-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; text-align: center; font-size: 13px; }
-.w-month .w-grid span { height: 26px; display: grid; place-items: center; font-variant-numeric: tabular-nums; position: relative; }
+/* a square: the weeks share the height left under the heading and the weekday names */
+body.desk .w-month { aspect-ratio: 1; display: flex; flex-direction: column; }
+.w-month .w-grid { display: grid; grid-template-columns: repeat(7, 1fr); grid-template-rows: 20px; grid-auto-rows: minmax(24px, 1fr); gap: 4px; text-align: center; font-size: 13px; flex: 1; }
+body:not(.desk) .w-month .w-grid span { height: 26px; }
+.w-month .w-grid span { display: grid; place-items: center; font-variant-numeric: tabular-nums; position: relative; }
 .w-month .w-grid .wd { height: 20px; color: var(--muted); font-size: 11.5px; font-weight: 700; }
 .w-month .w-grid .wd.red { color: var(--red); }
 .w-month .w-grid .tile { background: var(--control); border-radius: 8px; font-weight: 700; }
@@ -690,7 +695,7 @@ body.desk .accent { color: var(--accent); }
 .w-today.live-sky { min-height: 190px; margin: 0; border: 0; outline: 0; border-radius: 18px; padding: 14px 15px 12px; }
 /* the sky fills its window to the edges, whatever height the window ends up (the window's own
    round corners clip it), so no strip of the page shows around it */
-body.desk .w-today.today-card.live-sky { min-height: 100vh; border-radius: 0; }
+body.desk .w-today.today-card.live-sky { min-height: 100vh; width: 100vw; box-sizing: border-box; border-radius: 0; }
 .w-today.live-sky .v { font-size: 17px; }
 .w-today.live-sky .sky-temp b { font-size: 26px; }
 .w-prayer .w-head { margin-bottom: 10px; }
