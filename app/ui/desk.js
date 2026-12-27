@@ -119,7 +119,7 @@ async function drawDesk() {
 function startDesk() {
   if (deskKind === 'today') skyRefresh().then(() => skyMount());
   drawDesk();
-  for (const e of ['desk', 'data', 'settings', 'weather', 'new-day', 'sync']) tauri.event.listen(e, () => { if (deskKind === 'today' && (e === 'weather' || e === 'settings')) skyRefresh(); drawDesk(); });
+  for (const e of ['desk', 'data', 'settings', 'weather', 'new-day', 'sync']) tauri.event.listen(e, () => { if (deskKind === 'today' && (e === 'weather' || e === 'settings')) invoke('get_settings').then(v => { state.settings = v; skyRefresh(); }); drawDesk.html = ''; drawDesk(); });
   // the clocks, and which prayer comes next
   if (deskKind !== 'sticky') setInterval(drawDesk, 30000);
   const win = tauri.window.getCurrentWindow();

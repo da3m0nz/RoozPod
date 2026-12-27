@@ -90,22 +90,39 @@ function palette(theme, season, dark) {
   NOTE_COLOURS[mode].forEach((c, k) => { p['note' + k] = t.strong ? p.surface : c; });
   return p;
 }
+/** The app's icon: the brand kit's minimal one in the light mode, the yellow one otherwise. */
+const appIcon = () => state.settings?.lite ? 'assets/app-icon-minimal.svg' : 'assets/app-icon.svg';
+/** «حالت سبک»: the colours of Claude's own light and dark looks, with black or white (the other
+    end from the paper) in place of an accent colour. */
+const LITE = {
+  light: { g: '#FAF9F5', paper: '#FAF9F5', surface: '#FFFFFF', sunk: '#F0EEE6', edge: '#E3E0D6', ink: '#141413', muted: '#6B6A64', faint: '#AAA89F', accent: '#141413', on: '#FAF9F5', red: '#B04028' },
+  dark: { g: '#262624', paper: '#262624', surface: '#30302E', sunk: '#1F1E1D', edge: '#3D3D3A', ink: '#FAF9F5', muted: '#A6A39A', faint: '#6B6A65', accent: '#FAF9F5', on: '#262624', red: '#EF8070' },
+};
+function litePalette(dark) {
+  const mode = dark ? 'dark' : 'light', p = { ...LITE[mode] };
+  p.raised = dark ? `color-mix(in srgb, ${p.ink} 14%, ${p.surface})` : p.surface;
+  p.link = dark ? '#8AB4F8' : '#2F6FD6';
+  NOTE_COLOURS[mode].forEach((c, k) => { p['note' + k] = c; });
+  return p;
+}
 const darkQuery = matchMedia('(prefers-color-scheme: dark)');
 function applyTheme(month) {
   const a = state.settings?.appearance || 0, theme = state.settings?.theme || 0;
   const dark = a === 2 || (a === 0 && darkQuery.matches);
-  const p = palette(theme, Math.floor((month - 1) / 3) & 3, dark);
+  const lite = !!state.settings?.lite;
+  const p = lite ? litePalette(dark) : palette(theme, Math.floor((month - 1) / 3) & 3, dark);
   const root = document.documentElement;
+  root.dataset.lite = lite ? 1 : '';
   for (const [k, v] of Object.entries(p)) root.style.setProperty('--' + k, v);
   root.style.colorScheme = dark ? 'dark' : 'light';
-  root.dataset.sharp = THEMES[theme]?.sharp ? 1 : '';
-  root.dataset.strong = THEMES[theme]?.strong ? 1 : '';
+  root.dataset.sharp = !lite && THEMES[theme]?.sharp ? 1 : '';
+  root.dataset.strong = !lite && THEMES[theme]?.strong ? 1 : '';
   root.dataset.dark = dark ? 1 : '';
   // see-through windows (settings): the paper, the sidebar and the cards let the desktop show a little
   const which = wide ? 2 : label === 'hover' || label === 'notice' ? 1 : label === 'board' ? 0 : -1;
   // Windows has no clear glass to show (only a grey frost), so its windows stay solid
   const step = label === 'notice' ? state.settings?.notice_opacity ?? 1 : which < 0 ? 0 : (state.settings?.opacity?.[which] || 0);
-  const alpha = root.dataset.os === 'win' ? 100 : [100, 85, 70, 55][step] ?? 100;
+  const alpha = lite || root.dataset.os === 'win' ? 100 : [100, 85, 70, 55][step] ?? 100;
   // the system's glass under the page follows the app's light or dark
   const want = a === 0 ? 'system' : dark;
   if (!desk && applyTheme.dark !== want) { applyTheme.dark = want; invoke('window_theme', { dark, system: a === 0 }).catch(() => {}); }
@@ -308,7 +325,7 @@ async function toggleTheme(button) {
 function sidebar() {
   const rows = [['search', 'جست‌وجو', 'search'], ['month', 'تقویم', 'calendar_rtl'], ['upcoming', 'پیش رو', 'calendar_week_start'], ['weather', 'آب‌وهوا', 'weather_sunny'],
     ['reminders', 'یادآور', 'alert'], ['notes', 'یادداشت', 'note'], ['wallpaper', 'والپیپر', 'image'], ['tools', 'ابزار', 'toolbox']];
-  return `<aside class="sidebar" aria-label="بخش‌ها"><div class="brand" data-tauri-drag-region><img src="assets/app-icon.svg" width="26" height="26" alt="" data-tauri-drag-region><span class="heading" data-tauri-drag-region>روزپاد</span></div>
+  return `<aside class="sidebar" aria-label="بخش‌ها"><div class="brand" data-tauri-drag-region><img src="${appIcon()}" width="26" height="26" alt="" data-tauri-drag-region><span class="heading" data-tauri-drag-region>روزپاد</span></div>
     ${rows.map(([id, name, ic]) => `<button class="side-row ${state.page === id ? 'on' : pages[id] ? '' : 'soon'}" data-page="${id}" ${state.page === id ? 'aria-current="page"' : ''}>${icon(ic, state.page === id)}${name}</button>`).join('')}
     <div class="grow" data-tauri-drag-region></div>
     <div class="card today-card live-sky"><div class="sky-top"><div><div class="k">امروز</div><div class="v">${esc(state.todayLabel || '')}</div></div>${state.wx ? `<div class="sky-temp"><b>${state.wx.temp}</b><span>${esc(state.wx.words)}</span></div>` : ''}</div>${(state.clocks || []).length ? `<div class="clock-rows sky-clocks" style="--n:${Math.min(state.clocks.length, 3)}">${clockRows()}</div>` : ''}</div>

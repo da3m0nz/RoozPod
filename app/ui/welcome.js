@@ -32,7 +32,7 @@ pages.welcome = async function (main) {
   let h = '';
   if (o.step === 0) {
     const feature = (ic, t, d) => `<div class="onb-feature">${icon(ic)}<div><b>${t}</b><span class="muted">${d}</span></div></div>`;
-    h = `<div class="onb-hero"><img class="app-icon" src="assets/app-icon.svg" width="88" height="88" alt="">
+    h = `<div class="onb-hero"><img class="app-icon" src="${appIcon()}" width="88" height="88" alt="">
         <h1 class="heading">به روزپاد خوش آمدید</h1><p class="muted">تقویم فارسی، همیشه کنار ساعت سیستم.</p></div>
       <div class="card pad onb-features">
         ${feature('calendar_rtl', 'سه تقویم در یک نگاه', 'شمسی، میلادی و قمری، با رویدادها و تعطیلات رسمی.')}

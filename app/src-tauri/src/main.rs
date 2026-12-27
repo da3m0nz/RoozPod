@@ -167,6 +167,11 @@ fn set_settings(app: AppHandle, state: tauri::State<State>, mut value: Settings)
     let before = std::mem::replace(&mut *state.settings.lock().unwrap(), value.clone());
     if hotkeys_changed { register_hotkeys(&app); }
     if before.ui_zoom != value.ui_zoom { rezoom(&app); }
+    if before.lite != value.lite {
+        for (label, w) in app.webview_windows() {
+            if ["board", "full", "hover", "notice", "menu"].contains(&label.as_str()) { effects(&w, &label); }
+        }
+    }
     { let mut e = state.engine.lock().unwrap(); e.display_mask = value.mask; e.muted = value.muted.clone(); }
     online::maybe_fetch_fun(&app, false);
     weather::maybe_fetch(&app);
@@ -342,26 +347,37 @@ pub(crate) fn window(app: &AppHandle, label: &str) -> WebviewWindow {
 /// the window gets round corners and no edge line.
 #[allow(unused_variables)]
 fn glass(w: &WebviewWindow, label: &str) {
+    effects(w, label);
     #[cfg(windows)]
     {
-        use tauri::window::{Effect, EffectsBuilder};
-        {
-            // Windows' acrylic is a heavy grey frost: lowering the paper's opacity showed grey,
-            // not what is behind. The small windows use plain blur, so the desktop shows through
-            // softened. The large window keeps acrylic, which stays smooth while it is dragged.
-            let fx = if label == "full" { Effect::Acrylic } else { Effect::Blur };
-            let _ = w.set_effects(EffectsBuilder::new().effect(fx).build());
-        }
         edge(w);
         // Windows puts its own edge line back when the light or dark look changes
         let w2 = w.clone();
         w.on_window_event(move |e| if matches!(e, tauri::WindowEvent::ThemeChanged(_) | tauri::WindowEvent::Focused(_) | tauri::WindowEvent::Resized(_)) { edge(&w2); });
     }
+}
+
+/// The system's glass under the page, or none in the light mode («حالت سبک»: plain colours, no
+/// effects, for slower computers). Asked again when the light mode is switched.
+#[allow(unused_variables)]
+fn effects(w: &WebviewWindow, label: &str) {
+    let lite = w.app_handle().state::<State>().settings.lock().unwrap().lite;
+    if lite { let _ = w.set_effects(None::<tauri::utils::config::WindowEffectsConfig>); return; }
+    #[cfg(windows)]
+    {
+        use tauri::window::{Effect, EffectsBuilder};
+        // Windows' acrylic is a heavy grey frost: lowering the paper's opacity showed grey,
+        // not what is behind. The small windows use plain blur, so the desktop shows through
+        // softened. The large window keeps acrylic, which stays smooth while it is dragged.
+        let fx = if label == "full" { Effect::Acrylic } else { Effect::Blur };
+        let _ = w.set_effects(EffectsBuilder::new().effect(fx).build());
+    }
     #[cfg(target_os = "macos")]
     {
         use tauri::window::{Effect, EffectState, EffectsBuilder};
+        let zoomed = label == "full" && FULL_ZOOMED.load(std::sync::atomic::Ordering::SeqCst);
         let fx = EffectsBuilder::new().effect(if label == "full" { Effect::UnderWindowBackground } else { Effect::Popover })
-            .state(EffectState::Active).radius(corner_radius(label)).build();
+            .state(EffectState::Active).radius(if zoomed { 0.0 } else { corner_radius(label) }).build();
         let _ = w.set_effects(fx);
     }
 }
@@ -577,11 +593,7 @@ fn set_frame(w: &WebviewWindow, m: &tauri::Monitor, zoomed: bool) {
     #[cfg(windows)]
     edge(w);
     #[cfg(target_os = "macos")]
-    {
-        use tauri::window::{Effect, EffectState, EffectsBuilder};
-        let _ = w.set_effects(EffectsBuilder::new().effect(Effect::UnderWindowBackground).state(EffectState::Active)
-            .radius(if zoomed { 0.0 } else { corner_radius("full") }).build());
-    }
+    effects(w, "full");
     let _ = w.emit_to("full", "zoomed", zoomed);
 }
 

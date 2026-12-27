@@ -55,7 +55,8 @@ async function weekList() {
   }).join('')}</div>`;
 }
 
-const weatherIcon = (name, size = 28) => `<img class="wx-icon" src="assets/weather/${name}.svg" width="${size}" height="${size}" alt="">`;
+// still copies in the light mode (tools/weather_still.py): the icons' own animation can't be stopped from CSS
+const weatherIcon = (name, size = 28) => `<img class="wx-icon" src="assets/${state.settings?.lite ? 'weather-still' : 'weather'}/${name}.svg" width="${size}" height="${size}" alt="">`;
 
 /** A bar for a day's lowest to highest, placed between the week's lowest and highest (cold blue to warm orange). */
 function rangeBar(d, week) {

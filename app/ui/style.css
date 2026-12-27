@@ -1344,3 +1344,21 @@ html[data-strong="1"] .lit::before, html[data-strong="1"] .lit::after { display:
 .wx-city-list .wx-city.on.dragging { box-shadow: inset 0 0 0 2px var(--accent), 0 10px 28px rgb(0 0 0 / .28); }
 /* the full window filling the screen: square corners, as a maximized window */
 html.zoomed body.full { --win-radius: 0px; }
+
+/* «حالت سبک» (settings): plain colours (applyTheme), and nothing that moves, blurs or glows.
+   For slower computers: no animation or transition, no blur behind panels, no shadows, no light
+   under the pointer, no soft gradient on the paper, and the skies are plain cards. */
+html[data-lite="1"] *, html[data-lite="1"] *::before, html[data-lite="1"] *::after {
+  animation: none !important; transition: none !important; scroll-behavior: auto !important;
+  -webkit-backdrop-filter: none !important; backdrop-filter: none !important; text-shadow: none !important; }
+html[data-lite="1"] *:not(:focus-visible) { box-shadow: none !important; }
+html[data-lite="1"] body:not(.menu):not(.desk) { background: var(--bg, var(--paper)); }
+html[data-lite="1"] .lit::before, html[data-lite="1"] .lit::after { display: none; }
+html[data-lite="1"] :is(.today-card, .wx-hero-card).live-sky { background: var(--card); color: var(--ink); border: 1px solid var(--edge); filter: none; }
+html[data-lite="1"] :is(.today-card, .wx-hero-card).live-sky::after { display: none; }
+html[data-lite="1"] .today-card.live-sky :is(.k, .sky-clocks span, .sky-temp span) { color: var(--muted); }
+html[data-lite="1"] .today-card.live-sky .sky-clocks { background: var(--control); }
+html[data-lite="1"] .wx-hero-card.live-sky > .wx-icon { display: block; }
+/* the accent is white (dark) or black (light): a switch's knob takes the other one, so it shows */
+html[data-lite="1"] .switch:checked::after { background: var(--on-accent); }
+html[data-lite="1"] .range-row input[type=range]::-webkit-slider-thumb { border: 1.5px solid var(--muted); }

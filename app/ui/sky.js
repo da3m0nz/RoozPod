@@ -152,7 +152,7 @@ function skyInit(k) {
 /** Without WebGL: a gradient in the colours of the time of day. */
 function skyFallback(k) {
   const card = document.querySelector(k.selector);
-  if (!card) return;
+  if (!card || state.settings?.lite) return;
   const a = k.data?.sun ?? 30;
   card.style.background = a > 8 ? 'linear-gradient(180deg,#2f74d0,#9fd0f6)' : a > -2 ? 'linear-gradient(180deg,#3b5a9a,#ffa66a)'
     : a > -12 ? 'linear-gradient(180deg,#1f2a5e,#c47a8a)' : 'linear-gradient(180deg,#040916,#182a55)';
@@ -205,6 +205,8 @@ function skyWake(k) {
 function mountOn(k) {
   const card = document.querySelector(k.selector);
   if (!card) return;
+  // the light mode: a plain card, no sky drawn at all
+  if (state.settings?.lite) { k.canvas?.remove(); card.classList.remove('gl'); card.style.background = ''; return; }
   if (!k.canvas && !k.failed) skyInit(k);
   if (k.failed) return skyFallback(k);
   card.prepend(k.canvas);
@@ -213,6 +215,7 @@ function mountOn(k) {
   skyWake(k);
 }
 async function refreshOn(k) {
+  if (state.settings?.lite) return;
   try { k.data = await invoke('sky', { city: k.city }); } catch { return; }
   if (k.failed) return skyFallback(k);
   if (k.gl) { skyUniforms(k); skyWake(k); }
