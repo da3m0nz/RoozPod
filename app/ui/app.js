@@ -90,22 +90,39 @@ function palette(theme, season, dark) {
   NOTE_COLOURS[mode].forEach((c, k) => { p['note' + k] = t.strong ? p.surface : c; });
   return p;
 }
+/** The app's icon: the brand kit's minimal one in the light mode, the yellow one otherwise. */
+const appIcon = () => state.settings?.lite ? 'assets/app-icon-minimal.svg' : 'assets/app-icon.svg';
+/** «حالت سبک»: the colours of Claude's own light and dark looks, with black or white (the other
+    end from the paper) in place of an accent colour. */
+const LITE = {
+  light: { g: '#FAF9F5', paper: '#FAF9F5', surface: '#FFFFFF', sunk: '#F0EEE6', edge: '#E3E0D6', ink: '#141413', muted: '#6B6A64', faint: '#AAA89F', accent: '#141413', on: '#FAF9F5', red: '#B04028' },
+  dark: { g: '#262624', paper: '#262624', surface: '#30302E', sunk: '#1F1E1D', edge: '#3D3D3A', ink: '#FAF9F5', muted: '#A6A39A', faint: '#6B6A65', accent: '#FAF9F5', on: '#262624', red: '#EF8070' },
+};
+function litePalette(dark) {
+  const mode = dark ? 'dark' : 'light', p = { ...LITE[mode] };
+  p.raised = dark ? `color-mix(in srgb, ${p.ink} 14%, ${p.surface})` : p.surface;
+  p.link = dark ? '#8AB4F8' : '#2F6FD6';
+  NOTE_COLOURS[mode].forEach((c, k) => { p['note' + k] = c; });
+  return p;
+}
 const darkQuery = matchMedia('(prefers-color-scheme: dark)');
 function applyTheme(month) {
   const a = state.settings?.appearance || 0, theme = state.settings?.theme || 0;
   const dark = a === 2 || (a === 0 && darkQuery.matches);
-  const p = palette(theme, Math.floor((month - 1) / 3) & 3, dark);
+  const lite = !!state.settings?.lite;
+  const p = lite ? litePalette(dark) : palette(theme, Math.floor((month - 1) / 3) & 3, dark);
   const root = document.documentElement;
+  root.dataset.lite = lite ? 1 : '';
   for (const [k, v] of Object.entries(p)) root.style.setProperty('--' + k, v);
   root.style.colorScheme = dark ? 'dark' : 'light';
-  root.dataset.sharp = THEMES[theme]?.sharp ? 1 : '';
-  root.dataset.strong = THEMES[theme]?.strong ? 1 : '';
+  root.dataset.sharp = !lite && THEMES[theme]?.sharp ? 1 : '';
+  root.dataset.strong = !lite && THEMES[theme]?.strong ? 1 : '';
   root.dataset.dark = dark ? 1 : '';
   // see-through windows (settings): the paper, the sidebar and the cards let the desktop show a little
   const which = wide ? 2 : label === 'hover' || label === 'notice' ? 1 : label === 'board' ? 0 : -1;
   // Windows has no clear glass to show (only a grey frost), so its windows stay solid
   const step = label === 'notice' ? state.settings?.notice_opacity ?? 1 : which < 0 ? 0 : (state.settings?.opacity?.[which] || 0);
-  const alpha = root.dataset.os === 'win' ? 100 : [100, 85, 70, 55][step] ?? 100;
+  const alpha = lite || root.dataset.os === 'win' ? 100 : [100, 85, 70, 55][step] ?? 100;
   // the system's glass under the page follows the app's light or dark
   const want = a === 0 ? 'system' : dark;
   if (!desk && applyTheme.dark !== want) { applyTheme.dark = want; invoke('window_theme', { dark, system: a === 0 }).catch(() => {}); }
@@ -166,8 +183,9 @@ async function render() {
   const app = document.getElementById('app');
   const page = pages[state.page] || pages.soon;
   // a new page rises into place; the same page drawn again stays still
-  const fresh = state.page !== render.shown;
-  render.shown = state.page;
+  // (another settings section counts as a new page; a switch flipped on the same one does not)
+  const view = () => state.page + (['settings', 'wallpaper'].includes(state.page) ? `:${state.pref?.section || ''}:${state.pref?.pick || ''}` : '');
+  const fresh = view() !== render.shown;
   if (wide) {
     const old = document.getElementById('main');
     const scroll = old?.scrollTop || 0;
@@ -177,15 +195,21 @@ async function render() {
     skyMount();
     const main = document.getElementById('main');
     await page(main);
-    if (state.keepScroll && !fresh) main.scrollTop = scroll;
+    render.shown = view();
+    if (!fresh) main.scrollTop = scroll;
     state.keepScroll = false;
     if (fresh && old) enter(main);
   } else {
     if (!['month', 'settings', 'welcome'].includes(state.page)) state.page = 'month';
+    // the same page drawn again (a switch flipped, a day picked) keeps its place
+    const scroller = document.scrollingElement, body = document.body, scroll = body.scrollTop || scroller.scrollTop;
     app.innerHTML = '';
     const main = document.createElement('div');
     app.append(main);
     await page(main);
+    render.shown = view();
+    if (!fresh) { body.scrollTop = scroll; scroller.scrollTop = scroll; }
+    state.keepScroll = false;
     if (fresh && !document.body.classList.contains('pre')) enter(main);
     // One fixed height, as in RoozPod 1: a six-week month and a day card. Nothing it shows (a long
     // day, the weather arriving, another month or page) ever resizes it; longer content scrolls.
@@ -214,7 +238,10 @@ function glidePill(from) {
   if (from && from !== to) pill.style.transform = to;
 }
 /** Re-renders, keeping the page where it was scrolled to. */
-function refresh() { state.keepScroll = true; return render(); }
+function refresh() {
+  if (state.dragging) { state.refreshAfter = true; return Promise.resolve(); }   // not under a card being dragged
+  state.keepScroll = true; return render();
+}
 function open(page) {
   if (page === 'notes:new') { state.newNote = true; page = 'notes'; }
   state.page = page; if (wide) { state.settings.page = page; } return render(); }
@@ -230,7 +257,7 @@ function themeSwitch() {
 function windowControls() {
   const b = (act, ic, name, cls = '') => `<button class="wc ${cls}" data-act="${act}" title="${name}" aria-label="${name}">${icon(ic)}</button>`;
   const buttons = wide
-    ? b('minimize', 'subtract', 'کوچک کردن') + b('maximize', state.maximized ? 'square_multiple' : 'square', state.maximized ? 'اندازهٔ قبل' : 'تمام‌صفحه') + b('hide', 'dismiss', 'بستن', 'close')
+    ? b('minimize', 'subtract', 'کوچک کردن') + b('maximize', state.maximized ? 'square_multiple' : 'square', state.maximized ? 'اندازهٔ استاندارد' : 'تمام‌صفحه') + b('hide', 'dismiss', 'بستن', 'close')
     : b('settings', 'settings', 'تنظیمات') + b('tools', 'toolbox', 'ابزار') + b('full', 'arrow_maximize', 'پنجرهٔ بزرگ') + b('hide', 'dismiss', 'بستن', 'close');
   return `<div class="winbar">${themeSwitch()}${wallSwitch()}<div class="wc-group" role="group" aria-label="پنجره">${buttons}</div></div>`;
 }
@@ -298,7 +325,7 @@ async function toggleTheme(button) {
 function sidebar() {
   const rows = [['search', 'جست‌وجو', 'search'], ['month', 'تقویم', 'calendar_rtl'], ['upcoming', 'پیش رو', 'calendar_week_start'], ['weather', 'آب‌وهوا', 'weather_sunny'],
     ['reminders', 'یادآور', 'alert'], ['notes', 'یادداشت', 'note'], ['wallpaper', 'والپیپر', 'image'], ['tools', 'ابزار', 'toolbox']];
-  return `<aside class="sidebar" aria-label="بخش‌ها"><div class="brand" data-tauri-drag-region><img src="assets/app-icon.svg" width="26" height="26" alt="" data-tauri-drag-region><span class="heading" data-tauri-drag-region>روزپاد</span></div>
+  return `<aside class="sidebar" aria-label="بخش‌ها"><div class="brand" data-tauri-drag-region><img src="${appIcon()}" width="26" height="26" alt="" data-tauri-drag-region><span class="heading" data-tauri-drag-region>روزپاد</span></div>
     ${rows.map(([id, name, ic]) => `<button class="side-row ${state.page === id ? 'on' : pages[id] ? '' : 'soon'}" data-page="${id}" ${state.page === id ? 'aria-current="page"' : ''}>${icon(ic, state.page === id)}${name}</button>`).join('')}
     <div class="grow" data-tauri-drag-region></div>
     <div class="card today-card live-sky"><div class="sky-top"><div><div class="k">امروز</div><div class="v">${esc(state.todayLabel || '')}</div></div>${state.wx ? `<div class="sky-temp"><b>${state.wx.temp}</b><span>${esc(state.wx.words)}</span></div>` : ''}</div>${(state.clocks || []).length ? `<div class="clock-rows sky-clocks" style="--n:${Math.min(state.clocks.length, 3)}">${clockRows()}</div>` : ''}</div>
@@ -343,11 +370,28 @@ document.addEventListener('click', e => {
   else if (t.dataset.act === 'theme') toggleTheme(t);
   else if (t.dataset.act === 'wall') nextWallpaper(t);
   else if (t.dataset.act === 'minimize') tauri.window.getCurrentWindow().minimize();
-  else if (t.dataset.act === 'maximize') tauri.window.getCurrentWindow().toggleMaximize();
+  else if (t.dataset.act === 'maximize') invoke('full_zoom');
 });
 
 // Ctrl (⌘ on the Mac) with 1 to 6 for the pages, «,» settings, F search, T today and N a new note.
 const SHORTCUT_PAGES = ['month', 'upcoming', 'reminders', 'notes', 'tools', 'search'];
+/** The interface sizes (percent; 0 «خودکار»), and Ctrl (⌘) with + − 0 to step through them, as in a browser. */
+const UI_ZOOMS = [0, 80, 90, 100, 110, 125, 150, 175];
+document.addEventListener('keydown', e => {
+  if (desk || label === 'menu' || !(IS_MAC ? e.metaKey : e.ctrlKey) || e.altKey) return;
+  const up = e.key === '+' || e.key === '=' || e.code === 'NumpadAdd', down = e.key === '-' || e.code === 'NumpadSubtract', reset = e.key === '0' || e.code === 'Numpad0';
+  if (!up && !down && !reset) return;
+  e.preventDefault(); e.stopImmediatePropagation();
+  const steps = UI_ZOOMS.slice(1), now = state.settings.ui_zoom || 100;
+  let z = 0;
+  if (!reset) {
+    const i = steps.findIndex(v => v >= now);
+    const at = i < 0 ? steps.length - 1 : steps[i] === now ? i : up ? i - 1 : i;
+    z = steps[Math.max(0, Math.min(steps.length - 1, at + (up ? 1 : -1)))];
+  }
+  saveSettings({ ui_zoom: z });
+  toast(z ? `اندازهٔ رابط: ${fa(String(z))}٪` : 'اندازهٔ رابط: خودکار');
+}, true);
 document.addEventListener('keydown', e => {
   if (desk || label === 'menu') return;
   if (!(IS_MAC ? e.metaKey : e.ctrlKey) || e.altKey) return;
@@ -388,14 +432,20 @@ document.addEventListener('keydown', e => {
 let idle;
 addEventListener('blur', () => { if (!wide && !desk && label === 'board') idle = setTimeout(() => { state.day = state.today; invoke('hide_window', { label }); }, 90000); });
 addEventListener('focus', () => clearTimeout(idle));
-if (wide) addEventListener('resize', async () => {
-  const m = await tauri.window.getCurrentWindow().isMaximized().catch(() => false);
-  if (m !== !!state.maximized) {
-    state.maximized = m;
-    const b = document.querySelector('[data-act=maximize]');
-    if (b) { const name = m ? 'اندازهٔ قبل' : 'تمام‌صفحه'; b.innerHTML = icon(m ? 'square_multiple' : 'square'); b.dataset.tip = name; b.setAttribute('aria-label', name); }
-  }
-});
+// The full window is the standard size or the whole screen (no dragging its edges).
+function showZoomed(m) {
+  state.maximized = m;
+  document.documentElement.classList.toggle('zoomed', m);
+  const b = document.querySelector('[data-act=maximize]');
+  if (b) { const name = m ? 'اندازهٔ استاندارد' : 'تمام‌صفحه'; b.innerHTML = icon(m ? 'square_multiple' : 'square'); b.dataset.tip = name; b.setAttribute('aria-label', name); }
+}
+if (wide) {
+  own('zoomed', e => showZoomed(!!e.payload));
+  invoke('full_zoomed').then(showZoomed);
+  // a double click on the title bar switches, as in other windows; a full-screen window stays put
+  addEventListener('dblclick', e => { if (e.target.closest?.('[data-tauri-drag-region]') && e.target.closest('[data-tauri-drag-region]') === e.target) invoke('full_zoom'); });
+  addEventListener('mousedown', e => { if (state.maximized && e.target.closest?.('[data-tauri-drag-region]')) e.stopImmediatePropagation(); }, true);
+}
 if (wide) addEventListener('resize', () => { if (state.page !== 'month') return; clearTimeout(window.rs); window.rs = setTimeout(render, 60); });
 
 async function refreshToday() {

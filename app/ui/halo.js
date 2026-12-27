@@ -9,6 +9,7 @@
   addEventListener('pointermove', e => {
     last = e;
     if (frame) return;
+    if (document.documentElement.dataset.lite) { off(); return; }   // no light in the light mode
     frame = requestAnimationFrame(() => {
       frame = 0;
       const el = last.target.closest?.(PICK);

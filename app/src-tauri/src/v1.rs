@@ -70,7 +70,8 @@ impl Old {
 
     /// The settings RoozPod 2 has so far.
     pub fn settings(&self, s: &mut crate::settings::Settings) {
-        if let Some(m) = self.int("Display4") { s.mask = m as u32 & roozpod_core::PREF_MASK; }
+        // «جولای، آگوست» is the default from 2.0.1, also for settings brought over from 1.x
+        if let Some(m) = self.int("Display4") { s.mask = (m as u32 | roozpod_core::ENGLISH_MONTH) & roozpod_core::PREF_MASK; }
         #[cfg(windows)]
         if let Some(v) = self.int("Planner") {
             s.appearance = ((v & 255) % 3) as u8;

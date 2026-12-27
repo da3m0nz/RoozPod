@@ -152,7 +152,7 @@ function skyInit(k) {
 /** Without WebGL: a gradient in the colours of the time of day. */
 function skyFallback(k) {
   const card = document.querySelector(k.selector);
-  if (!card) return;
+  if (!card || state.settings?.lite) return;
   const a = k.data?.sun ?? 30;
   card.style.background = a > 8 ? 'linear-gradient(180deg,#2f74d0,#9fd0f6)' : a > -2 ? 'linear-gradient(180deg,#3b5a9a,#ffa66a)'
     : a > -12 ? 'linear-gradient(180deg,#1f2a5e,#c47a8a)' : 'linear-gradient(180deg,#040916,#182a55)';
@@ -183,8 +183,11 @@ function skyDraw(k, now) {
   gl.drawArrays(gl.TRIANGLES, 0, 3);
 }
 
-const skyStill = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
-/** At most 30 frames a second, only while the sky is on the page and the window is seen. */
+// Moving only while you are using the window: on the desktop widgets, or with a video playing
+// beside the window, a still picture is drawn (a moving sky at 30 frames a second costs the
+// graphics card time that a video needs).
+const skyStill = () => matchMedia('(prefers-reduced-motion: reduce)').matches || desk || !document.hasFocus();
+/** At most 30 frames a second, only while the sky is on the page and the window is used. */
 function skyLoop(k, now) {
   k.raf = 0;
   if (!k.canvas?.isConnected || document.hidden) return;
@@ -194,13 +197,16 @@ function skyLoop(k, now) {
 function skyWake(k) {
   if (!k || !k.selector) { SKIES.forEach(skyWake); return; }
   if (k.failed || !k.canvas?.isConnected) return;
-  if (skyStill()) { skyDraw(k, k.t0 + 20000); return; }
+  if (skyStill()) { skyDraw(k, k.stillAt || (k.stillAt = performance.now())); return; }
+  k.stillAt = 0;
   if (!k.raf) k.raf = requestAnimationFrame(t => skyLoop(k, t));
 }
 
 function mountOn(k) {
   const card = document.querySelector(k.selector);
   if (!card) return;
+  // the light mode: a plain card, no sky drawn at all
+  if (state.settings?.lite) { k.canvas?.remove(); card.classList.remove('gl'); card.style.background = ''; return; }
   if (!k.canvas && !k.failed) skyInit(k);
   if (k.failed) return skyFallback(k);
   card.prepend(k.canvas);
@@ -209,6 +215,7 @@ function mountOn(k) {
   skyWake(k);
 }
 async function refreshOn(k) {
+  if (state.settings?.lite) return;
   try { k.data = await invoke('sky', { city: k.city }); } catch { return; }
   if (k.failed) return skyFallback(k);
   if (k.gl) { skyUniforms(k); skyWake(k); }
@@ -226,5 +233,7 @@ async function heroSkyMount(city) {
 }
 
 document.addEventListener('visibilitychange', () => skyWake());
+addEventListener('focus', () => skyWake());
+addEventListener('blur', () => setTimeout(() => skyWake(), 0));
 matchMedia('(prefers-reduced-motion: reduce)').addEventListener?.('change', () => skyWake());
 setInterval(skyRefresh, 5 * 60 * 1000);

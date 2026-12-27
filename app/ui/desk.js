@@ -94,12 +94,22 @@ async function drawDesk() {
     const app = document.getElementById('app');
     const html = deskKind === 'sticky' ? await stickyHtml() : deskKind === 'month' ? await monthWidget() : deskKind === 'today' ? await todayWidget() : await prayerWidget();
     if (!html) return;
+    // nothing changed (most of the 30-second checks): the window is left alone, neither drawn
+    // nor resized, so the desktop under a playing video is not composed again for nothing
+    if (html === drawDesk.html && drawDesk.height) return;
+    drawDesk.html = html;
     app.innerHTML = html;
     if (deskKind === 'today') skyMount();
+    await document.fonts?.ready;
     // a hidden window gets no animation frames: measure now (the width is fixed), and again once shown
     const height = () => Math.ceil(app.firstElementChild.getBoundingClientRect().height);
-    await invoke('desk_ready', { height: height() });
-    requestAnimationFrame(() => invoke('desk_ready', { height: height() }));
+    const size = async () => { const h = height(); if (h !== drawDesk.height) { drawDesk.height = h; await invoke('desk_ready', { height: h }); } };
+    await size();
+    requestAnimationFrame(size);
+    // anything that changes its height later (a font arriving, a line wrapping) resizes the window
+    drawDesk.watch?.disconnect();
+    drawDesk.watch = new ResizeObserver(() => size());
+    drawDesk.watch.observe(app.firstElementChild);
   } finally {
     deskBusy = false;
     if (deskAgain) { deskAgain = false; drawDesk(); }
@@ -109,7 +119,7 @@ async function drawDesk() {
 function startDesk() {
   if (deskKind === 'today') skyRefresh().then(() => skyMount());
   drawDesk();
-  for (const e of ['desk', 'data', 'settings', 'weather', 'new-day', 'sync']) tauri.event.listen(e, () => { if (deskKind === 'today' && (e === 'weather' || e === 'settings')) skyRefresh(); drawDesk(); });
+  for (const e of ['desk', 'data', 'settings', 'weather', 'new-day', 'sync']) tauri.event.listen(e, () => { if (deskKind === 'today' && (e === 'weather' || e === 'settings')) invoke('get_settings').then(v => { state.settings = v; skyRefresh(); }); drawDesk.html = ''; drawDesk(); });
   // the clocks, and which prayer comes next
   if (deskKind !== 'sticky') setInterval(drawDesk, 30000);
   const win = tauri.window.getCurrentWindow();

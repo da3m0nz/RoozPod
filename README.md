@@ -104,6 +104,7 @@ Each release includes a `SHA256SUMS.txt` file. Compare it with:
 - **Personal calendars:** read-only Google Calendar and iCal subscriptions, with an optional alert 10 minutes before each meeting.
 - **Sky and prayer times:** the moment of Nowruz and each season, moon phases and signs, and prayer times for about 290 cities, all offline.
 - **Themes:** eight themes, each in light and dark, painted by the app itself. The default follows the YoRHa Software look: warm paper, frosted panels and a seasonal accent colour.
+- **Any screen:** the large window opens at one standard size in the middle of the screen, or fills it. It looks the same at Windows' 100%, 125% and 150% scaling and on Retina screens; the interface size can be changed in the settings or with Ctrl and + or −, and on a 4K screen left at 100% it grows by itself.
 - **Keyboard and accessibility:** open it from anywhere with Ctrl+Alt+R (Windows) or Control+Option+R (Mac); every control works with Tab and Space and with screen readers (Narrator, NVDA, VoiceOver).
 
 </details>
@@ -214,6 +215,7 @@ Ideas, bug reports and pull requests are welcome. See [CONTRIBUTING.md](.github/
 - ‏**کلید میانبر:** تقویم با Ctrl+Alt+R در ویندوز و Control+Option+R در مک از هر جایی باز می‌شود.
 - ‏**تقویم شخصی:** اتصال فقط‌خواندنی به Google Calendar و هر تقویم iCal. اعلان ۱۰ دقیقه پیش از قرار هم قابل فعال شدن است.
 - ‏**تم‌ها:** هشت تم با پس‌زمینه و پنل‌های مخصوص خودشان، هر کدام در حالت روشن و تیره: فصلی (رنگ‌ها با هر فصل عوض می‌شوند)، مینیمال (سفید و مشکی با قرمز تیره)، شیشه‌ای، شب پرستاره (با الهام از ونگوگ)، گیبلی (با الهام از آسمان انیمه‌های استودیو گیبلی)، یورها (با الهام از نیر: اتوماتا)، رترو (غروب نئونی) و وایس‌سیتی (با الهام از GTA VI). همهٔ پس‌زمینه‌ها در خود برنامه نقاشی می‌شوند و بدون اینترنت کار می‌کنند.
+- ‏**هر صفحه‌ای:** پنجرهٔ بزرگ با یک اندازهٔ استاندارد وسط صفحه باز می‌شود، یا تمام‌صفحه. در مقیاس‌های ۱۰۰، ۱۲۵، و ۱۵۰ درصد ویندوز و صفحه‌های رتینا یکسان دیده می‌شود. اندازهٔ رابط در تنظیمات یا با Ctrl و + یا − عوض می‌شود، و روی صفحهٔ 4K با مقیاس ۱۰۰٪ خودش بزرگ‌تر می‌شود.
 - ‏**ظاهر:** طراحی مشترک نرم‌افزارهای YoRHa Software با زمینهٔ کاغذی گرم، پنل‌های شیشه‌ای مات، تیترهای دوران و نوری که همراه نشانگر روی پنل‌ها حرکت می‌کند. هماهنگ با حالت روشن و تیرهٔ سیستم. رنگ‌های زمینه و رنگ تأکید با هر فصل عوض می‌شوند: سبز و صورتی در بهار، طلایی در تابستان، نارنجی خاکی در پاییز و آبی در زمستان. پنجره با یک حرکت نرم باز و بسته می‌شود.
 - ‏**آسمان:** لحظهٔ تحویل سال و آغاز فصل‌ها، قمر در عقرب، اهلهٔ ماه با شکل دقیقش، برج خورشید و ماه، و حیوان سال؛ همه آفلاین و به وقت محلی.
 - ‏**اوقات شرعی:** اذان صبح، طلوع خورشید، اذان ظهر، غروب خورشید، اذان مغرب و نیمه‌شب شرعی (یا پنج وقت نماز در روش‌های اهل سنت) برای حدود ۲۹۰ شهر ایران و جهان، از جمله همهٔ پایتخت‌ها، به وقت محلی همان شهر. روش مؤسسهٔ ژئوفیزیک دانشگاه تهران پیش‌فرض است و روش‌های قم، رابطهٔ جهان اسلام، ام‌القری، مصر، کراچی و آمریکای شمالی هم هست. اعلان بی‌صدای اذان اختیاری است.

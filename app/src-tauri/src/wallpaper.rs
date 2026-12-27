@@ -105,9 +105,15 @@ fn with_store<R>(app: &AppHandle, f: impl FnOnce(&mut Store) -> R) -> R {
         *g = Some(s);
     }
     let r = f(g.as_mut().unwrap());
+    // written only when something changed (this runs several times every 20 seconds)
+    static WRITTEN: Mutex<Vec<u8>> = Mutex::new(Vec::new());
     if let (Some(d), Some(s)) = (folder(app), g.as_ref()) {
-        let _ = std::fs::create_dir_all(&d);
-        let _ = std::fs::write(d.join("state.json"), serde_json::to_vec_pretty(s).unwrap_or_default());
+        let bytes = serde_json::to_vec_pretty(s).unwrap_or_default();
+        let mut last = WRITTEN.lock().unwrap();
+        if *last != bytes {
+            let _ = std::fs::create_dir_all(&d);
+            if std::fs::write(d.join("state.json"), &bytes).is_ok() { *last = bytes; }
+        }
     }
     r
 }
@@ -347,6 +353,7 @@ pub fn change(app: &AppHandle) {
     let _ = app.emit("wall", ());
     let app = app.clone();
     std::thread::spawn(move || {
+        crate::background_thread();
         let ok = fetch(&app);
         *STATUS.lock().unwrap() = if ok.is_ok() { 0 } else { 2 };
         if let Err(e) = ok { eprintln!("wallpaper: {e}"); }
@@ -427,6 +434,7 @@ fn fill(app: &AppHandle, now: bool) {
     *LAST.lock().unwrap() = Some(Instant::now());
     let app = app.clone();
     std::thread::spawn(move || {
+        crate::background_thread();
         // the chosen kinds first, then SPARES of every other kind
         let mut failed = false;
         for _ in 0..want {
@@ -693,6 +701,8 @@ fn set_desktop(_app: &AppHandle, path: &Path) {
 pub fn tick(app: &AppHandle) {
     let (on, every, date) = { let st = app.state::<State>(); let s = st.settings.lock().unwrap(); (s.wall, s.wall_every, s.wall_date) };
     if !on || BUSY.load(Ordering::SeqCst) { return; }
+    // nothing is seen behind a full-screen video or game: the picture and its chores wait
+    if crate::screen_busy() { return; }
     // after a failure, wait ten minutes
     if *STATUS.lock().unwrap() == 2 && LAST_TRY.lock().unwrap().is_some_and(|t| t.elapsed() < Duration::from_secs(600)) { return; }
     let today = roozpod_core::today();
@@ -913,6 +923,7 @@ pub fn wall_samples(app: AppHandle) -> std::collections::HashMap<String, String>
     if !missing.is_empty() && !FETCHING.swap(true, Ordering::SeqCst) {
         let app = app.clone();
         std::thread::spawn(move || {
+        crate::background_thread();
             let _ = std::fs::create_dir_all(&dir);
             for k in missing {
                 let found = if k == "art" { art((1920, 1080), false) } else { wallhaven(k, "", &[], &[], (1920, 1080), false) };

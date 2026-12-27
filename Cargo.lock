@@ -3130,7 +3130,7 @@ dependencies = [
 
 [[package]]
 name = "roozpod"
-version = "2.0.0"
+version = "2.0.1"
 dependencies = [
  "chrono",
  "chrono-tz",
@@ -3159,7 +3159,7 @@ dependencies = [
 
 [[package]]
 name = "roozpod-core"
-version = "2.0.0"
+version = "2.0.1"
 dependencies = [
  "chrono",
 ]

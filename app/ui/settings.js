@@ -162,7 +162,7 @@ function wallpaperPage(s, info) {
     <h2 class="section">فایل‌ها</h2>
     <div class="card rows"><div class="row"><span class="grow-label stack">پوشهٔ والپیپرها<span class="caption">${fa(String(w.count || 0))} عکس | ${fa(mb < 10 ? mb.toFixed(1).replace('.', '٫') : String(Math.round(mb)))} مگابایت</span></span>
         <button class="link" data-s="wall-folder">باز کردن پوشه</button></div>
-      <div class="row"><span class="grow-label stack">عکس‌های آماده برای روزهای بی‌اینترنت<span class="caption">${fa(String(w.ahead || 0))} عکس دریافت شده و منتظر است.</span></span>${segmented('wall_ahead', [[0, 'هیچ'], [3, '۳'], [7, '۷'], [14, '۱۴']], s.wall_ahead ?? 7)}</div>
+      <div class="row"><span class="grow-label stack">عکس‌های آماده برای روزهای بی‌اینترنت<span class="caption">هم برای روزهای بی‌اینترنت، هم تا دکمهٔ «بعدی» فوری عوض شود. ${fa(String(w.ahead || 0))} عکس آماده است.</span></span>${segmented('wall_ahead', [[0, 'هیچ'], [3, '۳'], [7, '۷'], [14, '۱۴']], s.wall_ahead ?? 7)}</div>
       <div class="row"><span>نگه داشتن عکس‌ها</span>${segmented('wall_keep', [[0, 'فقط امروز'], [1, '۳۰ روز اخیر'], [2, 'همه']], s.wall_keep ?? 1)}</div>
       <div class="row"><span class="grow-label stack">پاک کردن همهٔ عکس‌ها<span class="caption">والپیپر امروز و عکس‌های دوست‌داشتنی می‌مانند؛ ذخیره‌شده‌ها در پوشهٔ تصاویرند.</span></span>
         <button class="btn danger" data-s="wall-clear">پاک کردن</button></div></div>
@@ -263,9 +263,13 @@ const prefs = {
   general(s, info) {
     const key = IS_MAC ? '⌃⌥R' : 'Ctrl + Alt + R';
     return `<h2 class="section">ظاهر</h2>
-      <div class="card rows"><div class="row"><span class="nowrap">حالت نمایش</span>${segmented('appearance', [[0, 'سیستم'], [1, 'روشن'], [2, 'تیره']], s.appearance)}</div></div>
-      <h2 class="section">تم</h2>${themePicker(s)}
-      ${glassRows(s)}
+      <div class="card rows"><div class="row"><span class="nowrap">حالت نمایش</span>${segmented('appearance', [[0, 'سیستم'], [1, 'روشن'], [2, 'تیره']], s.appearance)}</div>
+        <div class="row"><span class="grow-label stack">اندازهٔ رابط<span class="caption">با ${IS_MAC ? '⌘' : 'Ctrl'} و + یا − هم عوض می‌شود. «خودکار» روی صفحه‌های 4K با مقیاس ۱۰۰٪ بزرگ‌تر نشان می‌دهد.</span></span>
+          <select data-s="ui_zoom" aria-label="اندازهٔ رابط">${UI_ZOOMS.map(z => `<option value="${z}" ${(s.ui_zoom || 0) === z ? 'selected' : ''}>${z ? fa(String(z)) + '٪' : 'خودکار'}</option>`).join('')}</select></div>
+        <label class="row switch-row"><span class="grow-label stack">حالت سبک<span class="caption">رنگ‌های ساده، بدون شیشه، انیمیشن و نور زیر موس؛ برای کامپیوترهای کندتر.</span></span>
+          <input type="checkbox" class="switch" data-s="lite" ${s.lite ? 'checked' : ''}></label></div>
+      ${s.lite ? '<p class="caption">تا «حالت سبک» روشن است، تم و شفافیت به کار نمی‌روند.</p>' : `<h2 class="section">تم</h2>${themePicker(s)}
+      ${glassRows(s)}`}
       <h2 class="section">کارت شناور</h2>
       <div class="card rows"><div class="row range-row"><span class="nowrap">نمایش پس از</span>
         <input type="range" min="0.5" max="10" step="0.5" value="${s.hover_delay || 1}" data-s="hover_delay" aria-label="ثانیه‌های ماندن موس روی آیکون" style="--at:${((s.hover_delay || 1) - 0.5) / 9.5 * 100}%">
@@ -533,11 +537,12 @@ pages.settings = async function (main, alone = false) {
     if (!k) return;
     if (k === 'hover_delay') { state.keepScroll = true; return saveSettings({ hover_delay: Number(e.target.value) }); }
     if (k === 'wall_date_hex') { state.keepScroll = true; return saveSettings({ wall_date_hex: e.target.value.toUpperCase() }); }
-    if (k === 'wall_res' || k === 'wall_date_style' || k === 'wall_every') { state.keepScroll = true; return saveSettings({ [k]: Number(e.target.value) }); }
+    if (k === 'wall_res' || k === 'wall_date_style' || k === 'wall_every' || k === 'ui_zoom') { state.keepScroll = true; return saveSettings({ [k]: Number(e.target.value) }); }
     if (['wall', 'wall_date', 'wall_fit'].includes(k)) { state.keepScroll = true; return saveSettings({ [k]: e.target.checked }); }
     const on = e.target.checked;
     if (k === 'sync') { await invoke('set_sync', { on }); return; }
     if (k === 'autostart') { e.target.checked = await invoke('set_autostart', { on }); return; }
+    if (k === 'lite') { state.keepScroll = true; return saveSettings({ lite: on }); }
     if (['hotkeys', 'close_outside', 'adhan', 'meeting_alert', 'show_clocks', 'weather', 'weather_alert', 'prayers', 'update_check', 'messages', 'history'].includes(k)) { state.keepScroll = true; return saveSettings({ [k]: on }); }
     if (k.startsWith('widget')) { const w = [...(s.widgets || [false, false, false])]; w[Number(k.slice(6))] = on; return saveSettings({ widgets: w }); }
     if (k === 'sky') return saveSettings({ mask: on ? s.mask & ~(1 << 13) : s.mask | 1 << 13 });

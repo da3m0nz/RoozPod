@@ -55,7 +55,8 @@ async function weekList() {
   }).join('')}</div>`;
 }
 
-const weatherIcon = (name, size = 28) => `<img class="wx-icon" src="assets/weather/${name}.svg" width="${size}" height="${size}" alt="">`;
+// still copies in the light mode (tools/weather_still.py): the icons' own animation can't be stopped from CSS
+const weatherIcon = (name, size = 28) => `<img class="wx-icon" src="assets/${state.settings?.lite ? 'weather-still' : 'weather'}/${name}.svg" width="${size}" height="${size}" alt="">`;
 
 /** A bar for a day's lowest to highest, placed between the week's lowest and highest (cold blue to warm orange). */
 function rangeBar(d, week) {
@@ -146,7 +147,7 @@ function prayerGroup(p) {
 function dayCard(d, w, p, noWeather) {
   let h = `<section class="card daycard"><div class="top"><h2 class="heading">${esc(d.weekday)}، ${esc(d.date)}</h2>
     <span class="rel ${d.today ? 'now' : ''}">${esc(d.relative)}</span></div>
-    <div class="dates">${d.dates.map(x => esc(x[1])).join(' ـ ')}</div>${noWeather ? '' : weatherRow(w)}<hr class="rule">`;
+    <div class="dates">${d.dates.map(x => esc(x[1])).join('  |  ')}</div>${noWeather ? '' : weatherRow(w)}<hr class="rule">`;
   const groups = d.groups.filter(g => g.items.length);
   if (!groups.some(g => g.title !== 'آسمان')) h += `<div class="empty">رویدادی برای این روز ثبت نشده است.</div>`;
   for (const g of groups) {
@@ -154,10 +155,14 @@ function dayCard(d, w, p, noWeather) {
     h += `<div class="group">${g.title ? `<h3>${esc(g.title)}</h3>` : ''}<ul>${g.items.map(i =>
       i.phase != null ? `<li class="moon">${moon(i.phase)}${esc(i.text)}</li>` : `<li>${esc(i.text)}</li>`).join('')}</ul></div>`;
   }
-  const cal = state.copyCal || 0;
-  return h + prayerGroup(p) + `<hr class="rule"><div class="copy-row"><span class="muted">کپی تاریخ</span>
-    ${segmented('copycal', [[0, 'شمسی'], [1, 'میلادی'], [2, 'قمری']], cal)}
-    <button class="btn" data-copy="0">متنی</button><button class="btn" data-copy="1">عددی</button></div></section>`;
+  // only the calendars that are shown can be copied; with one, there is nothing to choose
+  const m = state.settings.mask, cals = [[0, 'شمسی'], [1, 'میلادی'], [2, 'قمری']].filter(([i]) => m >> i & 1);
+  if (!cals.length) cals.push([0, 'شمسی']);
+  if (!cals.some(([i]) => i === state.copyCal)) state.copyCal = cals[0][0];
+  const single = cals.length === 1;
+  return h + prayerGroup(p) + `<hr class="rule"><div class="copy-row${single ? ' single' : ''}"><span class="muted copy-label">کپی تاریخ${single ? ` ${cals[0][1]}` : ''}</span>
+    <div class="copy-tools">${single ? '' : segmented('copycal', cals, state.copyCal)}
+    <button class="btn" data-copy="0">متنی</button><button class="btn" data-copy="1">عددی</button></div></div></section>`;
 }
 document.addEventListener('pick', e => { if (e.target.dataset?.seg === 'copycal') state.copyCal = e.detail; });
 document.addEventListener('click', async e => {
