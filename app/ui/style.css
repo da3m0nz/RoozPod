@@ -610,6 +610,10 @@ body.hover { background: var(--paper); }
   .copy-tools .segment { grid-column: 1 / -1; display: flex; min-width: 0; }
   .copy-tools .segment button { flex: 1; min-width: 0; padding: 0 6px; }
   .copy-tools .btn { min-width: 0; justify-content: center; }
+  /* one calendar: no switcher, so the label and the two buttons stay on one line */
+  .copy-row.single { flex-wrap: nowrap; }
+  .copy-row.single .copy-label { flex: 0 1 auto; }
+  .copy-row.single .copy-tools { flex: 0 0 auto; display: flex; }
 }
 .copy-row .btn { height: 28px; padding: 0 10px; }
 .copy-row .segment button { padding: 0 9px; }

@@ -154,9 +154,13 @@ function dayCard(d, w, p, noWeather) {
     h += `<div class="group">${g.title ? `<h3>${esc(g.title)}</h3>` : ''}<ul>${g.items.map(i =>
       i.phase != null ? `<li class="moon">${moon(i.phase)}${esc(i.text)}</li>` : `<li>${esc(i.text)}</li>`).join('')}</ul></div>`;
   }
-  const cal = state.copyCal || 0;
-  return h + prayerGroup(p) + `<hr class="rule"><div class="copy-row"><span class="muted copy-label">کپی تاریخ</span>
-    <div class="copy-tools">${segmented('copycal', [[0, 'شمسی'], [1, 'میلادی'], [2, 'قمری']], cal)}
+  // only the calendars that are shown can be copied; with one, there is nothing to choose
+  const m = state.settings.mask, cals = [[0, 'شمسی'], [1, 'میلادی'], [2, 'قمری']].filter(([i]) => m >> i & 1);
+  if (!cals.length) cals.push([0, 'شمسی']);
+  if (!cals.some(([i]) => i === state.copyCal)) state.copyCal = cals[0][0];
+  const single = cals.length === 1;
+  return h + prayerGroup(p) + `<hr class="rule"><div class="copy-row${single ? ' single' : ''}"><span class="muted copy-label">کپی تاریخ${single ? ` ${cals[0][1]}` : ''}</span>
+    <div class="copy-tools">${single ? '' : segmented('copycal', cals, state.copyCal)}
     <button class="btn" data-copy="0">متنی</button><button class="btn" data-copy="1">عددی</button></div></div></section>`;
 }
 document.addEventListener('pick', e => { if (e.target.dataset?.seg === 'copycal') state.copyCal = e.detail; });
