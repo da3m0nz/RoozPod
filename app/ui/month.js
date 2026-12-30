@@ -48,15 +48,17 @@ async function weekList() {
   const start = state.day - (state.day + 2) % 7;
   const days = await Promise.all([...Array(7)].map((_, k) => invoke('day', { day: start + k })));
   return `<div class="week">${days.map((d, k) => {
-    const items = d.groups.filter(g => g.title !== 'آسمان').flatMap(g => g.items);
+    // the holiday's own event first: it is the one the row shows
+    const all = d.groups.filter(g => g.title !== 'آسمان').flatMap(g => g.items);
+    const items = [...all.filter(i => i.holiday), ...all.filter(i => !i.holiday)];
     const cls = ['row', d.today && 'today', d.day === state.day && 'selected', d.holiday && 'holiday'].filter(Boolean).join(' ');
     return `<div class="${cls}" data-day="${d.day}" role="button" tabindex="-1"><span class="d">${esc(d.date.split(' ').slice(0, 2).join(' '))}، ${WEEKDAYS[k]}</span>
-      <span class="first">${items[0] ? esc(items[0].text) : ''}</span>${items.length > 1 ? `<span class="more">${fa(items.length - 1)}+</span>` : ''}</div>`;
+      <span class="first${items[0]?.holiday ? ' hol' : ''}">${items[0] ? esc(items[0].text) : ''}</span>${items.length > 1 ? `<span class="more">${fa(items.length - 1)}+</span>` : ''}</div>`;
   }).join('')}</div>`;
 }
 
 // still copies in the light mode (tools/weather_still.py): the icons' own animation can't be stopped from CSS
-const weatherIcon = (name, size = 28) => `<img class="wx-icon" src="assets/${state.settings?.lite ? 'weather-still' : 'weather'}/${name}.svg" width="${size}" height="${size}" alt="">`;
+const weatherIcon = (name, size = 28) => `<img class="wx-icon" src="assets/${isLite() ? 'weather-still' : 'weather'}/${name}.svg" width="${size}" height="${size}" alt="">`;
 
 /** A bar for a day's lowest to highest, placed between the week's lowest and highest (cold blue to warm orange). */
 function rangeBar(d, week) {
@@ -153,7 +155,9 @@ function dayCard(d, w, p, noWeather) {
   for (const g of groups) {
     if (g.title === 'آسمان') { h += prayerGroup(p); p = null; }
     h += `<div class="group">${g.title ? `<h3>${esc(g.title)}</h3>` : ''}<ul>${g.items.map(i =>
-      i.phase != null ? `<li class="moon">${moon(i.phase)}${esc(i.text)}</li>` : `<li>${esc(i.text)}</li>`).join('')}</ul></div>`;
+      i.phase != null ? `<li class="moon">${moon(i.phase)}${esc(i.text)}</li>`
+        // the event the day is off for, among the day's other events
+        : i.holiday ? `<li class="holiday">${esc(i.text)} <span class="hol-tag">تعطیل</span></li>` : `<li>${esc(i.text)}</li>`).join('')}</ul></div>`;
   }
   // only the calendars that are shown can be copied; with one, there is nothing to choose
   const m = state.settings.mask, cals = [[0, 'شمسی'], [1, 'میلادی'], [2, 'قمری']].filter(([i]) => m >> i & 1);
@@ -236,5 +240,5 @@ async function hoverCard() {
       </div>
     ${w ? `<div class="hc-wxrow">${weatherIcon(w.icon, 32)}<b class="deg">${w.temp}</b><span>${esc(w.words)}</span>${state.aqi ? `<span class="aqi-pill lvl${state.aqi.level}"><i></i>هوا ${esc(state.aqi.value)}</span>` : ''}</div>` : ''}
     ${items.length ? `<hr class="rule"><ul class="hc-list">${items.map(([t, i]) =>
-      `<li>${i.phase != null ? moon(i.phase) : '<i></i>'}<span>${esc(i.text)}</span></li>`).join('')}</ul>` : ''}</div>`;
+      `<li${i.holiday ? ' class="holiday"' : ''}>${i.phase != null ? moon(i.phase) : '<i></i>'}<span>${esc(i.text)}${i.holiday ? ' <span class="hol-tag">تعطیل</span>' : ''}</span></li>`).join('')}</ul>` : ''}</div>`;
 }

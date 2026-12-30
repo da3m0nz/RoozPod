@@ -200,7 +200,8 @@ pub fn check(app: &AppHandle, quiet: bool) {
         let tag = crate::online::agent().get("https://api.github.com/repos/da3m0nz/RoozPod/releases/latest")
             .set("Accept", "application/vnd.github+json").call().ok()
             .and_then(|r| r.into_string().ok()).and_then(|b| serde_json::from_str::<serde_json::Value>(&b).ok())
-            .and_then(|v| v["tag_name"].as_str().map(|t| t.trim_start_matches('v').to_string()));
+            .and_then(|v| v["tag_name"].as_str().map(|t| t.trim_start_matches('v').to_string()))
+            .or_else(latest_from_page);
         match tag {
             Some(t) if newer(&t, env!("CARGO_PKG_VERSION")) => {
                 set(&app, |u| { u.state = 7; u.latest = t.clone(); });
@@ -214,6 +215,22 @@ pub fn check(app: &AppHandle, quiet: bool) {
             None => set(&app, |u| u.state = 3),
         }
     });
+}
+
+/// The latest version from where github.com/…/releases/latest sends you (…/releases/tag/v2.0.2),
+/// for when the API refuses (it answers 60 times an hour for each address, and many people can
+/// share one behind a VPN).
+fn latest_from_page() -> Option<String> {
+    let agent = ureq::AgentBuilder::new().try_proxy_from_env(true).redirects(0).timeout(Duration::from_secs(30))
+        .user_agent(concat!("RoozPod/", env!("CARGO_PKG_VERSION"))).build();
+    let r = match agent.get("https://github.com/da3m0nz/RoozPod/releases/latest").call() {
+        Ok(r) => r,
+        Err(ureq::Error::Status(_, r)) => r,
+        Err(_) => return None,
+    };
+    let to = r.header("Location")?;
+    let tag = to.rsplit_once("/tag/")?.1.trim_start_matches('v');
+    (!tag.is_empty() && tag.chars().next()?.is_ascii_digit()).then(|| tag.to_string())
 }
 
 /// Once a day, a while after starting, if the check is on.
@@ -245,11 +262,17 @@ pub fn install_update(app: AppHandle) {
     set(&app, |u| { u.state = 4; u.percent = 0; });
     std::thread::spawn(move || {
         let path = std::env::temp_dir().join(file);
+        let part = path.with_extension("part");
         let ok = (|| -> Option<()> {
-            let r = crate::online::agent().get(&format!("https://github.com/da3m0nz/RoozPod/releases/latest/download/{file}")).call().ok()?;
+            // no limit on the whole download (a slow connection takes minutes for a few megabytes),
+            // only on connecting and on each wait for more of it
+            let agent = ureq::AgentBuilder::new().try_proxy_from_env(true)
+                .timeout_connect(Duration::from_secs(30)).timeout_read(Duration::from_secs(60))
+                .user_agent(concat!("RoozPod/", env!("CARGO_PKG_VERSION"))).build();
+            let r = agent.get(&format!("https://github.com/da3m0nz/RoozPod/releases/latest/download/{file}")).call().ok()?;
             let size: u64 = r.header("Content-Length").and_then(|s| s.parse().ok()).unwrap_or(0);
             let mut read = r.into_reader();
-            let mut f = std::fs::File::create(&path).ok()?;
+            let mut f = std::fs::File::create(&part).ok()?;
             let (mut total, mut buf, mut shown) = (0u64, vec![0u8; 65536], 0u8);
             loop {
                 use std::io::{Read, Write};
@@ -260,11 +283,20 @@ pub fn install_update(app: AppHandle) {
                 let p = if size > 0 { (total * 100 / size) as u8 } else { 0 };
                 if p != shown { shown = p; set(&app, |u| u.percent = p); }
             }
-            (total > 100_000).then_some(())
+            drop(f);
+            // only a whole file is opened
+            if total < 100_000 || (size > 0 && total != size) { return None; }
+            let _ = std::fs::remove_file(&path);
+            std::fs::rename(&part, &path).ok()
         })();
-        if ok.is_none() { set(&app, |u| u.state = 5); return; }
+        if ok.is_none() { let _ = std::fs::remove_file(&part); set(&app, |u| u.state = 5); return; }
+        // The installer asks for administrator rights, which a plain CreateProcess refuses
+        // (error 740); the shell starts it and shows the UAC prompt.
         #[cfg(windows)]
-        let opened = std::process::Command::new(&path).spawn().is_ok();
+        let opened = {
+            use tauri_plugin_opener::OpenerExt;
+            app.opener().open_path(path.to_string_lossy(), None::<&str>).is_ok()
+        };
         #[cfg(target_os = "macos")]
         let opened = std::process::Command::new("/usr/bin/open").arg(&path).spawn().is_ok();
         #[cfg(not(any(windows, target_os = "macos")))]
@@ -346,6 +378,13 @@ pub fn qibla(state: tauri::State<State>) -> Qibla {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    #[ignore] // needs the internet
+    fn latest_version_from_the_release_page() {
+        let v = super::latest_from_page().expect("a version");
+        assert!(super::newer(&v, "1.0.0"), "{v}");
+    }
+
     use super::*;
     #[test]
     fn history_lines() {

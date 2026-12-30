@@ -89,7 +89,7 @@ fn day(app: AppHandle, state: tauri::State<State>, day: i32) -> views::Day {
     let mut v = views::day(&state.engine.lock().unwrap(), day, mask);
     // the notes put on this day, before the sky
     let items: Vec<views::Item> = state.data.lock().unwrap().notes.iter().filter(|n| n.day == day)
-        .map(|n| views::Item { text: notes::card_text(&notes::plain(&n.text), 140), phase: None }).collect();
+        .map(|n| views::Item { text: notes::card_text(&notes::plain(&n.text), 140), phase: None, holiday: false }).collect();
     if !items.is_empty() {
         let at = v.groups.iter().position(|g| g.title == "آسمان").unwrap_or(v.groups.len());
         v.groups.insert(at, views::Group { title: "یادداشت‌ها".into(), items });
@@ -97,7 +97,7 @@ fn day(app: AppHandle, state: tauri::State<State>, day: i32) -> views::Day {
     // this day in past years, from Wikipedia (when RoozPod may go online for the weather)
     if online && state.settings.lock().unwrap().history {
         let engine = state.engine.lock().unwrap();
-        let items: Vec<views::Item> = extras::history(&app, day).into_iter().filter(|t| !engine.is_muted(t)).map(|text| views::Item { text, phase: None }).collect();
+        let items: Vec<views::Item> = extras::history(&app, day).into_iter().filter(|t| !engine.is_muted(t)).map(|text| views::Item { text, phase: None, holiday: false }).collect();
         drop(engine);
         if !items.is_empty() {
             let at = v.groups.iter().position(|g| g.title == "آسمان").unwrap_or(v.groups.len());
@@ -106,7 +106,7 @@ fn day(app: AppHandle, state: tauri::State<State>, day: i32) -> views::Day {
     }
     // the personal calendars' events, first
     if mask & 8 != 0 && mask & (1 << 8) != 0 {
-        let items: Vec<views::Item> = feeds::day_lines(day).into_iter().map(|text| views::Item { text, phase: None }).collect();
+        let items: Vec<views::Item> = feeds::day_lines(day).into_iter().map(|text| views::Item { text, phase: None, holiday: false }).collect();
         if !items.is_empty() { v.groups.insert(0, views::Group { title: "تقویم‌های شخصی".into(), items }); }
     }
     v
@@ -163,6 +163,7 @@ fn set_settings(app: AppHandle, state: tauri::State<State>, mut value: Settings)
     let hotkeys_changed = state.settings.lock().unwrap().hotkeys != value.hotkeys;
     weather::FAHRENHEIT.store(value.fahrenheit, std::sync::atomic::Ordering::Relaxed);
     roozpod_core::HOUR12.store(value.hour12, std::sync::atomic::Ordering::Relaxed);
+    value.lite = value.theme == settings::LITE_THEME;
     value.save(&app);
     let before = std::mem::replace(&mut *state.settings.lock().unwrap(), value.clone());
     if hotkeys_changed { register_hotkeys(&app); }
@@ -666,6 +667,24 @@ fn tray_icon(day: i32, dark: bool) -> tauri::image::Image<'static> {
     tauri::image::Image::new_owned(out, size as u32, size as u32)
 }
 
+/// The menu bar's icon on macOS: the same rounded square as on Windows, with the day cut out of it,
+/// as a template image (only its shape counts), so macOS paints it white or black to match the
+/// menu bar, as it does its own icons.
+#[cfg(target_os = "macos")]
+fn bar_icon(day: i32) -> tauri::image::Image<'static> {
+    // the light-taskbar picture: an ink square with the day in cream; ink stays, cream goes clear
+    let img = tray_icon(day, false);
+    let mut out = img.rgba().to_vec();
+    for px in out.chunks_exact_mut(4) {
+        let light = (px[0] as u32 * 299 + px[1] as u32 * 587 + px[2] as u32 * 114) / 1000;
+        // ink (about 30) fully kept, cream (about 240) gone, the soft edges in between
+        let keep = (200u32.saturating_sub(light) * 255 / 160).min(255);
+        px[3] = (px[3] as u32 * keep / 255) as u8;
+        px[0] = 0; px[1] = 0; px[2] = 0;
+    }
+    tauri::image::Image::new_owned(out, img.width(), img.height())
+}
+
 /// The size of a notification-area icon on this screen, in pixels (16 at 100%, 24 at 150%, ...),
 /// so the system shows the picture as drawn instead of shrinking a larger one.
 #[cfg(windows)]
@@ -693,7 +712,8 @@ fn refresh_tray(app: &AppHandle) {
     let _ = tray.set_tooltip(Some(&label));
     #[cfg(target_os = "macos")]
     {
-        let _ = tray.set_icon(None);
+        let _ = tray.set_icon(Some(bar_icon(j)));
+        let _ = tray.set_icon_as_template(true);
         bar_title(app);
     }
     #[cfg(not(target_os = "macos"))]
@@ -703,14 +723,13 @@ fn refresh_tray(app: &AppHandle) {
     }
 }
 
-/// The menu bar's title on macOS: today's date, and the second clock or the next prayer if chosen.
+/// Beside the menu bar's icon on macOS: the second clock or the next prayer, if chosen (the icon
+/// itself shows the day, as on Windows).
 #[cfg(target_os = "macos")]
 fn bar_title(app: &AppHandle) {
     let Some(tray) = app.tray_by_id("main") else { return };
-    let j = roozpod_core::today();
-    let date = { let st = app.state::<State>(); let e = st.engine.lock().unwrap(); e.date_label(roozpod_core::PERSIAN, j, false) };
     let extra = extras::bar_extra(app);
-    let _ = tray.set_title(Some(if extra.is_empty() { date } else { format!("{date}  ·  {extra}") }));
+    let _ = tray.set_title(if extra.is_empty() { None } else { Some(extra) });
 }
 
 fn build_tray(app: &AppHandle) -> tauri::Result<()> {

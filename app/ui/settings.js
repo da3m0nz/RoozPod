@@ -46,8 +46,8 @@ async function saveSettings(change) {
 function themePicker(s) {
   const dark = document.documentElement.style.colorScheme === 'dark';
   const season = Math.floor((state.todayMonth - 1) / 3) & 3;
-  // shown in this order; the saved number of each theme stays the same (YoRHa, the one English name, last)
-  return `<div class="theme-grid" role="radiogroup" aria-label="تم">${[0, 1, 6, 3, 2, 4, 7, 5].map(i => {
+  // shown in this order; the saved number of each theme stays the same («سبک» just before YoRHa, the one English name, last)
+  return `<div class="theme-grid" role="radiogroup" aria-label="تم">${[0, 1, 6, 3, 2, 4, 7, 8, 5].map(i => {
     const t = THEMES[i], p = palette(i, season, dark), on = i === (s.theme || 0);
     return `<button class="theme-tile ${on ? 'on' : ''}" data-s="theme" data-i="${i}" role="radio" aria-checked="${on}" title="${esc(t.note)}">
       <span class="swatch ${t.sharp ? 'sharp' : ''}" style="background:${p.paper};border-color:${p.edge}">
@@ -266,17 +266,16 @@ const prefs = {
       <div class="card rows"><div class="row"><span class="nowrap">حالت نمایش</span>${segmented('appearance', [[0, 'سیستم'], [1, 'روشن'], [2, 'تیره']], s.appearance)}</div>
         <div class="row"><span class="grow-label stack">اندازهٔ رابط<span class="caption">با ${IS_MAC ? '⌘' : 'Ctrl'} و + یا − هم عوض می‌شود. «خودکار» روی صفحه‌های 4K با مقیاس ۱۰۰٪ بزرگ‌تر نشان می‌دهد.</span></span>
           <select data-s="ui_zoom" aria-label="اندازهٔ رابط">${UI_ZOOMS.map(z => `<option value="${z}" ${(s.ui_zoom || 0) === z ? 'selected' : ''}>${z ? fa(String(z)) + '٪' : 'خودکار'}</option>`).join('')}</select></div>
-        <label class="row switch-row"><span class="grow-label stack">حالت سبک<span class="caption">رنگ‌های ساده، بدون شیشه، انیمیشن و نور زیر موس؛ برای کامپیوترهای کندتر.</span></span>
-          <input type="checkbox" class="switch" data-s="lite" ${s.lite ? 'checked' : ''}></label></div>
-      ${s.lite ? '<p class="caption">تا «حالت سبک» روشن است، تم و شفافیت به کار نمی‌روند.</p>' : `<h2 class="section">تم</h2>${themePicker(s)}
-      ${glassRows(s)}`}
+</div>
+      <h2 class="section">تم</h2>${themePicker(s)}
+      ${THEMES[s.theme || 0]?.lite ? '' : glassRows(s)}
       <h2 class="section">کارت شناور</h2>
       <div class="card rows"><div class="row range-row"><span class="nowrap">نمایش پس از</span>
         <input type="range" min="0.5" max="10" step="0.5" value="${s.hover_delay || 1}" data-s="hover_delay" aria-label="ثانیه‌های ماندن موس روی آیکون" style="--at:${((s.hover_delay || 1) - 0.5) / 9.5 * 100}%">
         <b class="range-value" id="hover-delay">${secs(s.hover_delay || 1)} ثانیه</b></div></div>
       <p class="caption">مدتی که موس باید روی آیکون روزپاد در ${info.mac ? 'نوار منو' : 'نوار وظیفه'} بماند تا کارت امروز نمایش داده شود.</p>
       ${info.mac ? `<h2 class="section">نوار منو</h2>
-      <div class="card rows"><div class="row"><span>کنار تاریخ</span>${segmented('bar_extra', [[0, 'هیچ'], [1, 'ساعت دوم'], [2, 'اذان بعدی']], s.bar_extra || 0)}</div></div>` : ''}
+      <div class="card rows"><div class="row"><span>کنار آیکون</span>${segmented('bar_extra', [[0, 'هیچ'], [1, 'ساعت دوم'], [2, 'اذان بعدی']], s.bar_extra || 0)}</div></div>` : ''}
       <h2 class="section">واحدها</h2>
       <div class="card rows"><div class="row"><span>پول</span>${segmented('rial', [[0, 'تومان'], [1, 'ریال']], s.rial ? 1 : 0)}</div>
         <div class="row"><span>دما</span>${segmented('fahrenheit', [[0, 'سلسیوس °C'], [1, 'فارنهایت °F']], s.fahrenheit ? 1 : 0)}</div>
@@ -542,7 +541,6 @@ pages.settings = async function (main, alone = false) {
     const on = e.target.checked;
     if (k === 'sync') { await invoke('set_sync', { on }); return; }
     if (k === 'autostart') { e.target.checked = await invoke('set_autostart', { on }); return; }
-    if (k === 'lite') { state.keepScroll = true; return saveSettings({ lite: on }); }
     if (['hotkeys', 'close_outside', 'adhan', 'meeting_alert', 'show_clocks', 'weather', 'weather_alert', 'prayers', 'update_check', 'messages', 'history'].includes(k)) { state.keepScroll = true; return saveSettings({ [k]: on }); }
     if (k.startsWith('widget')) { const w = [...(s.widgets || [false, false, false])]; w[Number(k.slice(6))] = on; return saveSettings({ widgets: w }); }
     if (k === 'sky') return saveSettings({ mask: on ? s.mask & ~(1 << 13) : s.mask | 1 << 13 });

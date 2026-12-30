@@ -102,6 +102,8 @@ pub struct Item {
     pub text: String,
     /// For the moon phase line: the Moon's elongation from the Sun, 0..360.
     pub phase: Option<u16>,
+    /// This event is why the day is an official holiday (a day can hold several events).
+    pub holiday: bool,
 }
 
 #[derive(Serialize)]
@@ -139,6 +141,8 @@ pub fn day(e: &Engine, j: i32, mask: u32) -> Day {
     let weekday = lines.next().unwrap_or("").to_string();
     let mut dates = Vec::new();
     let mut groups: Vec<Group> = Vec::new();
+    // the events that make the day a holiday, to mark them among the day's other events
+    let holidays = if mask & 128 != 0 && day_holiday(j) != 0 { roozpod_core::holiday_titles(j) } else { Vec::new() };
     for line in lines {
         if let Some(t) = line.strip_prefix("# ") {
             groups.push(Group { title: t.to_string(), items: Vec::new() });
@@ -148,7 +152,8 @@ pub fn day(e: &Engine, j: i32, mask: u32) -> Day {
                 _ => (None, t),
             };
             if groups.is_empty() { groups.push(Group { title: String::new(), items: Vec::new() }); }
-            groups.last_mut().unwrap().items.push(Item { text: t.to_string(), phase });
+            let holiday = phase.is_none() && holidays.iter().any(|h| t.starts_with(h));
+            groups.last_mut().unwrap().items.push(Item { text: t.to_string(), phase, holiday });
         } else if let Some((label, value)) = line.split_once("   ") {
             if label != CALNAMES[PERSIAN] { dates.push((label.to_string(), value.trim().to_string())); }
         }
@@ -354,6 +359,18 @@ mod tests {
         // with the Shia events off, the holiday in that group still shows and is marked
         let m = month(&e, j, ALL_OPTIONS & !(1 << 9), true);
         assert!(m.cells.iter().any(|c| c.chips.iter().any(|x| x.role == 1 && x.text.starts_with("ولادت حضرت امام علی"))));
+    }
+
+    #[test]
+    fn the_day_card_names_the_event_that_makes_the_holiday() {
+        // 16 Dey 1405: the Mab'ath is the holiday, the other events of the day are not
+        let e = Engine::new();
+        let d = day(&e, to_day(PERSIAN, Date { y: 1405, m: 10, d: 16 }), ALL_OPTIONS);
+        let items: Vec<&Item> = d.groups.iter().flat_map(|g| g.items.iter()).collect();
+        let why: Vec<&str> = items.iter().filter(|i| i.holiday).map(|i| i.text.as_str()).collect();
+        assert!(d.holiday);
+        assert!(why.iter().any(|t| t.starts_with("مبعث")), "{why:?}");
+        assert!(items.iter().any(|i| !i.holiday && i.phase.is_none()), "the other events stay unmarked");
     }
 }
 
