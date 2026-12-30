@@ -72,6 +72,11 @@ const THEMES = [
   { name: 'کنتراست بالا', note: 'بیشترین خوانایی.', strong: true,
     light: { paper: '#FFFFFF', surface: '#FFFFFF', sunk: '#FFFFFF', edge: '#000000', ink: '#000000', muted: '#1A1A1A', faint: '#4D4D4D', accent: '#0037B3', on: '#FFFFFF', red: '#B00000' },
     dark: { paper: '#000000', surface: '#000000', sunk: '#000000', edge: '#FFFFFF', ink: '#FFFFFF', muted: '#E6E6E6', faint: '#B3B3B3', accent: '#FFD400', on: '#000000', red: '#FF7A7A' } },
+  // 8: «سبک», for slower computers: Claude's own light and dark colours, black or white (the other
+  // end from the paper) in place of an accent, and no glass, animation or light under the pointer
+  { name: 'سبک', note: 'رنگ‌های ساده، بدون شیشه، انیمیشن و نور زیر موس؛ برای کامپیوترهای کندتر.', lite: true,
+    light: { g: '#FAF9F5', paper: '#FAF9F5', surface: '#FFFFFF', sunk: '#F0EEE6', edge: '#E3E0D6', ink: '#141413', muted: '#6B6A64', faint: '#AAA89F', accent: '#141413', on: '#FAF9F5', red: '#B04028' },
+    dark: { g: '#262624', paper: '#262624', surface: '#30302E', sunk: '#1F1E1D', edge: '#3D3D3A', ink: '#FAF9F5', muted: '#A6A39A', faint: '#6B6A65', accent: '#FAF9F5', on: '#262624', red: '#EF8070' } },
 ];
 // «فصل»: spring green, summer gold, autumn coral, winter blue.
 const SEASON_ACCENT = { light: ['#3D7F55', '#886000', '#B04F2E', '#3F6EA6'], dark: ['#86CF9F', '#E7BB5A', '#E0896A', '#93B9EC'] };
@@ -90,27 +95,16 @@ function palette(theme, season, dark) {
   NOTE_COLOURS[mode].forEach((c, k) => { p['note' + k] = t.strong ? p.surface : c; });
   return p;
 }
+/** The «سبک» theme: plain colours and nothing that moves, blurs or glows. */
+const isLite = () => !!THEMES[state.settings?.theme || 0]?.lite;
 /** The app's icon: the brand kit's minimal one in the light mode, the yellow one otherwise. */
-const appIcon = () => state.settings?.lite ? 'assets/app-icon-minimal.svg' : 'assets/app-icon.svg';
-/** «حالت سبک»: the colours of Claude's own light and dark looks, with black or white (the other
-    end from the paper) in place of an accent colour. */
-const LITE = {
-  light: { g: '#FAF9F5', paper: '#FAF9F5', surface: '#FFFFFF', sunk: '#F0EEE6', edge: '#E3E0D6', ink: '#141413', muted: '#6B6A64', faint: '#AAA89F', accent: '#141413', on: '#FAF9F5', red: '#B04028' },
-  dark: { g: '#262624', paper: '#262624', surface: '#30302E', sunk: '#1F1E1D', edge: '#3D3D3A', ink: '#FAF9F5', muted: '#A6A39A', faint: '#6B6A65', accent: '#FAF9F5', on: '#262624', red: '#EF8070' },
-};
-function litePalette(dark) {
-  const mode = dark ? 'dark' : 'light', p = { ...LITE[mode] };
-  p.raised = dark ? `color-mix(in srgb, ${p.ink} 14%, ${p.surface})` : p.surface;
-  p.link = dark ? '#8AB4F8' : '#2F6FD6';
-  NOTE_COLOURS[mode].forEach((c, k) => { p['note' + k] = c; });
-  return p;
-}
+const appIcon = () => isLite() ? 'assets/app-icon-minimal.svg' : 'assets/app-icon.svg';
 const darkQuery = matchMedia('(prefers-color-scheme: dark)');
 function applyTheme(month) {
   const a = state.settings?.appearance || 0, theme = state.settings?.theme || 0;
   const dark = a === 2 || (a === 0 && darkQuery.matches);
-  const lite = !!state.settings?.lite;
-  const p = lite ? litePalette(dark) : palette(theme, Math.floor((month - 1) / 3) & 3, dark);
+  const lite = isLite();
+  const p = palette(theme, Math.floor((month - 1) / 3) & 3, dark);
   const root = document.documentElement;
   root.dataset.lite = lite ? 1 : '';
   for (const [k, v] of Object.entries(p)) root.style.setProperty('--' + k, v);

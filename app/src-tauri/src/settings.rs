@@ -2,6 +2,9 @@
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager};
 
+/// The «سبک» theme: plain colours, no glass, no animation and no light under the pointer.
+pub const LITE_THEME: u8 = 8;
+
 #[derive(Clone, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct Settings {
@@ -9,7 +12,8 @@ pub struct Settings {
     pub mask: u32,
     /// 0 follows the system, 1 light, 2 dark.
     pub appearance: u8,
-    /// The theme: 0 «فصل», 1 «ساده», 2 «فیروزه», 3 «شب», 4 «باغ», 5 «YoRHa», 6 «غروب», 7 «کنتراست بالا».
+    /// The theme: 0 «فصل», 1 «ساده», 2 «فیروزه», 3 «شب», 4 «باغ», 5 «YoRHa», 6 «غروب», 7 «کنتراست بالا»,
+    /// 8 «سبک» (see `lite`).
     pub theme: u8,
     /// Ctrl+Alt+R and Ctrl+Alt+Shift+R.
     pub hotkeys: bool,
@@ -103,7 +107,8 @@ pub struct Settings {
     /// Gregorian months as «جولای، آگوست» became the default in 2.0.1: set once on older settings.
     #[serde(default)]
     pub english_months_default: bool,
-    /// «حالت سبک»: plain colours, no glass, no animation and no light under the pointer.
+    /// The «سبک» theme (8) is chosen: no glass under the windows. Kept in step with `theme`; in 2.0.1
+    /// it was a switch of its own, so a file with it on opens on that theme.
     #[serde(default)]
     pub lite: bool,
     /// The interface's size in percent (as Ctrl and + or − in a browser); 0 picks it by the screen.
@@ -135,6 +140,9 @@ impl Settings {
         // the wallpaper takes one kind at a time (earlier test builds allowed several)
         s.wall_kinds.truncate(1);
         if s.wall_kinds.is_empty() { s.wall_kinds.push("games".into()); }
+        if s.lite && s.theme != LITE_THEME { s.theme = LITE_THEME; }
+        if s.theme > LITE_THEME { s.theme = 0; }
+        s.lite = s.theme == LITE_THEME;
         if !s.english_months_default { s.mask |= roozpod_core::ENGLISH_MONTH; s.english_months_default = true; }
         s.mask &= roozpod_core::PREF_MASK;
         let n = roozpod_core::CITIES.len();
