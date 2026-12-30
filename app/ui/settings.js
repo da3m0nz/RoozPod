@@ -43,19 +43,33 @@ async function saveSettings(change) {
 }
 
 /** The eight themes as small swatches, in the current light or dark mode. */
+// The themes that differ only in their colours are one tile, «گرادیان», with a row of colour dots;
+// the saved number of each stays the same, so nothing is moved.
+const GRADIENTS = [1, 2, 3, 4, 6];
+const GRADIENT_NOTE = 'پس‌زمینه‌ای با طیف رنگ. رنگش را از دایره‌ها انتخاب کنید.';
 function themePicker(s) {
   const dark = document.documentElement.style.colorScheme === 'dark';
   const season = Math.floor((state.todayMonth - 1) / 3) & 3;
-  // shown in this order; the saved number of each theme stays the same («سبک» just before YoRHa, the one English name, last)
-  return `<div class="theme-grid" role="radiogroup" aria-label="تم">${[0, 1, 6, 3, 2, 4, 7, 8, 5].map(i => {
-    const t = THEMES[i], p = palette(i, season, dark), on = i === (s.theme || 0);
-    return `<button class="theme-tile ${on ? 'on' : ''}" data-s="theme" data-i="${i}" role="radio" aria-checked="${on}" title="${esc(t.note)}">
-      <span class="swatch ${t.sharp ? 'sharp' : ''}" style="background:${p.paper};border-color:${p.edge}">
+  const cur = s.theme || 0, inGradient = GRADIENTS.includes(cur);
+  const swatch = (i, p) => `<span class="swatch ${THEMES[i].sharp ? 'sharp' : ''}" style="background:${p.paper};border-color:${p.edge}${GRADIENTS.includes(i) ? `;background-image:linear-gradient(135deg, ${p.paper} 35%, ${p.g})` : ''}">
         <i style="background:${p.surface};border-color:${p.edge}"><b style="background:${p.ink}"></b><b style="background:${p.muted}"></b></i>
-        <em style="background:${p.accent}"></em><em style="background:${p.red}"></em></span>
-      <span class="theme-name">${esc(t.name)}${on ? icon('checkmark') : ''}</span></button>`;
-  }).join('')}</div>
-  <p class="caption">${esc(THEMES[s.theme || 0].note)}</p>`;
+        <em style="background:${p.accent}"></em><em style="background:${p.red}"></em></span>`;
+  // «فصل», «گرادیان», «کنتراست بالا», «سبک», YoRHa (the one English name, last)
+  const tiles = [[0, 'فصل'], [inGradient ? cur : 6, 'گرادیان'], [7, 'کنتراست بالا'], [8, 'سبک'], [5, 'YoRHa']];
+  const grid = tiles.map(([i, name]) => {
+    const on = i === cur, p = palette(i, season, dark);
+    const note = GRADIENTS.includes(i) ? GRADIENT_NOTE : THEMES[i].note;
+    return `<button class="theme-tile ${on ? 'on' : ''}" data-s="theme" data-i="${i}" role="radio" aria-checked="${on}" title="${esc(note)}">
+      ${swatch(i, p)}<span class="theme-name">${esc(name)}${on ? icon('checkmark') : ''}</span></button>`;
+  }).join('');
+  // the colours of «گرادیان», each a dot of its own gradient, named for screen readers and on hover
+  const dots = inGradient ? `<div class="grad-dots" role="radiogroup" aria-label="رنگ گرادیان">${GRADIENTS.map(i => {
+    const p = palette(i, season, dark), on = i === cur;
+    return `<button class="grad-dot ${on ? 'on' : ''}" data-s="theme" data-i="${i}" role="radio" aria-checked="${on}" aria-label="${esc(THEMES[i].name)}" title="${esc(THEMES[i].name)}"
+      style="background:linear-gradient(135deg, ${p.g} 15%, ${p.accent} 95%)"></button>`;
+  }).join('')}</div>` : '';
+  return `<div class="theme-grid five" role="radiogroup" aria-label="تم">${grid}</div>${dots}
+  <p class="caption">${esc(inGradient ? GRADIENT_NOTE : THEMES[cur].note)}</p>`;
 }
 
 // ---------- «والپیپر» (the app's wallpaper.rs does the work) ----------

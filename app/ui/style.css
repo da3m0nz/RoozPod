@@ -565,6 +565,15 @@ button.item.hit:hover { background: var(--hover-cell); }
 /* ---------- theme picker ---------- */
 .theme-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
 .board .theme-grid { grid-template-columns: repeat(2, 1fr); }
+.theme-grid.five { grid-template-columns: repeat(5, 1fr); }
+.board .theme-grid.five { grid-template-columns: repeat(3, 1fr); }
+/* «گرادیان»: one dot per colour, under the tiles */
+.grad-dots { display: flex; gap: 12px; margin-top: 12px; padding: 12px 16px; border-radius: var(--radius-small); background: var(--surface); }
+.grad-dot { width: 36px; height: 36px; padding: 0; border-radius: 50%; border: 1px solid var(--edge); box-shadow: 0 0 0 0 var(--accent); }
+.grad-dot:hover { transform: scale(1.08); }
+.grad-dot.on { box-shadow: 0 0 0 2px var(--paper), 0 0 0 4px var(--accent); }
+.grad-dot:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
+@media (prefers-reduced-motion: no-preference) { .grad-dot { transition: transform .15s ease-out; } }
 .theme-tile { display: flex; flex-direction: column; gap: 6px; padding: 6px; border-radius: var(--radius-small); border: 1px solid transparent; text-align: start; }
 .theme-tile:hover { background: var(--hover-cell); }
 .theme-tile.on { border-color: var(--accent); background: var(--tint-soft); }
