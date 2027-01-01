@@ -163,7 +163,7 @@ fn set_settings(app: AppHandle, state: tauri::State<State>, mut value: Settings)
     let hotkeys_changed = state.settings.lock().unwrap().hotkeys != value.hotkeys;
     weather::FAHRENHEIT.store(value.fahrenheit, std::sync::atomic::Ordering::Relaxed);
     roozpod_core::HOUR12.store(value.hour12, std::sync::atomic::Ordering::Relaxed);
-    value.lite = value.theme == settings::LITE_THEME;
+    value.lite = settings::LITE_THEMES.contains(&value.theme);
     value.save(&app);
     let before = std::mem::replace(&mut *state.settings.lock().unwrap(), value.clone());
     if hotkeys_changed { register_hotkeys(&app); }

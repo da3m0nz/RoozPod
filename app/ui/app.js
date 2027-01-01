@@ -69,14 +69,31 @@ const THEMES = [
   { name: 'غروب', note: 'هلویی، سرخابی و بنفش.',
     light: { g: '#F0C6E0', paper: '#F8E2D9', surface: '#FFF5F1', sunk: '#F0D3C7', edge: '#E4BFB1', ink: '#2A1521', muted: '#735A65', faint: '#AE949E', accent: '#A82A63', on: '#FFFFFF', red: '#A83A22' },
     dark: { g: '#3B1342', paper: '#170F22', surface: '#21162F', sunk: '#1C1328', edge: '#382848', ink: '#F4E9F2', muted: '#B09BB5', faint: '#6F5D78', accent: '#FF6FA8', on: '#170F22', red: '#FF8A78' } },
-  { name: 'کنتراست بالا', note: 'بیشترین خوانایی.', strong: true,
+  { name: 'کنتراست بالا', dot: 'سیاه و سفید', note: 'بیشترین خوانایی.', strong: true,
     light: { paper: '#FFFFFF', surface: '#FFFFFF', sunk: '#FFFFFF', edge: '#000000', ink: '#000000', muted: '#1A1A1A', faint: '#4D4D4D', accent: '#0037B3', on: '#FFFFFF', red: '#B00000' },
     dark: { paper: '#000000', surface: '#000000', sunk: '#000000', edge: '#FFFFFF', ink: '#FFFFFF', muted: '#E6E6E6', faint: '#B3B3B3', accent: '#FFD400', on: '#000000', red: '#FF7A7A' } },
   // 8: «سبک», for slower computers: Claude's own light and dark colours, black or white (the other
   // end from the paper) in place of an accent, and no glass, animation or light under the pointer
-  { name: 'سبک', note: 'رنگ‌های ساده، بدون شیشه، انیمیشن و نور زیر موس؛ برای کامپیوترهای کندتر.', lite: true,
+  { name: 'سبک', dot: 'گرم', note: 'رنگ‌های ساده، بدون شیشه، انیمیشن و نور زیر موس؛ برای کامپیوترهای کندتر.', lite: true,
     light: { g: '#FAF9F5', paper: '#FAF9F5', surface: '#FFFFFF', sunk: '#F0EEE6', edge: '#E3E0D6', ink: '#141413', muted: '#6B6A64', faint: '#AAA89F', accent: '#141413', on: '#FAF9F5', red: '#B04028' },
     dark: { g: '#262624', paper: '#262624', surface: '#30302E', sunk: '#1F1E1D', edge: '#3D3D3A', ink: '#FAF9F5', muted: '#A6A39A', faint: '#6B6A65', accent: '#FAF9F5', on: '#262624', red: '#EF8070' } },
+  // 9–11: more «کنتراست بالا» colours (each text colour at least 7:1 on its paper), as Windows has
+  { name: 'کنتراست بالا', dot: 'زرد و سیاه', note: 'بیشترین خوانایی.', strong: true,
+    light: { paper: '#FFF9C4', surface: '#FFF9C4', sunk: '#FFF9C4', edge: '#000000', ink: '#000000', muted: '#1A1A1A', faint: '#3D3D00', accent: '#000000', on: '#FFF9C4', red: '#A00000' },
+    dark: { paper: '#000000', surface: '#000000', sunk: '#000000', edge: '#FFFF00', ink: '#FFFF00', muted: '#F2F200', faint: '#D9D900', accent: '#FFFF00', on: '#000000', red: '#FF8080' } },
+  { name: 'کنتراست بالا', dot: 'فیروزه‌ای و سرمه‌ای', note: 'بیشترین خوانایی.', strong: true,
+    light: { paper: '#E8FBFF', surface: '#E8FBFF', sunk: '#E8FBFF', edge: '#00203F', ink: '#00203F', muted: '#002B52', faint: '#004166', accent: '#00466E', on: '#FFFFFF', red: '#A00000' },
+    dark: { paper: '#071A33', surface: '#071A33', sunk: '#071A33', edge: '#7FFFFF', ink: '#FFFFFF', muted: '#DDF7FF', faint: '#A6EEFF', accent: '#7FFFFF', on: '#071A33', red: '#FFA0A0' } },
+  { name: 'کنتراست بالا', dot: 'کرم و قهوه‌ای', note: 'بیشترین خوانایی.', strong: true,
+    light: { paper: '#FFF6E0', surface: '#FFF6E0', sunk: '#FFF6E0', edge: '#1A1207', ink: '#1A1207', muted: '#2B2010', faint: '#4A3B22', accent: '#3A1F8F', on: '#FFFFFF', red: '#8B0000' },
+    dark: { paper: '#1A140C', surface: '#1A140C', sunk: '#1A140C', edge: '#FFF3D6', ink: '#FFF3D6', muted: '#F2E4C2', faint: '#D9C79E', accent: '#FFD27F', on: '#1A140C', red: '#FF9A8A' } },
+  // 12–13: more «سبک» papers, neutral and cool (8 is the warm one)
+  { name: 'سبک', dot: 'خنثی', note: 'رنگ‌های ساده، بدون شیشه، انیمیشن و نور زیر موس؛ برای کامپیوترهای کندتر.', lite: true,
+    light: { g: '#F7F7F7', paper: '#F7F7F7', surface: '#FFFFFF', sunk: '#EDEDED', edge: '#E0E0E0', ink: '#141414', muted: '#616161', faint: '#A3A3A3', accent: '#141414', on: '#F7F7F7', red: '#B04028' },
+    dark: { g: '#242424', paper: '#242424', surface: '#2E2E2E', sunk: '#1C1C1C', edge: '#3B3B3B', ink: '#F7F7F7', muted: '#A8A8A8', faint: '#6B6B6B', accent: '#F7F7F7', on: '#242424', red: '#EF8070' } },
+  { name: 'سبک', dot: 'سرد', note: 'رنگ‌های ساده، بدون شیشه، انیمیشن و نور زیر موس؛ برای کامپیوترهای کندتر.', lite: true,
+    light: { g: '#F4F6F9', paper: '#F4F6F9', surface: '#FFFFFF', sunk: '#E9EDF2', edge: '#DCE1E8', ink: '#12161C', muted: '#5D6570', faint: '#A1A8B2', accent: '#12161C', on: '#F4F6F9', red: '#B04028' },
+    dark: { g: '#22262C', paper: '#22262C', surface: '#2C3138', sunk: '#1B1F24', edge: '#3A4048', ink: '#F4F6F9', muted: '#A3ABB6', faint: '#68707B', accent: '#F4F6F9', on: '#22262C', red: '#EF8070' } },
 ];
 // «فصل»: spring green, summer gold, autumn coral, winter blue.
 const SEASON_ACCENT = { light: ['#3D7F55', '#886000', '#B04F2E', '#3F6EA6'], dark: ['#86CF9F', '#E7BB5A', '#E0896A', '#93B9EC'] };

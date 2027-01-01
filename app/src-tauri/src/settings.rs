@@ -2,8 +2,12 @@
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager};
 
-/// The «سبک» theme: plain colours, no glass, no animation and no light under the pointer.
+/// The «سبک» themes (warm, neutral, cool): plain colours, no glass, no animation and no light
+/// under the pointer.
 pub const LITE_THEME: u8 = 8;
+pub const LITE_THEMES: [u8; 3] = [8, 12, 13];
+/// The highest theme number (9–11 are more «کنتراست بالا» colours).
+pub const LAST_THEME: u8 = 13;
 
 #[derive(Clone, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
@@ -13,7 +17,7 @@ pub struct Settings {
     /// 0 follows the system, 1 light, 2 dark.
     pub appearance: u8,
     /// The theme: 0 «فصل», 1 «ساده», 2 «فیروزه», 3 «شب», 4 «باغ», 5 «YoRHa», 6 «غروب», 7 «کنتراست بالا»,
-    /// 8 «سبک» (see `lite`).
+    /// 8 «سبک», 9–11 more «کنتراست بالا» colours, 12–13 more «سبک» colours (see `lite`).
     pub theme: u8,
     /// Ctrl+Alt+R and Ctrl+Alt+Shift+R.
     pub hotkeys: bool,
@@ -140,9 +144,9 @@ impl Settings {
         // the wallpaper takes one kind at a time (earlier test builds allowed several)
         s.wall_kinds.truncate(1);
         if s.wall_kinds.is_empty() { s.wall_kinds.push("games".into()); }
-        if s.lite && s.theme != LITE_THEME { s.theme = LITE_THEME; }
-        if s.theme > LITE_THEME { s.theme = 0; }
-        s.lite = s.theme == LITE_THEME;
+        if s.lite && !LITE_THEMES.contains(&s.theme) { s.theme = LITE_THEME; }
+        if s.theme > LAST_THEME { s.theme = 0; }
+        s.lite = LITE_THEMES.contains(&s.theme);
         if !s.english_months_default { s.mask |= roozpod_core::ENGLISH_MONTH; s.english_months_default = true; }
         s.mask &= roozpod_core::PREF_MASK;
         let n = roozpod_core::CITIES.len();
